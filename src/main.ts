@@ -1,10 +1,11 @@
 import './style.css'
+import { gripFrames as g } from './grip'
 import { Run, type Change } from './race'
 import { clamp, smooth, random } from './course'
 import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
-import { chapters, story, taunts, timing, canAnswer, type Page } from './story'
+import { chapters, story, taunts, timing, canAnswer, canRespond, type Page } from './story'
 import { preload, type Frame } from './images'
 
 const el = (id: string) => document.getElementById(id)!
@@ -16,6 +17,7 @@ const still = el('still'),
   curtain = el('curtain')
 const button = el('continue'),
   tuck = el('tuck'),
+  grip = el('grip'),
   words = el('words')
 const touch = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -32,6 +34,7 @@ let lastFrame = 0,
   retryTime = 0,
   passedAt = 0
 let launchAge = -1
+let gripping = false
 let pressing = false,
   starting = false
 let drag: { id: number; start: number; origin: number; target: number } | undefined
@@ -125,7 +128,13 @@ function clearInput() {
   keys.clear()
   drag = undefined
   pressing = false
+  gripping = false
   tuck.classList.remove('held')
+}
+function respond() {
+  if (mode !== 'story' || transition || !canRespond(photo, photoTime)) return
+  begin(story.again.next)
+  music.taunt()
 }
 function title() {
   clearInput()
@@ -155,9 +164,14 @@ function scene(page: Page) {
   photo = page
   photoTime = 0
   launchAge = -1
-  // Leave the previous pose underneath the raised hand. The background
-  // can then change to the empty slope while the hand is fully opaque.
+  // Hold the raised hand in place while the scene changes underneath it.
   if (page !== 'finish') useFrame(still, page === 'funeral' ? 'gold' : page)
+  if (page === 'stunned') resetCurtain()
+  if (page === 'again') {
+    message('hint', '')
+    message('callout', '')
+    grip.hidden = tuck.hidden = true
+  }
   if (page === 'funeral') app.dataset.shot = 'gold'
   still.style.setProperty('--zoom', '1')
   still.style.setProperty('--jitter', '0px')
@@ -177,7 +191,7 @@ function scene(page: Page) {
       words.append(part)
     }
   } else {
-    if (page !== 'again') words.textContent = beat.line
+    words.textContent = beat.line
     if (page === 'finish') {
       answer.hidden = false
       answer.style.opacity = words.style.opacity = '0'
@@ -186,11 +200,13 @@ function scene(page: Page) {
       music.play(
         page === 'funeral'
           ? 'snow'
-          : page === 'again'
-            ? 'vision'
-            : page === 'finish_wait'
-              ? 'victory'
-              : 'win',
+          : page === 'stunned'
+            ? 'stunned'
+            : page === 'again'
+              ? 'vision'
+              : page === 'finish_wait'
+                ? 'victory'
+                : 'win',
         run.index
       )
     }
@@ -211,10 +227,8 @@ function accept() {
     return
   }
   const next = story[photo].next
-  if (next === 'finish') scene(next)
-  else if (next === 'funeral') {
-    scene(next)
-  } else if (typeof next === 'number') cut(() => begin(next))
+  if (typeof next === 'number') cut(() => begin(next))
+  else if (next) scene(next)
 }
 function funeralFrame() {
   const t = photoTime
@@ -300,7 +314,7 @@ function storyTick(dt: number) {
     words.style.opacity = String(
       smooth(photoTime, 0.04, 0.23) * (1 - smooth(photoTime, timing.hand - 0.17, timing.hand))
     )
-    if (photoTime >= timing.hand) scene('silence')
+    if (photoTime + 1e-8 >= timing.hand) scene('silence')
     return
   }
   if (photo === 'silence') {
@@ -323,14 +337,24 @@ function storyTick(dt: number) {
   if (photo === 'funeral') {
     memorialTick(old, dt)
     return
+  } else if (photo === 'stunned') {
+    if (photoTime + 1e-8 >= story.stunned.offerAt) scene(story.stunned.next)
+    return
   } else if (photo === 'again') {
-    if (old < timing.cheer && photoTime >= timing.cheer) {
-      words.textContent = story.again.line
-      music.taunt()
+    if (canRespond(photo, photoTime)) {
+      message(
+        'hint',
+        touch ? '按住「俯身」应战' : keyHeld() ? '松开空格，再按住俯身应战' : '按住 空格 俯身应战'
+      )
+      tuck.hidden = !touch
     }
-    // The race begins at the centre of the snow wipe, not after it.
-    const wipeDuration = 0.2
-    if (photoTime >= story.again.offerAt - wipeDuration / 2) cut(() => begin(4), 'fog', wipeDuration)
+    return
+  } else if (photo === 'youth') {
+    if (old + 1e-8 < timing.retort && photoTime + 1e-8 >= timing.retort) {
+      words.textContent = story.youth.reply
+      music.retort()
+    }
+    if (!reduced) still.style.setProperty('--zoom', String(1 + 0.023 * smooth(photoTime, 0, 2.02)))
   } else if (photo === 'finish_wait') {
     if (old < timing.laugh && photoTime >= timing.laugh) words.textContent = ''
   } else if (!reduced) still.style.setProperty('--zoom', String(1 + 0.032 * smooth(photoTime, 0, 4.6)))
@@ -370,32 +394,39 @@ function updateHUD() {
   if (run.chase) {
     grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
     if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
-    if (run.chasePhase === 'grab_ready' || (grab && run.grabTime < 0.42))
-      hint = touch ? '按住，抓住！' : '按住空格抓住'
   }
+  if (run.last && t < 1.32) call = '哈哈哈！来啊！'
   message('callout', call)
   message('hint', hint)
   el('callout').classList.toggle('blue', blue)
-  el('hint').classList.toggle('ring', grab)
-  tuck.hidden = !touch || run.done || run.chasePhase === 'released' || run.chasePhase === 'mist'
+  tuck.hidden = !touch || run.done || (run.chase && run.chasePhase !== 'approach')
   tuck.classList.toggle('held', keyHeld())
-  tuck.classList.toggle('reach', run.chasePhase === 'grab_ready')
-  tuck.classList.toggle('grab', grab)
-  tuck.style.setProperty('--pressure', 3 + run.tension * 6 + 'px')
-  const label = grab ? '抓住' : '俯身'
-  if (tuck.querySelector('strong')!.textContent !== label) {
-    tuck.querySelector('strong')!.textContent = label
-    tuck.setAttribute('aria-label', '按住' + label)
+  grip.hidden = !grab
+  if (grab) {
+    const caught = run.chasePhase === 'grabbing'
+    grip.classList.toggle('latched', caught)
+    grip.classList.toggle('held', gripping || keys.has('KeyE'))
+    grip.style.setProperty('--pressure', 3 + run.tension * 5 + 'px')
+    const verb = grip.querySelector('strong')!
+    const label = caught ? (touch ? '抓紧' : '放手') : '抓住'
+    if (verb.textContent !== label) {
+      verb.textContent = label
+      grip.querySelector('.grip-verb')!.textContent = caught ? (touch ? '继续按住' : '松开') : '按住'
+    }
+    grip.setAttribute(
+      'aria-label',
+      caught ? (touch ? '继续按住抓紧' : '松开 E 放手') : touch ? '按住抓住铜把手' : '按住 E 抓住铜把手'
+    )
   }
 }
 function event(e: Change) {
   music.action(e)
   if (e === 'pass') passedAt = run.time
-  if (e === 'grabbing') music.grip()
-  if (e === 'release' || e === 'torn') music.tearAway(e === 'torn')
+  if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
   if (e === 'line') cut(() => scene(chapters[run.index]))
-  if (e === 'memory') cut(() => scene('again'), 'start', 0.6)
+  if (e === 'white') music.play('white')
+  if (e === 'memory') scene(chapters[run.index])
   if (e === 'retry_taunt') music.brake()
 }
 function raceTick(dt: number) {
@@ -413,13 +444,56 @@ function raceTick(dt: number) {
       -1,
       1
     ),
-    tuck: keyHeld()
+    tuck: keyHeld(),
+    grab: gripping || keys.has('KeyE')
   }
   let left = dt
   while (left > 1e-7 && !run.done) {
     const part = Math.min(1 / 90, left)
     run.tick(part, input, event)
     left -= part
+  }
+  if (run.chase) {
+    if (run.done) return
+    const shot = run.shot
+    if (app.dataset.shot !== shot) app.dataset.shot = shot
+    updateHUD()
+    const closeup = shot === 'strain' || shot === 'eyes' || shot === 'slip_hand'
+    useFrame(insertLayer, closeup ? shot : undefined)
+    if (closeup) {
+      const u =
+        shot === 'strain'
+          ? smooth(run.gripFrame, g.pull, g.pine)
+          : shot === 'eyes'
+            ? smooth(run.gripFrame, g.eyes, g.return)
+            : smooth(run.gripFrame, g.empty, g.fork)
+      insertLayer.style.setProperty(
+        '--zoom',
+        String(
+          reduced
+            ? 1
+            : shot === 'eyes'
+              ? 1.62 + 0.12 * u
+              : shot === 'slip_hand'
+                ? 1.06 - 0.06 * u
+                : 1 + 0.055 * u
+        )
+      )
+      return
+    }
+    if (shot === 'white') {
+      curtain.className = 'white-cut'
+      curtain.style.opacity = String(run.whiteout)
+    }
+    if (run.whiteout < 1) world.draw(run, dt, false)
+    return
+  }
+  const flash = run.sprintShot
+  if (flash) {
+    if (activeInsert !== flash) music.sprint(flash)
+    useFrame(insertLayer, flash)
+    insertLayer.style.setProperty('--zoom', String(reduced ? 1 : 1 + 0.052 * run.sprintProgress))
+    return
   }
   const shot = run.cutin
   if (shot) {
@@ -464,7 +538,7 @@ function frame(now: number) {
       if (
         transition.changed &&
         mode === 'story' &&
-        (photo === 'finish_wait' || photo === 'again' || photo === 'funeral')
+        (photo === 'finish_wait' || photo === 'youth' || photo === 'funeral')
       )
         storyTick(dt)
       dissolve(dt)
@@ -496,24 +570,27 @@ function resize() {
 let snowT = 0
 function snow(dt: number) {
   ctx.clearRect(0, 0, innerWidth, innerHeight)
-  if (reduced) return
+  if (reduced || (mode === 'race' && run.shot === 'white') || (mode === 'story' && photo === 'again')) return
   const quiet = mode === 'story' && photo === 'funeral' && launchAge < 0
   const returning = mode === 'story' && photo === 'silence'
-  const blizzard = returning || (mode === 'story' && photo === 'again') || (mode === 'race' && run.chase)
+  const blizzard = returning || (mode === 'race' && run.chase)
   const storm = returning ? smooth(photoTime, 0, timing.silence) : Number(blizzard)
-  const count = quiet
-    ? app.dataset.shot === 'hitch'
-      ? 0
-      : 24
-    : blizzard
-      ? 242
-      : mode === 'race'
-        ? run.cutin
-          ? 194
-          : run.last
-            ? 31 + 139 * (1 - run.closeness)
-            : 27
-        : 122
+  const closeup = mode === 'race' && run.chase && run.shot !== 'approach' && run.shot !== 'fork'
+  const count = closeup
+    ? 32
+    : quiet
+      ? app.dataset.shot === 'hitch'
+        ? 0
+        : 24
+      : blizzard
+        ? 242
+        : mode === 'race'
+          ? run.cutin
+            ? 194
+            : run.last
+              ? 31 + 139 * (1 - run.closeness)
+              : 27
+          : 122
   const speed = quiet ? 0.22 : activeInsert ? 1.46 : 0.54 + 1.25 * storm
   snowT += dt
   ctx.fillStyle = '#fff'
@@ -567,10 +644,20 @@ function boot() {
     if (e.detail === 0) accept()
   }
   el('home-end').onclick = accept
+  grip.onpointerdown = (e) => {
+    if (paused || mode !== 'race' || e.button !== 0) return
+    grip.setPointerCapture(e.pointerId)
+    gripping = true
+    e.preventDefault()
+  }
+  grip.onlostpointercapture = () => {
+    gripping = false
+  }
   tuck.onpointerdown = (e) => {
-    if (paused || mode !== 'race') return
+    if (paused || (mode !== 'race' && !(mode === 'story' && canRespond(photo, photoTime)))) return
     tuck.setPointerCapture(e.pointerId)
     pressing = true
+    respond()
   }
   tuck.onlostpointercapture = () => {
     pressing = false
@@ -613,7 +700,9 @@ function boot() {
     keys.add(k)
     if (k === 'Space' || k === 'Enter') {
       if (mode === 'title') void start()
-      else if (mode === 'story') accept()
+      else if (mode === 'story' && photo === 'again') {
+        if (k === 'Space') respond()
+      } else if (mode === 'story') accept()
     }
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))

@@ -19,6 +19,8 @@ import {
   smooth,
   timber
 } from './course.ts'
+import { gripFrames as g, gripShot } from './grip.ts'
+import { timing } from './story.ts'
 
 export const runs = [
   { name: '白桦坡', age: 11, length: 270, pace: 21.25 },
@@ -31,6 +33,7 @@ export interface Input {
   steer: number
   target?: number
   tuck: boolean
+  grab: boolean
 }
 export const inserts = [
   { at: 0.25, duration: 1.4, event: 'cutin_old', art: 'rejuv_old' },
@@ -38,7 +41,7 @@ export const inserts = [
   { at: 0.78, duration: 1.6, event: 'cutin_kid', art: 'rejuv_kid' }
 ] as const
 type Insert = (typeof inserts)[number]
-type ChasePhase = 'approach' | 'grab_ready' | 'grabbing' | 'released' | 'mist'
+type ChasePhase = 'approach' | 'grab_ready' | 'grabbing' | 'released' | 'white'
 export type Change =
   | 'start'
   | 'pass'
@@ -57,6 +60,7 @@ export type Change =
   | 'grabbing'
   | 'release'
   | 'torn'
+  | 'white'
   | 'memory'
   | Insert['event']
 type Emit = (change: Change) => void
@@ -138,6 +142,7 @@ export class Run {
   cutTime = 0
   private insertIndex = 0
   private sprintAt = -1
+  private dashAt = -1
   readonly wake: Wake
   ice = 0
   powder = 0
@@ -207,15 +212,39 @@ export class Run {
   get kick() {
     return this.sprintAt < 0 ? 0 : 1 - smooth(this.time - this.sprintAt, 0.07, 0.68)
   }
+  private slipAt = 0
+  get gripFrame() {
+    if (this.chasePhase === 'grabbing') return g.first + (this.grabTime - 0.3) * g.fps
+    return this.slipAt + this.releaseTime * g.fps
+  }
+  get shot() {
+    return this.chasePhase === 'white' ? 'white' : gripShot(this.gripFrame)
+  }
+  get sprintShot() {
+    if (this.dashAt < 0) return
+    const t = this.time - this.dashAt
+    if (t + 1e-8 < timing.flash) return 'sprint_blue'
+    if (t + 1e-8 < 2 * timing.flash) return 'sprint_orange'
+  }
+  get sprintProgress() {
+    return (this.time - this.dashAt - (this.sprintShot === 'sprint_orange' ? timing.flash : 0)) / timing.flash
+  }
+  get forkTime() {
+    return (this.gripFrame - g.fork) / g.fps
+  }
+  get forkView() {
+    return Number(this.forkTime >= 0)
+  }
+  get whiteout() {
+    return this.chasePhase === 'white' ? smooth(this.phaseTime, 0, 4 / g.fps) : 0
+  }
   get loosen() {
     if (this.chasePhase === 'grab_ready') return smooth(this.phaseTime, 0, 0.26)
     if (this.chasePhase === 'approach') return 0
-    return 1
+    return 1 - smooth(this.releaseTime, 0.08, 0.47)
   }
   get contact() {
-    if (this.chasePhase === 'grabbing') return smooth(this.grabTime, 0, 0.28)
-    if (this.chasePhase === 'released')
-      return smooth(this.grabTime, 0, 0.28) * (1 - smooth(this.releaseTime, 0, 0.19))
+    if (this.chasePhase === 'grabbing') return smooth(this.gripFrame, 54, g.caught + 2)
     return 0
   }
   constructor(index: number) {
@@ -275,11 +304,13 @@ export class Run {
       me.lean = damp(me.lean, me.lateral / 11.65, 8.2, dt)
     }
     if (this.chase) {
-      this.pursuit(dt, input.tuck, emit)
+      this.pursuit(dt, input, emit)
       return
     }
     this.race(dt, emit)
     if (this.last) {
+      // Keep integrating both racers during the final two close-ups.
+      if (this.dashAt < 0 && this.stage.length - me.s <= 45) this.dashAt = this.time
       const insert = inserts[this.insertIndex]
       if (insert && this.fraction >= insert.at) {
         this.cutin = insert
@@ -471,7 +502,8 @@ export class Run {
     pal.lean = -Math.sin(Math.PI * smooth(this.braking, 0, 0.82)) * 0.94
     pal.tuck = damp(pal.tuck, 0, 5, dt)
   }
-  private pursuit(dt: number, held: boolean, emit: Emit) {
+  private pursuit(dt: number, input: Input, emit: Emit) {
+    const held = input.grab
     const me = this.blue,
       sled = this.orange
     this.phaseTime += dt
@@ -543,6 +575,10 @@ export class Run {
         this.tension =
           0.12 * smooth(this.grabTime, 0, 1.82) + (0.88 * (Math.exp(threat * 2.3) - 1)) / Math.expm1(2.3)
         if (!held || remaining <= downhill.tear) {
+          // A player who lets go earlier sees the fingers release immediately.
+          // Never cut backwards to replay an action that already happened.
+          this.slipAt =
+            held || this.gripFrame < g.caught ? g.empty : clamp(this.gripFrame, g.unclasp, g.empty)
           this.torn = held
           this.releaseX = me.x
           this.releaseSledX = sled.x
@@ -553,24 +589,30 @@ export class Run {
         break
       }
       case 'released':
-      case 'mist': {
+      case 'white': {
         this.releaseTime += dt
-        const u = this.releaseTime
-        me.speed = damp(me.speed, this.torn ? 16.45 : 22.72, 2, dt)
-        sled.speed = damp(sled.speed, 28.8, 2, dt)
-        me.s += me.speed * dt
-        sled.s += sled.speed * dt
-        const shift = smooth(u, 0, this.torn ? 0.41 : 0.55)
-        me.x = mix(this.releaseX, this.torn ? -3.77 : -4.32, shift)
-        sled.x = mix(this.releaseSledX, 4.11, smooth(u, 0, this.torn ? 0.37 : 0.64))
-        me.lean = -(this.torn ? 1 : 0.76) * Math.sin(Math.PI * Math.min(u / 0.77, 1))
-        me.lateral = me.lean * 9
+        const u = Math.max(0, (this.gripFrame - g.empty) / g.fps)
+        const distance = this.obstacleTreeS - me.s
+        // A suspended instant on the open hand; resume real downhill
+        // motion for the one-second pass, even if the tree is still far off.
+        const clock = dt * (this.forkTime < 0 ? 0.13 : 0.63 + 0.37 * smooth(Math.abs(distance), 8, 24))
+        me.speed = damp(me.speed, this.torn ? 18.6 : 22.5, 3.7, dt)
+        sled.speed = damp(sled.speed, this.torn ? 23.2 : 23.04, 2.8, dt)
+        me.s += me.speed * clock
+        sled.s += sled.speed * clock
+        const shift = 0.19 * clamp(u / 0.81, 0, 1) + 0.81 * smooth(u, 0, 0.81)
+        const past = smooth(-distance, 0, 12)
+        me.x = mix(this.releaseX, 4.21 + past * 0.63, shift)
+        sled.x = mix(this.releaseSledX, -4.76 - past * 0.89, shift)
+        me.lean = (this.torn ? 0.99 : 0.81) * smooth(u, 0, 0.17) * (1 - smooth(u, 0.21, 1.2))
+        me.lateral = me.lean * 9.2
         this.tension = Math.max(0, this.tension - dt * 2.7)
-        if (this.chasePhase === 'released' && me.s >= this.obstacleTreeS + 1.2) {
-          this.chasePhase = 'mist'
+        if (this.chasePhase === 'released' && me.s >= this.obstacleTreeS + 4.1) {
+          this.chasePhase = 'white'
           this.phaseTime = 0
+          emit('white')
         }
-        if (this.chasePhase === 'mist' && this.phaseTime >= 1.2) {
+        if (this.chasePhase === 'white' && this.phaseTime + 1e-8 >= timing.white) {
           this.done = true
           emit('memory')
         }

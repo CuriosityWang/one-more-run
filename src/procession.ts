@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { Paint, noise, tau, type XYZ } from './paint'
 import { clamp, mix, random, smooth } from './course'
+import { silkRibbon } from './ribbon'
 import { funeral } from './funeral'
 
 const ink = 0x202631,
@@ -292,7 +293,10 @@ function bier(material: T.Material) {
   bar.add(new T.TorusGeometry(0.13, 0.034, 12, 40).rotateX(-Math.PI / 2), 0xcbd0cd)
   const sled = wood.draw(material),
     tow = bar.draw(material)
-  return { sled, tow }
+  const ribbon = silkRibbon(material, -1)
+  ribbon.root.position.set(0.441, 1.37, -0.64)
+  sled.add(ribbon.root)
+  return { sled, tow, ribbon }
 }
 
 // The driver takes the bend. The unhitched sled keeps the tangent and runs downhill.
@@ -465,7 +469,7 @@ export function procession(renderer: T.WebGLRenderer) {
   const camera = new T.PerspectiveCamera(24, 1, 0.035, 245)
   const mat = enamel(),
     { tractor, pin, roll } = snowcat(mat),
-    { sled, tow } = bier(mat)
+    { sled, tow, ribbon } = bier(mat)
   const treads = [trail(false, -1), trail(false, 1), trail(true, -1), trail(true, 1)]
   const snow = powder(),
     spray = powder()
@@ -481,6 +485,7 @@ export function procession(renderer: T.WebGLRenderer) {
     const { pos, dir, hook, center, yaw } = travel(t)
     sled.visible = !close
     const elapsed = age - funeral.pin
+    ribbon.fly(t, smooth(elapsed, 0, 0.38))
     const narrow = clamp((1.57 - aspect) * 0.82, 0, 1)
     const carAngle = Math.atan2(dir.x, dir.z)
     tractor.position.copy(pos)

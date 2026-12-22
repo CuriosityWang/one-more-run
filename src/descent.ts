@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { gripFrames as g } from './grip'
+import { handleCloseup } from './handle'
 import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import type { Run, Skier } from './race'
@@ -122,17 +124,19 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      uniforms: { braking: { value: 0 } },
       vertexShader: `
-    attribute float radius;varying float alpha;
+    attribute float radius;varying float alpha;uniform float braking;
     void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
-      alpha=smoothstep(0.,.04,radius)*smoothstep(1.,3.,-p.z);
-      gl_PointSize=clamp(radius*660./-p.z,.2,30.);
+      alpha=(1.-.36*braking)*smoothstep(0.,.04,radius)*mix(smoothstep(1.,3.,-p.z),smoothstep(.08,.43,-p.z),braking);
+      gl_PointSize=clamp(radius*660./-p.z,.2,30.+braking*62.);
       gl_Position=projectionMatrix*p;
     }`,
-      fragmentShader: `varying float alpha;
+      fragmentShader: `varying float alpha;uniform float braking;
     void main(){
       vec2 uv=gl_PointCoord-.5;
+      uv.y+=(uv.y*.57-uv.x*.24)*braking;
       float d=length(uv)*(1.+.19*sin(uv.x*17.)*cos(uv.y*15.));
       vec3 powder=mix(vec3(1.),vec3(.66,.82,.96),smoothstep(.03,.45,d));
       gl_FragColor=vec4(powder,alpha*(1.-smoothstep(.04,.49,d)));
@@ -173,8 +177,10 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
     right(run, f, 1)
     const player = f === run.blue
     const spray = player ? run.impact + run.powder * 0.63 + run.splash + run.blocked * 0.57 : 0
-    const crash = player && run.torn && run.releaseTime < 0.58
-    const burst = f.landing + spray + (crash ? 1.5 : 0)
+    const braking = player && (run.shot === 'skis' || run.shot === 'wedge')
+    snow.material.uniforms.braking.value = Number(braking)
+    const crash = player && run.shot === 'fork' && run.forkTime < 0.39
+    const burst = (braking ? 1.34 : 0) + f.landing + spray + (crash ? (run.torn ? 1.5 : 1.04) : 0)
     disk.position.copy(body.position)
     disk.position.y += 0.043 - flight
     disk.rotation.copy(body.rotation)
@@ -206,7 +212,16 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
       p.dz = 1.2 - rnd() * f.speed * 0.23
       p.age = 0
       p.r = 0.017 + 0.095 * rnd() ** 2
-      if (burst > 0.01) {
+      if (braking) {
+        const z = -1.13 + rnd() * 1.32
+        p.z = body.position.z + z
+        p.x = body.position.x + side * (0.31 - z * 0.127)
+        p.y = surface(f.s - z, f.x, run.index) + 0.069
+        p.dx = side * (0.38 + rnd() * 0.81)
+        p.dy = 0.12 + rnd() * 0.92
+        p.dz = -f.speed * (0.43 + 0.36 * rnd())
+        p.r = 0.034 + rnd() ** 3 * 0.241
+      } else if (burst > 0.01) {
         p.dx += side * burst * (1.12 + rnd() * 2.64)
         p.dy += burst * (1.93 + rnd() * 1.83)
         p.r += 0.134 * rnd() * burst
@@ -298,12 +313,14 @@ export async function slope(canvas: HTMLCanvasElement) {
   const camera = new T.PerspectiveCamera(52, 1, 0.097, 1000)
   const post = vignette()
   const convoy = procession(renderer)
+  const handle = handleCloseup(renderer)
   function project() {
     renderer.setRenderTarget(null)
     renderer.render(post.scene, post.camera)
   }
   function memorial(time: number) {
     post.u.sunset.value = post.u.night.value = post.u.memory.value = 0
+    post.u.era.value = -1
     post.u.cold.value = post.u.fog.value = post.u.speed.value = 0
     renderer.setRenderTarget(post.target)
     convoy(time, camera.aspect, low)
@@ -311,7 +328,7 @@ export async function slope(canvas: HTMLCanvasElement) {
   }
   const player = skier(true, fabric),
     pal = skier(false, fabric),
-    sledge = sled(paint)
+    { base: sledge, fly } = sled(paint)
   const companion = new T.Group()
   companion.add(pal.root, sledge)
   scene.add(player.root, companion)
@@ -320,7 +337,8 @@ export async function slope(canvas: HTMLCanvasElement) {
   const snow = flakes(scene),
     wake = wakeRibbon(scene)
   let track: ReturnType<typeof course>
-  const target = new T.Vector3()
+  const target = new T.Vector3(),
+    across = new T.Vector3(1, 0, 0)
   let peek = 0,
     peekSide = 1
   const low = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -345,6 +363,20 @@ export async function slope(canvas: HTMLCanvasElement) {
     sledge.visible = run.chase
   }
   function draw(run: Run, dt: number, back: boolean) {
+    if (run.shot === 'handle' || run.shot === 'slip') {
+      post.u.sunset.value =
+        post.u.night.value =
+        post.u.memory.value =
+        post.u.cold.value =
+        post.u.fog.value =
+        post.u.speed.value =
+          0
+      post.u.era.value = -1
+      renderer.setRenderTarget(post.target)
+      handle(run.gripFrame, camera.aspect, low)
+      project()
+      return
+    }
     const { blue, orange, index: i, fraction: p } = run
     const t = run.time + run.braking
     const narrow = clamp((1.38 - camera.aspect) * 1.15, 0, 1)
@@ -361,12 +393,17 @@ export async function slope(canvas: HTMLCanvasElement) {
           (centre(s + 1, i) - centre(s - 1, i)) * 0.5 + clamp(f.lateral / Math.max(14, f.speed), -0.43, 0.43)
         ),
         0,
-        'YXZ'
+        run.chase ? 'XYZ' : 'YXZ'
       )
     }
     steer(blue, player.root)
     steer(orange, companion)
+    sledge.visible = run.chase && run.shot !== 'wedge' && run.shot !== 'skis'
     const grip = run.contact
+    const plow =
+      run.shot === 'wedge' || run.shot === 'skis'
+        ? 0.01 + 0.99 * smooth(run.gripFrame, g.brake, g.edge + 3)
+        : 0
     const launch = smooth(blue.lift, 0, 2.34)
     const side = run.pairSide
     const jumpSide = i === 1 && blue.s > 172 ? -1 : 1
@@ -380,10 +417,11 @@ export async function slope(canvas: HTMLCanvasElement) {
     }
     if (run.retry) companion.rotation.y = 0.99 * smooth(run.braking, 0, 0.5)
     if (run.chase) {
+      fly(t, 0.8 + 0.2 * smooth(orange.speed, 8, 20), smooth(run.releaseTime, 0, 0.44), narrow)
       companion.position.y += 0.017 * Math.sin(t * 29) + 0.014 * Math.cos(t * 17)
       companion.rotation.z = 0.025 * Math.sin(t * 12) + 0.015 * Math.sin(t * 29)
-      player.root.rotation.z = -blue.lean * (run.torn ? 0.44 : 0.18)
-      player.root.rotation.y -= grip * 0.17
+      if (plow) player.root.rotation.y = 0
+      else player.root.rotation.y -= grip * 0.17
     }
     const glance =
       -Math.sign(orange.x - blue.x) *
@@ -392,7 +430,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       t,
       run.winter,
       blue.lean,
-      blue.tuck,
+      run.last && !run.playing ? smooth(run.time, 0, 0.21) : blue.tuck,
       blue.speed,
       run.chase ? -grip * 0.26 : side ? -0.74 * side : glance,
       run.winter === 74,
@@ -401,8 +439,9 @@ export async function slope(canvas: HTMLCanvasElement) {
       run.tension,
       smooth(blue.lift, 0, 1.8),
       run.loosen,
-      run.torn ? run.releaseTime : 0,
-      blue.landing
+      run.releaseTime,
+      blue.landing,
+      plow
     )
     const flinch = i === 0 ? smooth(run.splash, 0, 0.37) * (1 - smooth(run.splash, 0.37, 0.7)) : 0
     if (!run.chase)
@@ -432,7 +471,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       y = height(s, i),
       near = run.last ? run.closeness : 0
     const cold = run.chase ? 1 : run.last ? 0.91 * (1 - smooth(p, 0.19, 0.4)) : 0
-    const incoming = run.racing && !low ? 1 - smooth(t, 0, 2.25) : 0
+    const incoming = !low && (run.racing || run.last) ? 1 - smooth(t, 0, run.last ? 1.36 : 2.25) : 0
     const rearView = back && i === 2 && run.playing && !run.retry
     if (rearView && peek < 0.01) peekSide = blue.x > 0 ? -1 : 1
     peek = damp(peek, +rearView, 8.7, dt)
@@ -446,7 +485,7 @@ export async function slope(canvas: HTMLCanvasElement) {
     const behind = s - dist * Math.cos(angle)
     const special = incoming
     const ahead = s + mix(13, 1.86, special)
-    const x = mix(center, (blue.x + orange.x) * 0.5, incoming)
+    const x = run.releaseTime > 0 ? 0 : mix(center, (blue.x + orange.x) * 0.5, incoming)
     camera.position.set(
       centre(behind, i) + x * 0.84 + Math.sin(angle) * dist - blue.lean * 0.29,
       y +
@@ -493,39 +532,13 @@ export async function slope(canvas: HTMLCanvasElement) {
       )
       camera.position.y = Math.max(camera.position.y, height(-camera.position.z, i) + 2.53)
     }
-    let squeeze = 0
-    if (run.chase) {
-      const drawNear = 1 - smooth(run.gap, 2.7, 8.35)
-      const released = run.chasePhase === 'released' || run.chasePhase === 'mist'
-      const chaseView = released ? 1 - smooth(run.releaseTime, 0, 0.68) : 1
-      squeeze = (0.37 * drawNear + 0.63 * grip) * chaseView
-      // Pull in beside the right shoulder, keeping the hands and trunk on different sight lines.
-      const sight = smooth(run.grabTime, 1.03, 2.3)
-      const shake = low ? 0 : grip * (0.005 + 0.048 * run.tension)
-      const bx = player.root.position.x
-      const armX = companion.position.x - 0.12
+    if (run.chase && run.shot === 'approach') {
+      const reach = 0.41 * (1 - smooth(run.gap, 2.7, 8.35))
       camera.position.lerp(
-        new T.Vector3(
-          bx + 2.26 - 0.5 * run.tension - narrow * (0.094 + 0.63 * sight),
-          y + 2.4 + narrow * 0.39,
-          -s + 1.47 + narrow * 1.19 + 1.89 * sight + 0.42 * run.tension
-        ),
-        squeeze
+        new T.Vector3(player.root.position.x + 2.1, y + 2.22, -s + 2.3 + narrow * 2.6),
+        reach
       )
-      // First lock onto the brass handle. Then lift the gaze down the slope.
-      const hand = new T.Vector3(armX - 0.18, y + 0.85, -s - 1.18)
-      if (sight > 0) {
-        const aheadX = mix(centre(s, i), centre(run.obstacleTreeS, i), 0.43)
-        hand.lerp(new T.Vector3(aheadX, y - 1.33, -s - 8.72), sight)
-      }
-      target.lerp(hand, squeeze)
-      if (released) {
-        const side = smooth(run.releaseTime, 0, 0.41)
-        camera.position.x = mix(camera.position.x, centre(behind, i) + blue.x - 1, side)
-        target.x = mix(target.x, centre(ahead, i) + 0.42, side)
-      }
-      camera.position.x += shake * Math.sin(t * 51)
-      camera.position.y += shake * (Math.sin(t * 32) + 0.49 * Math.sin(t * 59))
+      target.lerp(new T.Vector3(companion.position.x, y + 0.87, -s - 1.18), reach)
     }
     if (!low) {
       const jolt = run.impact + blue.landing * 0.55
@@ -540,22 +553,63 @@ export async function slope(canvas: HTMLCanvasElement) {
     camera.fov =
       53 +
       12 * narrow +
-      (low ? 0 : 5.86 * zoom + 4.2 * run.kick + run.draft * 3.34 + run.ice * 4.74 - 4 * run.impact) -
-      squeeze * (3.4 + run.tension * 4.8)
+      (low ? 0 : 5.86 * zoom + 4.2 * run.kick + run.draft * 3.34 + run.ice * 4.74 - 4 * run.impact)
+    // The two braking shots travel with the bindings on the actual incline.
+    if (run.shot === 'wedge' || run.shot === 'skis') {
+      const boot = player.root.position
+      const downhill = (x: number, h: number, z: number) =>
+        new T.Vector3(x, h, z).applyAxisAngle(across, Math.atan(grade(s, i))).add(boot)
+      if (run.shot === 'wedge') {
+        const u = smooth(run.gripFrame, g.brake, g.edge)
+        camera.position.copy(downhill(0.055, 1.79 + 0.39 * narrow, -1.75 - 0.18 * u))
+        target.copy(downhill(0, 0.09, -0.68))
+        camera.fov = 34 + 21 * narrow
+      } else {
+        const u = smooth(run.gripFrame, g.edge, g.pull)
+        camera.position.copy(
+          downhill(1.63 + 0.65 * u - 0.32 * narrow, 0.46 + 0.32 * u - 0.18 * narrow, -0.74 + 0.49 * u)
+        )
+        target.copy(downhill(0.14, 0.21 + u * (0.17 - 0.13 * narrow), -0.54 + 0.31 * u + 0.18 * narrow))
+        camera.fov = 34 + 6 * u + narrow
+      }
+    } else if (run.shot === 'pine') {
+      const tree = run.obstacleTreeS
+      camera.position.set(centre(s, i) + 0.84, y + 2.11 + 0.31 * narrow, -s + 2.9 + narrow * 1.31)
+      target.set(centre(tree, i) + 0.72, height(tree, i) + 5.38, -tree)
+      camera.fov = 28 + 14 * narrow
+    } else if (run.shot === 'fork' || run.shot === 'white') {
+      // Rise into the wide fork, then pass the pine on the skier's side.
+      const tree = run.obstacleTreeS,
+        left = tree - s
+      const passing = low ? 0 : 1 - smooth(left, -3.9, 6.7)
+      const center = centre(s, i)
+      const pivot = mix(center, centre(tree, i), 1 - smooth(left, 6, 31))
+      const follow = 2.86 + 1.86 * narrow
+      const distance = mix(8.82 + 9.14 * narrow, follow, passing)
+      camera.position.set(
+        pivot + (3.18 + 0.69 * narrow) * passing,
+        y + mix(6.36 + narrow * 2.17, 2.49, passing),
+        -s + distance
+      )
+      target.set(pivot + passing * (1.08 + 2.09 * narrow), height(s + 4.52, i) + 0.85, -s - 4.52)
+      camera.fov = 56 + narrow * 15 + passing * (10 + 11 * narrow)
+    }
     camera.lookAt(target)
-    if (!low) camera.rotateZ(-0.047 * blue.lean + grip * run.tension * 0.018 * Math.sin(t * 39))
+    if (!low) {
+      if (run.shot === 'approach') camera.rotateZ(-0.047 * blue.lean)
+      if (run.shot === 'skis') camera.rotateZ(-0.068)
+    }
     camera.updateProjectionMatrix()
     world.sky.position.copy(camera.position)
     world.light.value = cold
     post.u.sunset.value =
       i === 1 ? 1 : run.last ? 0.79 * smooth(p, 0.17, 0.35) * (1 - smooth(p, 0.51, 0.7)) : 0
     post.u.night.value = i === 2 ? 0.81 : 0
+    post.u.era.value = run.racing ? i : -1
     post.u.cold.value = cold
     post.u.memory.value = run.last ? (0.19 + 0.63 * near) * (0.48 + smooth(p, 0.47, 0.82) * 0.63) : 0
     post.u.fog.value = run.chase
-      ? 0.116 +
-        0.24 * run.impact +
-        0.47 * smooth(blue.s - run.obstacleTreeS, -5, 27) * Number(run.obstacleTreeS > 0)
+      ? 0.116 + 0.24 * run.impact
       : run.last
         ? (0.04 + 0.34 * (1 - near)) * (1 - 0.63 * smooth(p, 0.66, 0.89)) + 0.5 * (1 - smooth(p, 0, 0.067))
         : 0
@@ -565,6 +619,11 @@ export async function slope(canvas: HTMLCanvasElement) {
         : (zoom * (run.last ? 0.69 : 0.5) + 0.54 * run.draft + 0.54 * run.ice) * (1 - 0.83 * grip) +
           run.tension * 0.19 +
           0.28 * run.kick
+    if (run.chase && run.shot !== 'approach') {
+      post.u.speed.value = 0
+      post.u.fog.value = 0
+      post.u.cold.value = 0.6
+    }
     renderer.setRenderTarget(post.target)
     renderer.render(scene, camera)
     project()

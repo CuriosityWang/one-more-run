@@ -485,12 +485,12 @@ function oldPine() {
       z = Math.cos(a),
       r = 1.32 + 0.14 * rnd()
     const dark = [0x493734, 0x392925, 0x5a3e32, 0x453632][j % 4]
-    const theta = a + (rnd() - 0.5) * 0.28
+    const theta = a + (rnd() - 0.5) * 0.54
     const tip = 5 + rnd() * 6.7
     b.curved(
       [
         [x * r, -0.23, z * r],
-        [x * r * 0.92, 1.3, z * r * 0.92],
+        [x * r * 0.92 + 0.083 * Math.sin(a * 7), 1.3, z * r * 0.92],
         [Math.sin(theta) * 1.2, 4.4, Math.cos(theta) * 1.2],
         [x * 0.87, tip, z * 0.87]
       ],
@@ -509,10 +509,35 @@ function oldPine() {
         6
       )
     }
-    b.pole([x * 1.89, -0.32, z * 1.89], [x, 2.8, z], 0.23, dark, 0.12, 6)
-    if (j % 4 === 1) b.oval([x * 1.6, 0.035, z * 1.6], [0.74, 0.38, 0.687], snow, [0, a, 0.23], 8)
+    b.pole(
+      [x * 2.11, -0.35, z * 2.11],
+      [Math.sin(theta), 2.13 + 1.73 * rnd(), Math.cos(theta)],
+      0.28,
+      dark,
+      0.095,
+      8
+    )
+    if (j % 3 === 1) {
+      b.oval(
+        [x * 1.68, 0.11 + z * 0.4, z * 1.68],
+        [0.83, 0.21 + 0.23 * rnd(), 0.723],
+        0xd2dfee,
+        [-0.17, a, 0.22],
+        16
+      )
+      b.curved(
+        [
+          [x * 1.839, 0.39, z * 1.839],
+          [x * 1.62, 0.82, z * 1.62],
+          [x * 1.42, 1.46, z * 1.42]
+        ],
+        0.086,
+        0xc8d8ed,
+        7
+      )
+    }
     if (j % 6 !== 0) continue
-    const h = 4.8 + j * 0.19,
+    const h = 5.35 + j * 0.15,
       l = 3.4 + rnd() * 2
     b.curved(
       [
@@ -520,7 +545,7 @@ function oldPine() {
         [x * 1.8, h, z * 1.8],
         [x * l, h + 0.67, z * l]
       ],
-      0.159,
+      0.216,
       dark
     )
     b.curved(
@@ -529,9 +554,24 @@ function oldPine() {
         [x * 1.8, h + 0.12, z * 1.8],
         [x * l, h + 0.81, z * l]
       ],
-      0.12,
+      0.192,
       snow
     )
+    const end: XYZ = [x * l, h + 0.64, z * l]
+    for (const side of [-1, 1]) {
+      const dx = side * z,
+        dz = -side * x
+      const a: XYZ = [x * l * 0.73, h + 0.18, z * l * 0.73]
+      const c: XYZ = [end[0] + dx * 0.86, end[1] + 0.43, end[2] + dz * 0.86]
+      b.pole(a, c, 0.113, dark, 0.037, 7)
+      b.oval(
+        [x * l * 0.82 + 0.36 * dx, h + 0.61, z * l * 0.82 + 0.36 * dz],
+        [1.04, 0.148, 0.298],
+        0xe5ecf5,
+        [0, -Math.atan2(z, x), 0.32],
+        12
+      )
+    }
   }
   return b.geometry()
 }
@@ -852,7 +892,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
             obstacle.position.set(centre(s, i), height(s, i), -s)
             crown.setMatrixAt(
               0,
-              new T.Matrix4().makeScale(34, 34, 34).setPosition(centre(s, i), height(s, i) + 0.61, -s)
+              new T.Matrix4().makeScale(34, 34, 34).setPosition(centre(s, i), height(s, i) + 4.95, -s)
             )
             crown.instanceMatrix.needsUpdate = true
           }

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { gripFrames, gripShot } from '../src/grip.ts'
 import { Run, inserts, runs } from '../src/race.ts'
 import { bendSurface, halfWidth, kicker, timber, banks } from '../src/course.ts'
 import { funeral, funeralShot, departure, departureShot } from '../src/funeral.ts'
-import { chapters, story, timing, canAnswer } from '../src/story.ts'
+import { chapters, story, timing, canAnswer, canRespond } from '../src/story.ts'
 
 const sprint = () => ({ steer: 0, tuck: true })
 const idle = () => ({ steer: 0, tuck: false })
@@ -164,8 +165,8 @@ test('暮松镇绕过三个侧枝，借尾流从末弯外侧超车', () => {
 })
 
 test('两次撞雪都会扬起碎屑，主动避让能更早抓住把手', () => {
-  const fast = play(3, follow)
-  const slow = play(3, sprint)
+  const fast = play(3, (r) => ({ ...follow(r), grab: true }))
+  const slow = play(3, () => ({ ...sprint(), grab: true }))
   assert.equal(count(fast.names, 'shatter'), banks.length)
   assert.equal(count(fast.names, 'dodge'), 2)
   assert.equal(count(slow.names, 'brush'), 2)
@@ -177,13 +178,14 @@ for (const [branch, hold] of [
   ['release', 1.27],
   ['torn', Infinity]
 ]) {
-  test('追雪橇 ' + branch + '，抓握锁定、树前分离、通过白雾', () => {
+  test('追雪橇 ' + branch + '，抓握锁定、树前分离、过白重逢', () => {
     const seen = new Set()
     let tension = 0,
-      crossed = false
+      crossed = false,
+      heldWide = 0
     const { r, events, names } = play(
       3,
-      (r) => ({ ...follow(r), tuck: r.grabTime < hold }),
+      (r) => ({ ...follow(r), grab: r.grabTime < hold }),
       (r) => {
         seen.add(r.chasePhase)
         if (r.chasePhase === 'grabbing') {
@@ -191,14 +193,19 @@ for (const [branch, hold] of [
           tension = r.tension
           assert.ok(r.gap < 3.2 && r.gap > 1.8)
         }
+        if (r.chasePhase === 'released' && r.forkView === 1 && Math.abs(r.blue.s - r.obstacleTreeS) < 6) {
+          heldWide += 1 / 90
+          assert.ok(r.blue.x > 2.3 && r.orange.x < -2.3)
+        }
         if (r.obstacleTreeS > 0 && Math.abs(r.blue.s - r.obstacleTreeS) < 0.2) {
-          assert.ok(r.blue.x < -2.3 && r.orange.x > 2.3)
+          assert.ok(r.blue.x > 2.3 && r.orange.x < -2.3)
           crossed = true
         }
       }
     )
     assert.ok(crossed)
-    assert.deepEqual([...seen], ['approach', 'grab_ready', 'grabbing', 'released', 'mist'])
+    assert.ok(heldWide > 0.57, '两侧分离后仍然同框')
+    assert.deepEqual([...seen], ['approach', 'grab_ready', 'grabbing', 'released', 'white'])
     assert.deepEqual(names, [
       'start',
       'shatter',
@@ -208,6 +215,7 @@ for (const [branch, hold] of [
       'grab_ready',
       'grabbing',
       branch,
+      'white',
       'memory'
     ])
     const grab = events.find((e) => e.e === 'grabbing')
@@ -215,12 +223,44 @@ for (const [branch, hold] of [
     assert.ok(events.find((e) => e.e === 'grab_ready').time >= 6 && grab.time < 8)
     assert.equal(grab.s + 135, r.obstacleTreeS)
     const remaining = r.obstacleTreeS - release.s
+    const white = events.find((e) => e.e === 'white')
+    assert.ok(white.s > r.obstacleTreeS + 3)
+    assert.ok(Math.abs(events.at(-1).time - white.time - timing.white) < 0.012)
     if (branch === 'torn') assert.ok(remaining <= 9 && remaining > 8.6)
     else assert.ok(remaining > 40)
   })
 }
+test('极早松手、临树松手和撕脱都先拉开机位，再从树两侧过白', () => {
+  for (const hz of [60, 90, 144]) {
+    for (const hold of [0.03, 2.9, 5.72, Infinity]) {
+      let atTree = false
+      const { events } = play(
+        3,
+        (r) => ({ ...follow(r), grab: r.grabTime < hold }),
+        (r) => {
+          if (r.forkTime >= 0 && r.releaseTime > 0)
+            assert.equal(r.shot, r.chasePhase === 'white' ? 'white' : 'fork')
+          if (r.forkTime >= 0.1) assert.equal(r.loosen, 0)
+          if (r.releaseTime > 0 && Math.abs(r.blue.s - r.obstacleTreeS) < 0.16) {
+            atTree = true
+            assert.equal(r.forkView, 1)
+            assert.ok(r.orange.x < -3.6 && r.blue.x > 3.6)
+          }
+        },
+        hz
+      )
+      assert.ok(atTree)
+      assert.deepEqual(
+        events.slice(-3).map(({ e }) => e),
+        [Number.isFinite(hold) ? 'release' : 'torn', 'white', 'memory']
+      )
+      assert.ok(Math.abs(events.at(-1).time - events.at(-2).time - timing.white) < 1 / hz + 0.0001)
+    }
+  }
+})
+
 test('滑偏后能追近，未按住时留在把手旁，仍可伸手', () => {
-  const late = play(3, (r) => ({ steer: -1, tuck: r.time >= 14 }))
+  const late = play(3, (r) => ({ steer: -1, tuck: r.time >= 14, grab: r.time >= 14 }))
   assert.equal(late.names.at(-1), 'memory')
   assert.ok(late.events.find((e) => e.e === 'grabbing').time >= 14)
   assert.ok(late.names.includes('torn'))
@@ -235,7 +275,11 @@ test('等伸手时雪橇还在滑，迟抓也留足六秒拉扯', () => {
         lastS = 0
       const { events, r } = play(
         3,
-        (run) => ({ steer: 0, tuck: run.chasePhase !== 'grab_ready' || run.time - ready >= delay }),
+        (run) => ({
+          steer: 0,
+          tuck: true,
+          grab: run.chasePhase !== 'grab_ready' || run.time - ready >= delay
+        }),
         (run) => {
           if (run.chasePhase === 'grab_ready') {
             ready ??= run.time
@@ -291,8 +335,8 @@ test('葬礼的目光、机械故障、旁观者反应与主动出发', () => {
   assert.equal(departureShot(departure.buckle), 'buckle')
   assert.equal(departureShot(departure.push), 'push_off')
   assert.ok(departure.chase > departure.push)
-  assert.equal(timing.cheer, 1.1)
-  assert.equal(story.again.offerAt, 2.4)
+  assert.equal(story.stunned.offerAt, 1.1)
+  assert.ok(!canAnswer('again', 999))
 })
 
 test('抢跑真实发生，俯身有效，快慢两线的小满轨迹相同', () => {
@@ -410,11 +454,88 @@ test('逆龄特写按里程各触发一次，期间位置与竞赛时钟都冻�
   assert.equal(frozen / 90, 4.5)
 })
 
-test('终点举手、停留、退入风雪使用同一段连续的时间', () => {
-  assert.ok(timing.raise > 0)
-  assert.ok(timing.hand > timing.raise)
-  assert.ok(timing.hand + timing.silence > 1.5)
-  assert.ok(timing.silence < timing.sob && timing.sob < timing.caption)
+test('对照录像，握柄、压板、拉扯、看树、回手、落空、绕树、过白顺序连贯', () => {
+  const frames = [50, 72, 84, 119, 151, 168, 186, 218, 231.5]
+  const shots = ['handle', 'wedge', 'skis', 'strain', 'pine', 'eyes', 'slip', 'slip_hand', 'fork']
+  for (const [i, f] of frames.entries()) {
+    assert.equal(gripShot(f), shots[i])
+    if (i > 0) assert.equal(gripShot(f - 0.001), shots[i - 1])
+  }
+  const seen = new Map()
+  play(
+    3,
+    (r) => ({ ...follow(r), grab: true }),
+    (r) => {
+      if (!seen.has(r.shot)) seen.set(r.shot, r.time)
+    }
+  )
+  assert.deepEqual([...seen.keys()], ['approach', ...shots, 'white'])
+  for (const [i, f] of frames.entries())
+    assert.ok(Math.abs(seen.get(shots[i]) - seen.get('handle') - (f - 50) / 30) < 0.06, shots[i])
+  assert.ok(Math.abs(seen.get('white') - seen.get('fork') - 1) < 0.13)
+  assert.equal(gripFrames.fps, 30)
+})
+
+test('按住空格不代替抓握，E 可单独抓，保持俯身时松开 E 也能放手', () => {
+  const r = new Run(3),
+    events = []
+  const step = (grab, tuck) => r.tick(1 / 90, { steer: 0, grab, tuck }, (e) => events.push(e))
+  for (let i = 0; i < 14 * 90; i++) step(false, true)
+  assert.equal(r.chasePhase, 'grab_ready')
+  for (let i = 0; i < 90; i++) step(true, false)
+  assert.equal(r.chasePhase, 'grabbing')
+  for (let i = 0; i < 120; i++) step(true, true)
+  step(false, true)
+  assert.equal(r.chasePhase, 'released')
+  assert.equal(events.at(-1), 'release')
+  assert.equal(r.torn, false)
+})
+
+test('过白先怔住，随后由新一次俯身应战启动真实抢跑', () => {
+  assert.equal(chapters[3], 'stunned')
+  assert.equal(story.stunned.offerAt, 1.1)
+  assert.equal(story.stunned.next, 'again')
+  assert.equal(story.again.line, '再来一次？')
+  assert.ok(!canRespond('stunned', 3) && !canRespond('again', 0))
+  assert.ok(canRespond('again', story.again.offerAt))
+  assert.ok(!canAnswer('again', 120))
+  const r = new Run(story.again.next)
+  r.tick(1 / 60, { tuck: true, grab: false, steer: 0 }, () => {})
+  assert.equal(r.blue.s, 0)
+  assert.ok(r.orange.s > r.blue.s)
+  assert.equal(story.youth.line, '怎么，还想再来一次？')
+  assert.equal(timing.retort, 0.9)
+  assert.equal(story.youth.reply, '再来一次！！')
+})
+
+test('终点按下后 0.16 秒举手，1.05 秒开始叠化，静音结束时只剩老人', () => {
+  assert.equal(timing.raise, 0.16)
+  assert.equal(story.finish.offerAt, 1.05)
+  assert.equal(timing.silence, 0.8)
+  assert.ok(timing.raise < timing.hand && timing.silence < timing.sob)
+})
+
+test('终点前两次 350 毫秒特写不冻结里程和计时，落后时也能看到冲线', () => {
+  for (const drive of [idle, follow, sprint]) {
+    const shots = new Map()
+    let prior = 0
+    const { r } = play(
+      4,
+      drive,
+      (r) => {
+        if (r.sprintShot) {
+          assert.ok(!r.cutin && r.blue.s > prior)
+          shots.set(r.sprintShot, (shots.get(r.sprintShot) ?? 0) + 1 / 120)
+          assert.ok(r.blue.s >= 575 && r.blue.s < 596)
+        }
+        prior = r.blue.s
+      },
+      120
+    )
+    assert.deepEqual([...shots.keys()], ['sprint_blue', 'sprint_orange'])
+    for (const duration of shots.values()) assert.ok(Math.abs(duration - 0.35) < 0.009)
+    assert.ok(r.delta < 0)
+  }
 })
 
 test('三次应战，重逢后抢跑，最后只等玩家举手', () => {
@@ -433,6 +554,7 @@ test('三次应战，重逢后抢跑，最后只等玩家举手', () => {
     'elder',
     'funeral',
     3,
+    'stunned',
     'again',
     4,
     'finish_wait',
@@ -443,7 +565,7 @@ test('三次应战，重逢后抢跑，最后只等玩家举手', () => {
   assert.ok(canAnswer('finish_wait', 3.4) && canAnswer('finish_wait', 3600))
   assert.ok(!canAnswer('finish', 0.1) && !canAnswer('silence', 20))
   assert.equal(story.finish.offerAt, timing.hand)
-  assert.ok(timing.hand - timing.raise >= 0.75, '留出看清举手和读完台词的时间')
+  assert.equal(story.finish.next, 'silence')
   assert.deepEqual(
     [timing.silence, timing.sob, timing.caption, timing.letter, timing.home, timing.coda],
     [0.8, 2, 2.8, 0.28, 8, 4.5]

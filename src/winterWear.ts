@@ -224,22 +224,17 @@ export function longPole(material: T.Material, side: number) {
   base.add(shaft, loop)
   const direction = new T.Vector3(),
     forward = new T.Vector3(0, 0, 1)
-  function swing(hand: T.Vector3, cycle: number, loose: number, throwTime: number) {
-    const fly = smooth(throwTime, 0, 0.43)
+  function swing(hand: T.Vector3, cycle: number, loose: number, brake: number) {
     const drop = 0.09 * loose + 0.034 * loose * Math.sin(cycle * 1.3)
     base.position.copy(hand)
-    base.position.x += side * (loose * 0.09 + fly * 1.94)
-    base.position.y += Math.sin(fly * Math.PI) * 0.37
-    base.position.z += loose * 0.12 + fly * 2.65
+    base.position.x += side * loose * 0.09
+    base.position.z += loose * 0.12
     shaft.position.set(side * 0.026 * loose, -drop, 0.126 * loose)
     loop.scale.set(1 + loose * 0.8, 1 + loose, 1 + loose * 0.62)
-    const spread = side * (0.37 + 0.31 * loose + 0.18 * Math.sin(cycle)) - 0.2 * loose
-    const y = -hand.y + drop + 0.024 + 0.166 * (1 + Math.sin(cycle)) + 0.145 * loose
+    const spread = side * (0.37 + 0.31 * loose + 0.18 * Math.sin(cycle) + 0.26 * brake) - 0.2 * loose
+    const y = -hand.y + drop + 0.024 + 0.166 * (1 - brake) * (1 + Math.sin(cycle)) + 0.145 * loose
     direction.set(spread, y, Math.sqrt(Math.max(0.14, 1.571 ** 2 - y * y - spread * spread))).normalize()
     shaft.quaternion.setFromUnitVectors(forward, direction)
-    shaft.rotateX(-fly * 2.51)
-    shaft.rotateY(side * fly * 1.4)
-    base.visible = fly < 1
   }
   return { base, swing }
 }

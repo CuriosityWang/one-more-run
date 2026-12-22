@@ -83,7 +83,12 @@ const IMAGE_KEYS = [
   'grab_skis',
   'buckle',
   'push_off',
+  'stunned',
+  'strain',
   'again',
+  'slip_hand',
+  'sprint_blue',
+  'sprint_orange',
   'rejuv_old',
   'rejuv_youth',
   'rejuv_kid',
@@ -136,58 +141,7 @@ g.THREE = Object.assign({}, THREE, { RoundedBoxGeometry });
 
 async function buildReadableGameJs(audioNames) {
   // Virtual modules replace Vite-specific asset imports & Three.js imports with clean runtime bindings.
-  const imagesVirtual = `
-const art = (key) => resolveAsset(ASSETS.art[key]);
-export const skyURL = art('alps');
-export const spruceURL = art('spruce');
-export const pictures = {
-  promise: art('promise'),
-  youth: art('youth'),
-  elder: art('elder'),
-  gold: art('gold'),
-  mourners: art('mourners'),
-  silver: art('silver'),
-  breath: art('breath'),
-  alarm: art('alarm'),
-  turn: art('turn'),
-  skis: art('skis'),
-  resolve: art('resolve'),
-  witnesses: art('witnesses'),
-  grab_skis: art('grab_skis'),
-  buckle: art('buckle'),
-  push_off: art('push_off'),
-  again: art('again'),
-  rejuv_old: art('rejuv_old'),
-  rejuv_youth: art('rejuv_youth'),
-  rejuv_kid: art('rejuv_kid'),
-  finish_wait: art('finish_wait'),
-  finish: art('finish'),
-  silence: art('silence')
-};
-export async function preload(stills, inserts, answer) {
-  const frames = {};
-  await Promise.all(
-    Object.keys(pictures).map(async (key) => {
-      const img = new Image();
-      img.dataset.art = key;
-      img.alt = '';
-      img.src = pictures[key];
-      img.hidden = key !== 'finish';
-      if (key === 'finish') {
-        answer.style.setProperty('--frame', 'url("' + img.src + '")');
-        answer.append(img);
-      } else {
-        const layer = key.startsWith('rejuv_') ? inserts : stills;
-        layer.append(img);
-      }
-      await img.decode();
-      frames[key] = img;
-    })
-  );
-  return frames;
-}
-`
-
+  // Use the game's real frame list and preload routine, including cut-ins.
   const roundedBoxCode = (await readFile(ROUNDED_BOX_SRC, 'utf8'))
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"]three['"];?/, 'const { BoxGeometry, Vector3 } = T;')
     .replace(/export\s*\{\s*RoundedBoxGeometry\s*\};?/, '')
@@ -219,10 +173,9 @@ export async function preload(stills, inserts, answer) {
       build.onResolve({ filter: /\.\/style\.css$/ }, () => ({ path: 'style.css', namespace: 'noop-css' }))
       build.onLoad({ filter: /.*/, namespace: 'noop-css' }, () => ({ contents: '', loader: 'js' }))
 
-      build.onResolve({ filter: /^\.\/images(\.ts)?$/ }, () => ({ path: 'images', namespace: 'virtual-images' }))
-      build.onLoad({ filter: /.*/, namespace: 'virtual-images' }, () => ({
-        contents: imagesVirtual,
-        loader: 'js'
+      build.onResolve({filter:/\.webp$/},args=>({path:path.basename(args.path,'.webp'),namespace:'art'}))
+      build.onLoad({filter:/.*/,namespace:'art'},({path:key})=>({
+        contents:`export default resolveAsset(ASSETS.art[${JSON.stringify(key)}])`,loader:'js'
       }))
 
       build.onLoad({ filter: /\/src\/sound\.ts$/ }, () => ({
@@ -388,7 +341,7 @@ function buildReadme(artFiles, audioFiles) {
 │   └── three.min.js    # 完整 Three.js + RoundedBoxGeometry（686 KB，已挂到 window.THREE）
 └── assets/
     ├── art/            # ${artFiles.length} 张 WebP 美术素材（不含字体文件）
-    └── audio/          # ${audioFiles.length} 个 MP3 采样（34 个乐器单音 + 7 个事件/人声）
+    └── audio/          # ${audioFiles.length} 个 MP3 采样（48 个乐器采样 + 8 个事件/人声）
 \`\`\`
 
 ---
@@ -400,9 +353,9 @@ function buildReadme(artFiles, audioFiles) {
 - **方案 2（若目标平台自带全局 Three.js）**：可移除 \`vendor/three.min.js\` 与该 \`<script>\` 标签，确保平台注入 \`window.THREE\` 即可。\`game.js\` 内部已经内置 \`RoundedBoxGeometry\` 兜底实现，即使平台版 Three.js 不含 \`examples/jsm\` 也不会报错。
 
 ### 步骤 B：素材路径替换（若平台上传素材后分配了新 URL）
-- **所有 25 张 WebP 图片 + 41 个 MP3** 的路径全部集中在 \`game.js\` 顶部唯一的 \`ASSETS\` 对象里：
-  - \`ASSETS.art\`：替换 25 张 WebP 的 URL（含 \`cover\`，运行时会自动同步到 \`.cover-art\` 背景）；
-  - \`ASSETS.audio\`：替换 41 个 MP3 的 URL；
+- **所有 ${artFiles.length} 张 WebP 图片 + ${audioFiles.length} 个 MP3** 的路径全部集中在 \`game.js\` 顶部唯一的 \`ASSETS\` 对象里：
+  - \`ASSETS.art\`：替换 ${artFiles.length} 张 WebP 的 URL（含 \`cover\`，运行时会自动同步到 \`.cover-art\` 背景）；
+  - \`ASSETS.audio\`：替换 ${audioFiles.length} 个 MP3 的 URL；
 - **字体无需上传**：马善政毛笔体（\`Ink\`）与思源宋体（\`Pines\`）子集已直接以 \`data:font/ttf;base64,...\` 内联在 \`style.css\` 中。
 - **无需改动 \`game.js\` 里的任何一行游戏逻辑代码。**
 
@@ -435,25 +388,30 @@ function buildReadme(artFiles, audioFiles) {
 | \`grab_skis.webp\` | \`grab_skis\` | 出发镜 1：抓起雪板 |
 | \`buckle.webp\` | \`buckle\` | 出发镜 2：扣紧雪靴卡扣 |
 | \`push_off.webp\` | \`push_off\` | 出发镜 3：黑大衣踩着老友雪板撑杖俯冲出发 |
-| \`again.webp\` | \`again\` | 白雾散开：70 岁白发小满竖食指欠揍一笑，准备抢跑 |
+| \`strain.webp\` | \`strain\` | 刹雪后阿川咬紧牙关，侧身拉住铜把手 |
+| \`slip_hand.webp\` | \`slip_hand\` | 黑手套脱离木棺后的 0.45 秒特写 |
+| \`stunned.webp\` | \`stunned\` | 过白后阿川怔住的 1.1 秒特写 |
+| \`again.webp\` | \`again\` | 35 号竖指邀约，等待玩家俯身 |
+| \`sprint_blue.webp\` | \`sprint_blue\` | 终点前 36 号冲刺特写 |
+| \`sprint_orange.webp\` | \`sprint_orange\` | 终点前 35 号冲刺特写 |
 | \`rejuv_old.webp\` | \`rejuv_old\` | 终局逆龄插切①（25%）：74 岁黑衣咬牙狂追 vs 小满挑衅坏笑 |
 | \`rejuv_youth.webp\` | \`rejuv_youth\` | 终局逆龄插切②（55%）：24 岁黑发双人腾空对视大笑 |
 | \`rejuv_kid.webp\` | \`rejuv_kid\` | 终局逆龄插切③（78%）：11 岁正面阳光冲刺大笑 |
 | \`finish_wait.webp\` | \`finish_wait\` | 终局等待帧：小满赢了大笑但未举手，阿川双手扶膝等玩家主动按下空格 |
 | \`finish.webp\` | \`finish\` | 终局举手爆发帧（与 \`finish_wait\`、\`silence\` 像素级同机位） |
-| \`silence.webp\` | \`silence\` | 终局硬切现实帧：只剩 74 岁白发黑衣阿川举着食指落泪，远处棺材与橙帽 |
+| \`silence.webp\` | \`silence\` | 终局叠化后的现实帧：只剩 74 岁白发黑衣阿川举着食指落泪，远处棺材与橙帽 |
 
 > **关于字体**：\`Ink\`（马善政毛笔体）与 \`Pines\`（思源宋体）均为仅包含游戏用字的子集字体，已直接 base64 内联在 \`style.css\` 中，无需上传 \`.ttf\` 文件。若后续修改或新增中文文案，请注意未收录的汉字会自动回退到系统宋体。
 
 ### 3.2 音频采样（\`assets/audio/\`）
-- **7 个关键事件/人声采样**：\`snap_rope.mp3\`（断绳/脱手）、\`creak_grip.mp3\`（抓握木头咯吱）、\`crowd_gasp.mp3\`（葬礼人群惊呼）、\`laugh_kid.mp3\`（少年大笑）、\`laugh_tease.mp3\`（挑衅笑）、\`laugh_warm.mp3\`（老友爽朗笑）、\`sob_quiet.mp3\`（终局寂静后的轻声抽泣）。
-- **34 个真实乐器单音采样（VSCO 2 CE，CC0）**：\`piano37~93\`（14）、\`soft53~77\`（5）、\`cello36~64\`（5）、\`bow55~83\`（5）、\`pluck55~83\`（5）。由 \`Score\` 引擎按 MIDI 音高实时变调编排；若任一采样加载失败会自动回退到内置 Web Audio 合成音，不会阻塞游戏。
+- **8 个关键事件/人声采样**：\`breath.mp3\`（抓握时的喘息）、\`snap_rope.mp3\`（断绳/脱手）、\`creak_grip.mp3\`（抓握木头咯吱）、\`crowd_gasp.mp3\`（葬礼人群惊呼）、\`laugh_kid.mp3\`（少年大笑）、\`laugh_tease.mp3\`（挑衅笑）、\`laugh_warm.mp3\`（老友爽朗笑）、\`sob_quiet.mp3\`（终局寂静后的轻声抽泣）。
+- **48 个真实乐器采样（VSCO 2 CE，CC0）**：\`piano37~93\`（14）、\`soft53~77\`（5）、\`cello36~64\`（5）、\`bow55~83\`（5）、\`pluck55~83\`（5）、低音提琴（3）、大提琴短弓（4）和颤弓（3）、圆号（3）、定音鼓（1）。由 \`Score\` 引擎按 MIDI 音高实时变调编排；若任一采样加载失败会自动回退到内置 Web Audio 合成音，不会阻塞游戏。
 
 ---
 
 ## 4. 不可触碰的 6 条复刻红线（给后续改代码的 Agent）
 
-1. **严禁破坏终局匹配剪辑与 800ms 绝对静音**：\`finish_wait\` → 玩家按空格举手（\`finish\` 持续 \`1.05s\`）→ **无淡入淡出硬切** \`silence\`；同时 \`music.hardCut()\` 必须在混响总线**之后**的 \`master\` 节点 8ms 内切死全部尾音，强制保持 \`0.8s\` 绝对真空，\`2.0s\` 出抽泣，\`2.8s\` 逐字出现「……再来一次。」。
+1. **严禁破坏终局匹配剪辑与 800ms 绝对静音**：\`finish_wait\` → 玩家按空格举手（\`finish\` 持续 \`1.05s\`）→ **在静音的 0.8 秒内从右向左叠化到** \`silence\`；同时 \`music.hardCut()\` 必须在混响总线**之后**的 \`master\` 节点 8ms 内切死全部尾音，强制保持 \`0.8s\` 绝对真空，\`2.0s\` 出抽泣，\`2.8s\` 逐字出现「……再来一次。」。
 2. **严禁恢复街机 HUD**：保持电影级无 HUD 画面，禁止加回速度表（KM/H）、旗门计分、顶部进度条、冲线秒差或逆龄年份文字弹窗。
 3. **严禁破坏胜负铁律与防放水机制**：前 3 关必须由阿川获胜才进入过场（摆烂落败触发小满嘲讽并 1.2s 无缝重滑）；第 5 关必须保留小满真实抢跑 1.2s 领先，玩家拼命吃尾流/切内线可追到并肩腾空，但最终小满仍率先过线。
 4. **严禁在追棺材抓握段弹出「请松开空格」或失败重来**：必须同时接住玩家“主动提前松手（\`release\`）”与“死按到底被惯性撕脱（\`torn\`）”两条路径。
@@ -464,25 +422,26 @@ function buildReadme(artFiles, audioFiles) {
 
 ## 5. 操作与快速验收清单
 
-- **操作**：\`← / →\` 或 \`A / D\`（触屏横向拖动）转向；按住 \`空格\`（触屏右下按钮）俯身加速 / 抓住雪橇 / 应战推进；\`P / Esc\` 暂停；\`M\` 静音；\`F\` 全屏；第 3 关可按住 \`R\` 回头看小满。
+- **操作**：\`← / →\` 或 \`A / D\`（触屏横向拖动）转向；按住 \`空格\`（触屏右下按钮）俯身加速或重逢应战，按住 E 抓住雪橇，松开 E 放手；\`P / Esc\` 暂停；\`M\` 静音；\`F\` 全屏；第 3 关可按住 \`R\` 回头看小满。
 - **验收**：
   1. 封面点击「开始滑雪」有声音、无控制台报错；
   2. 前 3 关松手不操作会被小满嘲讽重滑，认真切内冰/躲卡位上跳台/绕侧枝吃尾流可漂亮反超；
   3. 葬礼 12 镜含 3D 履带车脱钩特写，按「追上去！」播放 3 镜换板出发；
-  4. 第 4 关绕雪堆追近雪橇，按住空格抓握约 5.9 秒，巨树从雪橇上方清晰逼近，松手或按死均顺畅进白雾；
+  4. 第 4 关绕雪堆追近雪橇，按住空格抓握约 5.9 秒，巨树从雪橇上方清晰逼近，两条分支都要让金色丝带随雪橇走树左侧，阿川撑双杖走右侧。过白后先是阿川怔住 1.1 秒，再由 35 号竖起食指问「再来一次？」。玩家按空格或按住「俯身」后抢跑。
   5. 第 5 关小满抢跑，3 次雪雾扫屏插切（\`rejuv_old → rejuv_youth → rejuv_kid\`）流畅无闪屏，终点前并肩腾空后小满险胜；
-  6. \`finish_wait\` 静等 3.4s 出现「再来一次！」，按下空格举手后瞬间硬切暴风雪 \`silence\`，声音彻底归零 0.8s 后再起冷风与抽泣。
+  6. \`finish_wait\` 静等 3.4s 出现「再来一次！」，按下空格举手 1.05 秒后用 0.8 秒叠化到暴风雪 \`silence\`，声音彻底归零 0.8s 后再起冷风与抽泣。
 `
 }
 
 async function main() {
-  const artFiles = (await readdir(ART_DIR)).filter((f) => f.endsWith('.webp')).sort()
+  const artFiles = IMAGE_KEYS.map(key=>key+'.webp')
   const audioFiles = (await readdir(AUDIO_DIR)).filter((f) => f.endsWith('.mp3')).sort()
   const audioNames = audioFiles.map((f) => f.slice(0, -4))
 
+  const available=await readdir(ART_DIR)
   // Verify all declared art keys exist
   for (const key of IMAGE_KEYS) {
-    if (!artFiles.includes(`${key}.webp`)) {
+    if (!available.includes(`${key}.webp`)) {
       throw new Error(`缺少美术资源：src/art/${key}.webp`)
     }
   }

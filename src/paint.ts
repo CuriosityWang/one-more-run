@@ -157,6 +157,19 @@ export function enamel(people = false, visibility?: { value: number }) {
         c=mix(c,vec3(.25,.335,.46),.136+.11*glow);
         c+=vec3(.106,.129,.159)*smoothstep(.51,.95,N.y+stroke*.34)*.46;
       }
+      ${
+        visibility
+          ? `
+      // Pine bark and the snow caught on its windward ridges.
+      if (base.r<.6){
+        vec2 bark=vec2(p.x*10.+p.z*6.,p.y*1.65);
+        float fissure=brush(bark*1.8+2.2*brush(bark*.36));
+        c*=.58+.85*fissure;
+        float snow=smoothstep(.65,.87,fissure+.18*stroke+.26*N.y-.085*p.x);
+        c=mix(c,vec3(.70,.78,.88),snow*.71);
+      }`
+          : ''
+      }
       if(base.r>.99 && base.g>.63 && base.b<.44)c=base;
       gl_FragColor=vec4(haze(c,world),visibility);
     }`
@@ -175,6 +188,7 @@ export function vignette() {
     fog: { value: 0 },
     night: { value: 0 },
     memory: { value: 0 },
+    era: { value: -1 },
     speed: { value: 0 }
   }
   scene.add(
@@ -187,7 +201,7 @@ export function vignette() {
       varying vec2 p;
       uniform sampler2D image;
       uniform vec2 pixel;
-      uniform float sunset,cold,night,memory,speed,fog;
+      uniform float sunset,cold,night,memory,speed,fog,era;
       ${noise}
       void main(){
         vec2 q=gl_FragCoord.xy;
@@ -211,8 +225,21 @@ export function vignette() {
         float sunlight=1.-smoothstep(.0,.52,length((p-vec2(.29,.69))*vec2(1.45,1.)));
         c+=vec3(1.,.681,.283)*sunlight*(memory*.19+sunset*.095);
         c*=1.+.025*memory;
-        c*=1.-.16*smoothstep(.3,.81,radius)*(1.-memory);
-        c+=.041*(sparkle-.5)+.019*(brush(q*.37)-.5)+.014*(brush(q*.107)-.5);
+        // Sun-faded print, saturated reversal stock, then clear modern winter light.
+        float grain=.041, vignette=.16;
+        if(era==0.){
+          c=mix(c,vec3(dot(c,vec3(.32,.56,.12))),.12)*vec3(1.02,.994,.90)+vec3(.033,.021,.02);
+          grain=.078; vignette=.295;
+        }else if(era==1.){
+          c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.14);
+          c=(c-.46)*1.036+.46+vec3(.012,.006,-.025);
+          grain=.047; vignette=.215;
+        }else if(era==2.){
+          c=c*vec3(1.026,1.047,1.04)-.009;
+          grain=.012; vignette=.077;
+        }
+        c*=1.-vignette*smoothstep(.3,.81,radius)*(1.-memory);
+        c+=grain*(sparkle-.5+.46*(brush(q*.37)-.5)+.34*(brush(q*.107)-.5));
         if(speed>.01){
           float streak=pow(hash(vec2(floor(atan(p.y-.5,p.x-.5)*230.))),12.);
           c+=speed*.231*smoothstep(.24,.59,radius)*streak;

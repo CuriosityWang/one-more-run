@@ -1,9 +1,24 @@
 import { clamp, random, smooth } from './course'
 import type { Change, Run } from './race'
 
+import { gripFrames as g } from './grip'
 import { timing } from './story'
 import { funeral } from './funeral'
-type Cue = 'cover' | 'slope' | 'win' | 'snow' | 'chase' | 'vision' | 'return' | 'victory' | 'burst' | 'hush'
+type Cue =
+  | 'cover'
+  | 'slope'
+  | 'win'
+  | 'snow'
+  | 'loose'
+  | 'resolve'
+  | 'chase'
+  | 'white'
+  | 'stunned'
+  | 'vision'
+  | 'return'
+  | 'victory'
+  | 'burst'
+  | 'hush'
 const files = import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' })
 const frequency = (key: number) => 440 * 2 ** ((key - 69) / 12)
 
@@ -19,6 +34,43 @@ const theme = [
   [28, 35, 43, 76, 74, 71, 67],
   [33, 40, 49, 69, 71, 73, 76]
 ]
+// D minor. Bass pedal, cello, viola register, upper voice. The major
+// third of the children's challenge is withheld until the reunion.
+const processionChords = [
+  [26, 38, 53, 57],
+  [24, 41, 52, 57],
+  [34, 41, 50, 53],
+  [33, 40, 49, 52]
+]
+const pursuitChords = [
+  [26, 38, 45, 53],
+  [34, 41, 50, 57],
+  [31, 43, 46, 53],
+  [33, 40, 49, 55],
+  [26, 38, 45, 53],
+  [29, 41, 48, 57],
+  [34, 41, 50, 53],
+  [33, 40, 49, 52]
+]
+// The same upward question now in D major, with the upper strings answering the horn.
+const flightChords = [
+  [38, 45, 54, 66, 69, 74],
+  [33, 40, 52, 73, 71, 69],
+  [35, 42, 50, 71, 74, 78],
+  [31, 43, 50, 76, 74, 71],
+  [30, 42, 50, 69, 74, 78],
+  [31, 43, 47, 79, 78, 74],
+  [28, 40, 50, 76, 74, 71],
+  [33, 40, 49, 73, 76, 81],
+  [38, 45, 54, 78, 76, 74],
+  [37, 45, 52, 81, 78, 76],
+  [35, 42, 50, 78, 74, 71],
+  [31, 38, 47, 79, 81, 83],
+  [30, 42, 50, 81, 78, 74],
+  [31, 43, 50, 83, 81, 79],
+  [33, 45, 50, 81, 79, 76],
+  [33, 40, 49, 73, 76, 81]
+]
 const coda = [
   [0, 66, 0.17],
   [1.24, 69, 0.144],
@@ -26,7 +78,7 @@ const coda = [
   [5.35, 62, 0.107]
 ]
 type Part = 'felt' | 'bow' | 'tine'
-type Instrument = 'piano' | 'soft' | 'cello' | 'bow' | 'pluck'
+type Instrument = 'piano' | 'soft' | 'cello' | 'bow' | 'pluck' | 'horn' | 'spic' | 'bass' | 'trem'
 export class Score {
   enabled = true
   private ac?: AudioContext
@@ -53,6 +105,8 @@ export class Score {
   private nextBeat = 0
   private nextWood = 0
   private nextRasp = 0
+  private nextBreath = 0
+  private breathIndex = 0
   private sobbed = false
   private get live() {
     return !!this.ac && this.enabled
@@ -65,12 +119,21 @@ export class Score {
     }
     const ac = (this.ac = new AudioContext())
     const compressor = ac.createDynamicsCompressor()
-    compressor.threshold.value = -16
-    compressor.ratio.value = 3
+    const body = ac.createBiquadFilter()
+    body.type = 'lowshelf'
+    body.frequency.value = 140
+    body.gain.value = 2.7
+    compressor.threshold.value = -13
+    compressor.knee.value = 14
+    compressor.ratio.value = 5
+    compressor.attack.value = 0.004
+    compressor.release.value = 0.18
+    const makeUp = ac.createGain()
+    makeUp.gain.value = 1.11
     this.out = ac.createGain()
     this.out.gain.value = 0.76
     this.master = ac.createGain()
-    this.out.connect(compressor).connect(this.master).connect(ac.destination)
+    this.out.connect(body).connect(compressor).connect(makeUp).connect(this.master).connect(ac.destination)
     this.song = ac.createGain()
     this.song.connect(this.out)
     this.ensemble = ac.createGain()
@@ -184,7 +247,7 @@ export class Score {
     this.stringBank.set(id, sample)
     return sample
   }
-  private note(key: number, volume: number, delay = 0, part: Instrument = 'piano', pan = 0) {
+  private note(key: number, volume: number, delay = 0, part: Instrument = 'piano', pan = 0, length?: number) {
     if (!this.live) return
     const ac = this.ac!,
       s = ac.createBufferSource(),
@@ -201,17 +264,18 @@ export class Score {
         closest = diff
       }
     }
-    const sustained = part === 'cello' || part === 'bow'
+    const sustained =
+      part === 'cello' || part === 'bow' || part === 'bass' || part === 'horn' || part === 'trem'
     if (recorded) {
       s.buffer = recorded
       s.playbackRate.value = 2 ** (closest / 12)
-      const span = sustained
-        ? Math.min(1.98, s.buffer.duration / s.playbackRate.value)
-        : s.buffer.duration / s.playbackRate.value
-      const velocity = volume * (0.932 + this.rnd() * 0.138)
-      v.gain.setValueAtTime(velocity, start)
-      v.gain.setValueAtTime(velocity, start + span * (sustained ? 0.61 : 0.56))
-      v.gain.exponentialRampToValueAtTime(0.00001, start + span)
+      const span = Math.min(length ?? (sustained ? 1.98 : Infinity), s.buffer.duration / s.playbackRate.value)
+      const velocity = volume * (0.95 + 0.095 * this.rnd())
+      const attack = sustained ? Math.min(0.12, span * 0.21) : 0.002
+      v.gain.setValueAtTime(0, start)
+      v.gain.linearRampToValueAtTime(velocity, start + attack)
+      v.gain.linearRampToValueAtTime(velocity * (sustained ? 1.09 : 0.91), start + span * 0.63)
+      v.gain.linearRampToValueAtTime(0, start + span)
     } else {
       s.buffer = this.key(key, sustained ? 'bow' : part === 'pluck' ? 'tine' : 'felt')
       v.gain.value = volume * 0.79
@@ -221,8 +285,9 @@ export class Score {
     p.connect(sustained ? this.ensemble : this.song)
     p.connect(this.hall)
     s.start(start)
+    if (length) s.stop(start + length + 0.01)
   }
-  private sound(name: string, volume: number, rate = 1, delay = 0, offset = 0) {
+  private sound(name: string, volume: number, rate = 1, delay = 0, offset = 0, duration?: number) {
     if (!this.live) return
     const sample = this.samples.get(name)
     if (!sample) {
@@ -238,8 +303,8 @@ export class Score {
     voice.buffer = sample
     voice.playbackRate.value = rate
     g.gain.value = volume
-    voice.connect(g).connect(this.out)
-    voice.start(ac.currentTime + delay, offset)
+    voice.connect(g).connect(name === 'timpani' ? this.song : this.out)
+    voice.start(ac.currentTime + delay, offset, duration)
   }
   private scrape(hz: number, seconds: number, peak: number, delay = 0) {
     if (!this.live) return
@@ -274,19 +339,35 @@ export class Score {
     if (!this.paused) this.next = this.ac.currentTime + 0.075
   }
   play(next: Cue, age = 0) {
+    const continuing = next === 'chase' && this.cue === 'resolve'
     this.cue = next
     this.age = age
     if (!this.ac) return
     const t = this.ac.currentTime
     this.started = this.nextBeat = this.nextWood = this.nextRasp = t
-    this.next = t + 0.071
-    this.beat = next === 'slope' ? age * 12 : 0
-    const quiet = next === 'snow' || next === 'chase'
-    this.song.gain.setTargetAtTime(quiet ? 0 : next === 'victory' ? 0.68 : 1, t, quiet ? 0.053 : 0.16)
-    this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.29 : 0.85, t, 0.12)
-    this.carve.gain.setTargetAtTime(0, t, 0.11)
-    this.air.gain.setTargetAtTime(next === 'snow' ? 0.062 : quiet ? 0.235 : 0.034, t, 0.14)
-    this.rumble.frequency.setTargetAtTime(quiet ? 392 : 205, t, 0.16)
+    if (!continuing) {
+      this.next = t + 0.023
+      this.beat = next === 'slope' ? age * 12 : 0
+    }
+    const white = next === 'white'
+    const rest = white || next === 'vision' || next === 'stunned'
+    const wind =
+      next === 'snow'
+        ? 0.045
+        : next === 'loose'
+          ? 0.09
+          : next === 'resolve'
+            ? 0.134
+            : next === 'chase'
+              ? 0.17
+              : white
+                ? 0.012
+                : 0.034
+    this.song.gain.setTargetAtTime(rest ? 0 : next === 'victory' ? 0.97 : 1.22, t, white ? 0.012 : 0.06)
+    this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
+    this.carve.gain.setTargetAtTime(0, t, white ? 0.012 : 0.092)
+    this.air.gain.setTargetAtTime(wind, t, white ? 0.028 : 0.12)
+    this.rumble.frequency.setTargetAtTime(next === 'chase' ? 377 : 209, t, 0.16)
     if (next === 'win') {
       this.sound(
         ['laugh_kid', 'laugh_tease', 'laugh_warm'][age],
@@ -296,8 +377,9 @@ export class Score {
       )
       this.note(86, 0.12, 0.1, 'pluck', 0.19)
     }
-    if (next === 'vision') this.note(74, 0.185, 0, 'soft')
-    if (next === 'victory') this.sound('laugh_kid', 0.238, 1.05, 0.03, 0.39)
+    if (next === 'stunned') this.sound('soft73', 0.14, 0.944, 0.08)
+    if (next === 'vision') this.sound('soft69', 0.151, 1, 0.02)
+    if (next === 'victory') this.sound('laugh_kid', 0.248, 1.05, 0.03, 0, 1.02)
   }
   private clink(pitch: number, peak: number, delay = 0) {
     if (!this.live) return
@@ -322,8 +404,10 @@ export class Score {
   }
   // All cues use the same clock as the picture, including the metal insert.
   procession(before: number, now: number) {
-    if (!this.live) return
     const hit = (mark: number) => before < mark && now >= mark
+    if (hit(funeral.pin)) this.play('loose')
+    if (hit(funeral.resolve)) this.play('resolve')
+    if (!this.live) return
     const ac = this.ac!,
       t = ac.currentTime
     if (hit(0.084)) this.clink(1330, 0.026)
@@ -375,19 +459,20 @@ export class Score {
     if (hit(funeral.resolve)) this.scrape(98, 0.39, 0.215)
   }
   skiDrop() {
-    this.scrape(280, 0.483, 0.46)
-    this.clink(356, 0.094, 0.075)
-    this.scrape(1304, 0.426, 0.189, 0.079)
+    this.scrape(139, 0.31, 0.53)
+    this.scrape(946, 0.241, 0.258, 0.021)
+    this.clink(374, 0.099, 0.028)
   }
   buckle() {
-    this.clink(884, 0.161)
-    this.clink(512, 0.14, 0.055)
-    this.scrape(2251, 0.126, 0.257)
+    this.clink(790, 0.178)
+    this.scrape(2361, 0.061, 0.36)
+    this.clink(1242, 0.146, 0.049)
+    this.scrape(315, 0.14, 0.364, 0.058)
   }
   pushOff() {
-    this.scrape(238, 0.69, 0.49)
-    this.scrape(937, 1.04, 0.34, 0.089)
-    this.scrape(490, 0.57, 0.154, 0.29)
+    this.scrape(184, 0.33, 0.56)
+    this.scrape(1444, 0.68, 0.31, 0.057)
+    this.scrape(543, 0.54, 0.22, 0.15)
   }
   action(event: Change) {
     if (!this.live) return
@@ -440,16 +525,54 @@ export class Score {
     this.scrape(1727, 0.73, 0.192)
     this.sound('laugh_tease', 0.16, 1.09)
   }
-  grip() {
-    this.scrape(570, 0.31, 0.264)
-    this.scrape(128, 0.52, 0.45)
+  private lastGripFrame = 0
+  reach() {
+    this.lastGripFrame = 0
+    this.breathIndex = 0
+    this.nextBreath = 0
   }
-  grabTension(tension: number) {
+  private contactFoley(run: Run) {
+    const f = run.gripFrame
+    const hit = (mark: number) => this.lastGripFrame < mark && f >= mark
+    if (run.chasePhase === 'grabbing') {
+      if (hit(g.caught)) {
+        this.scrape(570, 0.25, 0.237)
+        this.clink(746, 0.088, 0.035)
+        this.scrape(128, 0.49, 0.4)
+      }
+      if (hit(g.brake)) {
+        this.scrape(1624, 0.66, 0.154)
+        this.scrape(564, 0.92, 0.217, 0.08)
+      }
+      if (hit(g.edge)) this.scrape(1130, 1.2, 0.258)
+      if (hit(g.pine)) this.scrape(147, 0.5, 0.18)
+      if (hit(g.eyes)) this.sound('soft73', 0.136, 0.944)
+      if (f >= g.caught && f < g.unclasp) this.grabTension(run.tension)
+    }
+    if (hit(g.unclasp) && f < g.empty) this.clink(490, 0.149, 0.03)
+    if (hit(g.rim) && f < g.empty) this.scrape(345, 0.28, 0.32)
+    if (hit(g.empty)) this.tearAway(run.torn)
+    this.lastGripFrame = f
+  }
+  private grabTension(tension: number) {
     if (!this.live) return
     const ac = this.ac!,
       t = ac.currentTime
+    if (t >= this.nextBreath) {
+      // Separate real inhalations, shortened by his increasing effort.
+      const i = [1, 2, 0, 1, 0, 2][this.breathIndex++ % 6]
+      this.sound(
+        'breath',
+        [0.345, 0.485, 0.638][i] * (1 + 0.29 * tension),
+        0.82 + 0.19 * tension,
+        0,
+        [0, 1.08, 2.09][i],
+        0.81
+      )
+      this.nextBreath = t + 1.17 - 0.42 * tension
+    }
     if (t >= this.nextWood) {
-      this.sound('creak_grip', 0.139 + 0.175 * tension, 0.79 + tension * 0.34)
+      this.sound('creak_grip', 0.21 + 0.18 * tension, 0.79 + tension * 0.34)
       this.nextWood = t + 1.23 - 0.38 * tension
     }
     if (t < this.nextBeat) return
@@ -470,14 +593,31 @@ export class Score {
     this.nextBeat = t + 0.836 - 0.485 * tension
   }
   tearAway(torn: boolean) {
-    this.sound('snap_rope', torn ? 0.46 : 0.21, 0.7)
+    this.sound('timpani', torn ? 0.35 : 0.25, 0.87)
+    this.sound('snap_rope', torn ? 0.396 : 0.233, 0.75)
     this.scrape(2460, 0.482, torn ? 0.426 : 0.238)
     this.scrape(556, 0.84, 0.45, 0.083)
     this.scrape(191, 1.16, torn ? 0.63 : 0.34, 0.18)
   }
+  retort() {
+    this.note(79, 0.17, 0, 'pluck', 0.36)
+    this.sound('laugh_tease', 0.183, 1.01, 0.16)
+  }
   taunt() {
-    this.sound('laugh_tease', 0.289, 0.916)
-    this.note(81, 0.112, 0.29, 'pluck')
+    // The poles plant under the player's own gesture. The response and
+    // orchestral pickup coincide with the beginning of the head start.
+    this.scrape(229, 0.24, 0.46)
+    this.scrape(928, 0.115, 0.296, 0.028)
+    this.clink(695, 0.085, 0.04)
+    this.sound('laugh_tease', 0.304, 0.947, 0.12)
+    this.note(62, 0.24, 0, 'cello', -0.22)
+    this.note(69, 0.214, 0.045, 'bow', 0.37)
+    this.note(57, 0.134, 0.064, 'horn', 0.14)
+  }
+  sprint(who: 'sprint_blue' | 'sprint_orange') {
+    const last = who === 'sprint_orange'
+    this.scrape(last ? 1177 : 921, 0.35, 0.194)
+    this.note(last ? 57 : 50, 0.23, 0, 'spic', last ? 0.51 : -0.51)
   }
   insert(event: string) {
     this.scrape(798, 0.83, 0.237)
@@ -489,9 +629,12 @@ export class Score {
     this.cue = 'burst'
     if (!this.live) return
     const t = this.ac!.currentTime
-    this.song.gain.setTargetAtTime(1, t, 0.007)
+    this.song.gain.setTargetAtTime(1.34, t, 0.008)
+    this.note(38, 0.22, 0, 'bass')
+    this.note(57, 0.17, 0.02, 'horn')
+    this.note(74, 0.21, 0.01, 'bow')
     for (const [j, pitch] of [50, 57, 66, 69, 74, 78, 86].entries()) this.note(pitch, 0.149, j * 0.013)
-    this.sound('laugh_kid', 0.3, 1.07, 0, 1.04)
+    this.sound('laugh_kid', 0.393, 1.07, 0, 1.04)
   }
   hardCut() {
     this.cue = 'hush'
@@ -514,7 +657,9 @@ export class Score {
       bus.gain.setValueAtTime(0, off)
     }
     this.rumble.frequency.setValueAtTime(208, off)
-    this.air.gain.setTargetAtTime(0.066, back, 0.49)
+    this.air.gain.setTargetAtTime(0.067, back, 0.42)
+    this.air.gain.setTargetAtTime(0.024, t + timing.sob - 0.16, 0.12)
+    this.air.gain.setTargetAtTime(0.062, t + timing.sob + 2.23, 0.64)
   }
   tick(run?: Run) {
     if (!this.live || this.paused) return
@@ -523,17 +668,18 @@ export class Score {
     if (this.cue === 'hush') {
       if (!this.sobbed && age >= timing.sob) {
         this.sobbed = true
-        this.sound('sob_quiet', 0.084, 0.97)
+        this.sound('sob_quiet', 0.167, 0.96, 0, 0.28)
       }
       const next = coda[this.beat]
       if (next && age >= timing.coda + next[0]) {
-        this.song.gain.setTargetAtTime(0.78, t, 0.054)
+        this.song.gain.setTargetAtTime(0.89, t, 0.054)
         this.note(next[1], next[2], 0.06, 'soft')
         this.beat++
       }
       return
     }
-    if (this.cue === 'burst') return
+    if (this.cue === 'burst' || this.cue === 'white' || this.cue === 'stunned' || this.cue === 'vision')
+      return
     if (run) {
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
@@ -561,7 +707,7 @@ export class Score {
         t,
         0.11
       )
-      if (run.chasePhase === 'grabbing') this.grabTension(touch)
+      if (run.chase && run.gripFrame > 0) this.contactFoley(run)
       if (run.chase && t >= this.nextRasp) {
         this.scrape(216, 0.275, 0.205 - 0.006 * clamp(run.gap, 0, 18))
         this.scrape(803, 0.18, 0.044, 0.056)
@@ -569,43 +715,141 @@ export class Score {
       }
       if (run.last)
         this.ensemble.gain.setTargetAtTime(
-          (0.25 + 0.92 * run.closeness) * (0.63 + 0.46 * run.fraction),
+          (0.55 + 0.71 * run.closeness) * (0.73 + 0.39 * run.fraction),
           t,
           0.217
         )
     }
-    if (this.cue === 'snow' || this.cue === 'chase' || this.cue === 'vision' || t + 0.058 < this.next) return
-    const ride = this.cue === 'return',
-      slope = this.cue === 'slope',
-      calm = this.cue === 'victory'
-    const step = this.beat % 6,
-      bar = Math.floor(this.beat / 6) % theme.length
-    const [bass, fifth, third, a, b, c, d] = theme[bar]
+    if (t + 0.062 < this.next) return
     const delay = Math.max(0, this.next - t)
-    const interval = ride ? 0.224 : slope ? [0.251, 0.212, 0.281][this.age] : calm ? 0.383 : 0.327
-    const melody = [a, -1, b, c, -1, d][step]
-    const energy = ride ? (run?.closeness ?? 1) : 0
-    if (step === 0) {
-      this.note(bass, 0.212, delay, 'piano', -0.21)
-      if (ride || (slope && this.age === 2)) this.note(bass, 0.136, delay, 'cello', -0.24)
-      if (ride) {
-        this.note(third + 12, 0.118, delay, 'bow', 0.33)
-        if (age > 7) this.note(a, 0.118, delay + 0.023, 'bow', -0.1)
-        if (age > 16) this.note(fifth + 24, 0.098, delay + 0.054, 'bow', 0.13)
-      }
-    }
-    if (step === 3 || (step === 2 && !calm) || (step === 5 && ride)) {
-      this.note(step === 3 ? third : fifth, 0.119, delay + 0.011, 'piano', -0.2)
-    }
-    if (((slope && this.age === 1) || ride) && (step === 0 || step === 3 || step === 5)) {
-      this.note(third + 12, 0.12, delay + 0.035, 'pluck', 0.3)
-    }
-    if (melody >= 0) {
-      this.note(melody, (step === 0 ? 0.24 : 0.184) + energy * 0.056, delay + 0.017, 'piano', 0.169)
-      if ((step === 0 && !calm) || (ride && step === 3))
-        this.note(melody + 12, 0.069 + 0.091 * energy, delay + 0.031, 'piano', 0.42)
+    let step: number
+    switch (this.cue) {
+      case 'snow':
+        step = this.elegy(delay)
+        break
+      case 'loose':
+      case 'resolve':
+      case 'chase':
+        step = this.pursue(delay, run)
+        break
+      case 'return':
+        step = this.flight(delay, run)
+        break
+      default:
+        step = this.challenge(delay)
     }
     this.beat++
-    this.next = Math.max(this.next, t - 0.07) + interval * (step === 5 ? 1.095 : step === 0 ? 1.044 : 0.966)
+    this.next = Math.max(this.next, t - 0.055) + step
+  }
+
+  private challenge(delay: number) {
+    const race = this.cue === 'slope'
+    const age = race ? this.age : 0
+    const pulse = this.beat % 6
+    const [bass, fifth, third, a, b, c, d] = theme[Math.floor(this.beat / 6) % theme.length]
+    const melody = [a, -1, b, c, -1, d][pulse]
+    const interval = race ? [0.251, 0.212, 0.281][age] : this.cue === 'victory' ? 0.383 : 0.327
+    if (pulse === 0) {
+      this.note(bass, 0.23, delay, 'piano', -0.26)
+      if (race)
+        this.note(bass, 0.123 + 0.025 * age, delay, age === 0 ? 'spic' : 'cello', -0.33, interval * 5.7)
+      if (age === 2) {
+        this.note(bass - 12, 0.083, delay, 'bass', -0.06, interval * 6.3)
+        this.note(a, 0.072, delay + 0.045, 'bow', 0.38, interval * 6.1)
+      }
+    }
+    if (pulse === 3 || pulse === 2 || pulse === 5) {
+      this.note(pulse === 3 ? third : fifth, 0.124, delay + 0.011, 'piano', -0.2, 1.35)
+    }
+    if (race && (pulse === 0 || pulse === 3 || (age === 1 && pulse === 5))) {
+      this.note(third + 12, 0.137, delay + 0.035, 'pluck', 0.3)
+      if (age === 1) this.note(fifth, 0.172, delay, 'spic', -0.27)
+    }
+    if (melody >= 0) {
+      this.note(melody, pulse === 0 ? 0.255 : 0.194, delay + 0.017, 'piano', 0.169)
+      if (pulse === 0 && this.cue !== 'victory') this.note(melody + 12, 0.075, delay + 0.033, 'piano', 0.42)
+    }
+    return interval * (pulse === 5 ? 1.095 : pulse === 0 ? 1.044 : 0.966)
+  }
+
+  // Sustained, overlapping bows. The third chord hangs over the hitch insert.
+  private elegy(delay: number) {
+    const bar = this.beat % processionChords.length
+    const [root, low, mid, high] = processionChords[bar]
+    const span = [2.33, 2.11, 2.54, 2.46][bar]
+    this.note(root, 0.095, delay, 'bass', -0.07, span + 0.42)
+    this.note(low, 0.158, delay + 0.034, 'cello', -0.29, span + 0.32)
+    this.note(mid, 0.086, delay + 0.24, 'cello', 0.24, span)
+    this.note(high, 0.049, delay + 0.39, 'bow', 0.39, span - 0.18)
+    return span
+  }
+
+  // The pin breaks the suspended chord. The waiting figure remains playable
+  // indefinitely, then the runner's actual effort takes over the tempo.
+  private pursue(delay: number, run?: Run) {
+    const loose = this.cue === 'loose',
+      ready = this.cue === 'resolve'
+    const chasing = run?.chase && !ready && !loose
+    const charge = chasing ? smooth(run.elapsed, 0, 6.2) : 0
+    const pull = chasing ? Math.max(smooth(run.grabTime, 0, 6), run.tension) : 0
+    const interval = loose ? 0.414 : ready ? 0.251 : 0.232 - 0.052 * charge - 0.048 * pull
+    const i = this.beat % 8
+    const chord = pursuitChords[Math.floor(this.beat / 8) % pursuitChords.length]
+    const [root, low, fifth, top] = chord
+    const force = loose ? 0.47 : ready ? 0.8 : 1 + 0.224 * charge + 0.217 * pull
+    if (i === 0 || i === 4) {
+      this.note(root, 0.16 * force, delay, 'bass', -0.12, interval * 4.9)
+      this.note(low, 0.114 * force, delay + 0.02, 'trem', -0.28, interval * 4.6)
+      if (i === 0 || charge > 0.32)
+        this.sound('timpani', (i === 0 ? 0.222 : 0.128) * force, 0.98 + 0.06 * charge, delay)
+    }
+    if (i === 0) {
+      this.note(top, 0.124 * force, delay + 0.055, 'cello', 0.29, interval * 8.2)
+      if (!loose) this.note(top + 12, 0.081 * force, delay + 0.04, 'bow', 0.45, interval * 6.8)
+    }
+    if (!loose || i === 0 || i === 3 || i === 6) {
+      const note = [low, fifth, low, top, low, fifth, low + 12, fifth][i]
+      this.note(
+        note,
+        force * (i % 3 === 0 ? 0.284 : 0.17),
+        delay,
+        'spic',
+        i % 2 ? 0.29 : -0.36,
+        interval * 1.9
+      )
+    }
+    if (!loose && (i === 0 || i === 3 || i === 6)) {
+      this.note(low, 0.175 * force, delay, 'piano', -0.19, 0.57)
+      if (charge > 0.5) this.note(fifth + 12, 0.085 * force, delay, 'trem', 0.23, interval * 3.2)
+    }
+    return interval
+  }
+
+  private flight(delay: number, run?: Run) {
+    const near = run?.closeness ?? 0
+    const progress = run?.fraction ?? 0
+    const i = this.beat % 8
+    const [root, fifth, third, a, b, c] = flightChords[Math.floor(this.beat / 8) % flightChords.length]
+    const interval = 0.252 - 0.036 * progress - 0.014 * near
+    const swell = 0.62 + 0.24 * near + 0.31 * progress
+    if (i === 0) {
+      this.note(root, 0.19, delay, 'piano', -0.22)
+      this.note(root - 12, 0.139 * swell, delay, 'bass', -0.09, interval * 8.8)
+      this.note(root, 0.177 * swell, delay + 0.023, 'cello', -0.34, interval * 8.35)
+      this.note(third, 0.134 * swell, delay + 0.043, 'horn', 0.18, interval * 7.6)
+      this.note(fifth + 12, 0.118 * swell, delay + 0.061, 'bow', -0.51, interval * 8.2)
+      this.sound('timpani', 0.145 * swell, 0.97, delay)
+    }
+    if (i === 0 || i === 3 || i === 5) {
+      const lead = i === 0 ? a : i === 3 ? b : c
+      this.note(lead, 0.195 * swell, delay, 'bow', 0.39, interval * (i === 3 ? 2.55 : 3.59))
+      this.note(lead - 12, 0.124 * swell, delay + 0.038, 'cello', -0.27, interval * 3.3)
+      if (progress > 0.48) this.note(lead + 12, 0.088 * swell, delay + 0.025, 'bow', -0.22, interval * 3.4)
+    }
+    if (i === 4) this.note(root + 12, 0.13 * swell, delay, 'horn', -0.24, interval * 4.8)
+    const pulse = [root, fifth, third, fifth + 12, root + 12, fifth, third, fifth + 12][i]
+    this.note(pulse, 0.125 * swell, delay, 'spic', -0.31, interval * 1.86)
+    if (i % 2 === 0 || i === 7) this.note(pulse + 12, 0.142 * swell, delay + 0.028, 'piano', 0.26)
+    return interval
   }
 }

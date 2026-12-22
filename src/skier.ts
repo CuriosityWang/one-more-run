@@ -1,6 +1,8 @@
 import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { Paint, tau, rgb } from './paint'
 import { clamp, smooth, mix, random } from './course'
+import { silkRibbon } from './ribbon'
 import { greatcoat, longPole, whiteHair } from './winterWear'
 
 const wool = 0xffe9be,
@@ -12,14 +14,40 @@ const ice = 0x284875,
   sun = 0xf16125,
   brass = 0xe6a34a
 
-function runner(color: number, borrowed = false) {
+function runner(color: number, borrowed = false, sides = [-1, 1]) {
   const tail = borrowed ? 1.48 : 1.19
   const p = new Paint()
-  for (const side of [-1, 1]) {
+  for (const side of sides) {
     const x = 0.22 * side
     p.box([x, 0.031, (tail - 1.08) / 2], [0.154, 0.044, tail + 1.08], color)
     p.box([x, 0.011, (tail - 1.08) / 2], [0.164, 0.021, tail + 1.1], 0x3a312a)
     if (borrowed) {
+      // Hinged heel, reinforced ankle and silver buckles for the low angle.
+      p.box([x, 0.14, 0.186], [0.144, 0.12, 0.12], 0x363540, [0.21, 0, 0])
+      p.box([x, 0.191, 0.21], [0.113, 0.018, 0.082], 0xada99e, [0.21, 0, 0])
+      p.add(new RoundedBoxGeometry(0.198, 0.13, 0.466, 4, 0.056).translate(x, 0.135, -0.012), 0x1b1d25)
+      p.oval([x, 0.178, -0.139], [0.107, 0.094, 0.159], 0x1e222a, undefined, 30)
+      const boot = new Paint()
+      boot.contour(
+        [
+          [0.108, 0.1, 0.147],
+          [0.165, 0.125, 0.169],
+          [0.23, 0.111, 0.142],
+          [0.338, 0.124, 0.139],
+          [0.415, 0.133, 0.132]
+        ],
+        0x292a31,
+        28
+      )
+      p.add(boot.geometry().translate(x, 0, 0), 0xffffff)
+      for (let n = 0; n < 3; n++) {
+        const h = 0.207 + n * 0.081
+        p.oval([x, h, -0.016], [0.137, 0.042, 0.162], 0x161823, undefined, 24)
+        p.add(new RoundedBoxGeometry(0.023, 0.052, 0.118, 3, 0.007).translate(x + 0.134, h, -0.039), 0xb7b5ac)
+        p.box([x + 0.149, h, -0.042], [0.008, 0.03, 0.08], 0x20212a)
+        p.oval([x + 0.154, h, -0.037], [0.004, 0.009, 0.042], 0x9098a1)
+        for (const z of [0.034, 0.065]) p.oval([x + 0.134, h, z], [0.006, 0.008, 0.007], 0xd4c4a3)
+      }
       for (const z of [-0.82, 1.145]) p.box([x, 0.059, z], [0.139, 0.011, 0.084], 0xfff0cf, [0, -0.47, 0])
     } else {
       p.box([x, 0.067, 0.167], [0.034, 0.009, 1.915], wool)
@@ -29,10 +57,16 @@ function runner(color: number, borrowed = false) {
     const points = g.getAttribute('position')
     for (let i = 0; i < points.count; i++) {
       const t = Math.PI * (i / points.count) * 0.5
-      points.setXYZ(i, x + points.getX(i), 0.041 + 0.179 * (1 - Math.cos(t)), -1.07 - 0.237 * Math.sin(t))
+      points.setXYZ(
+        i,
+        x + points.getX(i) * (borrowed ? 1 - 0.46 * (t / 1.57) ** 8 : 1),
+        0.041 + 0.179 * (1 - Math.cos(t)),
+        -1.07 - 0.237 * Math.sin(t)
+      )
     }
     g.computeVertexNormals()
     p.add(g, color)
+    if (borrowed) continue
     p.box([x, 0.076, 0.005], [0.19, 0.069, 0.452], borrowed ? 0x414754 : brass)
     p.oval([x, 0.171, -0.064], [0.116, 0.119, 0.229], borrowed ? black : leather)
     p.oval([x, 0.23, 0.03], [0.111, 0.151, 0.13], borrowed ? 0x2d313a : 0x724228)
@@ -198,7 +232,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     dark = blue ? 0x123957 : 0xad3d12,
     trouser = blue ? 0x253246 : 0x543725
   const skis = runner(blue ? ice : sun).draw(mat)
-  const borrowed = runner(0xff9b22, true).draw(mat)
+  const borrowed = new T.Group()
   if (blue) {
     // The same number as the pair leaning beside the photograph.
     const label = document.createElement('canvas')
@@ -221,7 +255,9 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     for (const side of [-1, 1]) {
       const patch = stamp.clone()
       patch.position.set(0.22 * side, 0.079, 1.32)
-      borrowed.add(patch)
+      const blade = runner(0xff9b22, true, [side]).draw(mat)
+      blade.add(patch)
+      borrowed.add(blade)
     }
   }
   root.add(skis, borrowed, pelvis)
@@ -348,14 +384,25 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     strain = 0,
     airborne = 0,
     loose = 0,
-    thrown = 0,
-    landing = 0
+    release = 0,
+    landing = 0,
+    plow = 0
   ) {
     const kid = 1 - smooth(age, 11, 23),
       old = smooth(age, 40, 74)
     const bodyH = mix(blue ? 1.087 : 1.052, blue ? 0.862 : 0.815, kid)
     skis.visible = !mourning
     borrowed.visible = mourning
+    const brake = Math.max(plow, smooth(release, 0, 0.27) * (1 - smooth(release, 0.48, 1.39)))
+    if (mourning)
+      borrowed.children.forEach((blade, i) => {
+        const side = i === 0 ? -1 : 1
+        blade.position.x = side * (0.248 * brake - 0.15 * plow)
+        blade.rotation.y = side * (0.252 * brake - 0.388 * plow)
+        blade.rotation.z = side * plow * 0.192
+        blade.position.y = -0.038 * plow
+        blade.position.z = side * 0.142 * brake
+      })
     jacketMesh.visible = !mourning
     coat.tails.visible = mourningScarf.mesh.visible = mourning
     root.scale.setScalar(bodyH)
@@ -411,10 +458,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       const breadth = mourning ? 0.8 : 1
       thigh.scale.x = thigh.scale.z = shin.scale.x = shin.scale.z = breadth
       knee.scale.setScalar(breadth)
-      poleRig.base.visible = mourning
+      poleRig.base.visible = mourning && !plow
       const step = (1 - glide) * 0.018 * Math.cos(2 * t + s)
       a.set(pelvis.position.x + s * 0.16, h, pelvis.position.z)
-      b.set(s * 0.22, 0.276, 0.024)
+      b.set(s * (0.22 + 0.248 * brake - 0.15 * plow), 0.276, 0.024 + s * 0.142 * brake)
       const bend = Math.sqrt(Math.max(0.012, 0.425 ** 2 - a.distanceToSquared(b) * 0.25))
       knee.position.set(s * 0.207 + 0.117 * turn, (h + 0.276) * 0.5, step - bend + 0.025)
       bone(thigh, a, knee.position)
@@ -426,7 +473,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         s * (0.163 + 0.199 * glide - 0.345 * tuck) - turn * 0.138
       )
       arm.visible = !mourning
-      sleeve.visible = forearm.visible = glove.visible = joint.visible = mourning
+      sleeve.visible = forearm.visible = glove.visible = joint.visible = mourning && !plow
       arm.rotation.z += s * 1.01 * airborne
       arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48
       if (mourning) {
@@ -439,15 +486,15 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         const cycle = t * (5.1 + 0.28 * strain) + s * 0.16
         const stroke = Math.cos(cycle)
         const hand = glove.position.set(
-          s * (0.512 + 0.055 * Math.sin(cycle) - 0.145 * loose) - 0.059 * turn,
+          s * (0.512 + 0.055 * Math.sin(cycle) - 0.145 * loose + 0.32 * brake) - 0.059 * turn,
           h + 0.064 + 0.154 * stroke - 0.133 * loose,
-          -0.313 - 0.28 * stroke - 0.23 * loose
+          -0.313 - 0.28 * stroke - 0.23 * loose + 0.19 * brake
         )
         if (sledRoot && grip > 0) {
           const point = root.worldToLocal(sledRoot.localToWorld(b.set(0.153 * s, 0.632, 1.372)))
           hand.lerp(point, grip)
         }
-        poleRig.swing(hand, cycle, loose, thrown)
+        poleRig.swing(hand, cycle, loose, brake)
         const elbow = joint.position.lerpVectors(shoulder, hand, 0.5)
         elbow.x += s * (0.068 + 0.022 * Math.sin(t * 29) * strain)
         elbow.y += 0.036 * grip + 0.048 * stroke * (1 - grip)
@@ -542,7 +589,9 @@ export function sled(mat: T.Material) {
   hat.position.set(0.122, 1.141, 0.774)
   hat.rotation.z = -0.22
   hat.scale.setScalar(1.2)
-  base.add(hat)
-  return base
+  const ribbon = silkRibbon(mat, 1)
+  ribbon.root.position.set(0.399, 1.12, 0.445)
+  base.add(hat, ribbon.root)
+  return { base, fly: ribbon.fly }
 }
 const snowCap = 0xeceff2
