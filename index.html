@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f8f1df" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23dd552f'/%3E%3Cpath fill='%23fff4dc' d='M6 46 21 22l7 9 11-17 19 32z'/%3E%3C/svg%3E"
+    />
+    <title>再来一次 · One More Run</title>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <defs>
+        <filter id="texture" x="-12%" y="-22%" width="124%" height="144%">
+          <feTurbulence type="fractalNoise" baseFrequency=".43 .56" numOctaves="3" seed="42" result="paper" />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="paper"
+            scale="2.1"
+            xChannelSelector="G"
+            yChannelSelector="R"
+          />
+        </filter>
+        <symbol id="volume" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14" />
+        </symbol>
+        <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6" /></symbol>
+        <symbol id="hold" viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="3.6" /></symbol>
+        <symbol id="arrow" viewBox="0 0 32 24"><path d="M3 12h25m-8-8 8 8-8 8" stroke-width="2.1" /></symbol>
+        <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m-12 0L18 6" /></symbol>
+        <symbol id="wind" viewBox="0 0 24 24">
+          <path d="M3 9h8a3 3 0 1 0-3-3M2 13h16a2.6 2.6 0 1 0-2.4-2.6M4 17h9a2.5 2.5 0 1 1-2.5 2.5" />
+        </symbol>
+        <symbol id="again" viewBox="0 0 24 24"><path d="M4 4v6h6m-5.6-.5A8 8 0 1 1 5 16" /></symbol>
+        <symbol id="peak" viewBox="0 0 90 32">
+          <path
+            d="M2 28 25 9l7 5L43 1l13 15 8-6 24 18-23-13-6 4 9 8L43 6 22 28l7-11-4-3Z"
+            fill="currentColor"
+            stroke="none"
+          />
+          <path
+            d="M43 6l-3 9 3-1-4 10 10-8 3 6 4-2M24 13l-4 8 6-5m38-2-1 6 5-4"
+            fill="currentColor"
+            stroke="none"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="app" data-mode="title">
+      <canvas id="slope" aria-label="双人滑雪赛道"></canvas>
+      <section id="cover">
+        <div class="cover-art"></div>
+        <div class="mast">
+          <div class="mast-mark">
+            <i></i><svg><use href="#peak" /></svg><i></i>
+          </div>
+          <h1>再来一次</h1>
+          <svg class="swoosh" viewBox="0 0 480 31" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M7 22Q184-6 469 7 275 6 123 21L22 31l17-5-32 1 15-4Z" fill="currentColor" />
+            <path d="M32 20Q197-4 472 9M0 26Q149 3 381 8" fill="none" stroke-width="2" />
+          </svg>
+          <p class="english">ONE MORE RUN</p>
+          <button class="go" id="start">
+            开始滑雪<svg><use href="#arrow" /></svg>
+          </button>
+        </div>
+      </section>
+      <section id="hud">
+        <div id="hint"></div>
+        <div id="callout" aria-live="polite"></div>
+        <button id="tuck" class="control" aria-label="按住俯身">
+          <svg><use href="#wind" /></svg><strong>俯身</strong>
+        </button>
+      </section>
+      <section id="cutin" class="frame" hidden></section>
+      <section id="story">
+        <div id="still" class="frame"></div>
+        <div id="answer" class="frame" hidden></div>
+        <div class="storywash"></div>
+        <div id="dialogue">
+          <div id="words" aria-live="polite"></div>
+          <div id="choices">
+            <button id="continue" class="go"></button>
+          </div>
+        </div>
+        <button class="link" id="home-end" hidden>
+          <svg><use href="#again" /></svg>回到那一年
+        </button>
+      </section>
+      <canvas id="snow" aria-hidden="true"></canvas>
+      <nav id="tools">
+        <button id="sound" class="orb" aria-label="关闭声音" aria-pressed="true" title="音乐与音效（M）">
+          <svg><use href="#volume" /></svg>
+        </button>
+        <button id="pause" class="orb" aria-label="暂停" title="暂停（Esc）">
+          <svg><use href="#hold" /></svg>
+        </button>
+      </nav>
+      <div id="veil" hidden>
+        <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="heading">
+          <button id="close" class="orb" aria-label="关闭">
+            <svg><use href="#cross" /></svg>
+          </button>
+          <div class="mark">
+            <svg><use href="#peak" /></svg>
+          </div>
+          <h2 id="heading">暂停</h2>
+          <p id="info"></p>
+          <button class="go" id="resume">继续滑雪</button>
+          <div id="pauseLinks">
+            <button class="link" id="restart">再滑这一段</button
+            ><button class="link" id="menu">回到封面</button>
+          </div>
+        </section>
+      </div>
+      <div id="curtain" aria-hidden="true"></div>
+      <output id="error" hidden></output>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

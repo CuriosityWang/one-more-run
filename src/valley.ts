@@ -1,0 +1,881 @@
+import * as T from 'three'
+import { snowBanks } from './banks'
+import type { Run } from './race'
+import {
+  downhill,
+  centre,
+  drift,
+  height,
+  random,
+  section,
+  halfWidth,
+  bankHeight,
+  kicker,
+  bendSurface,
+  outside,
+  smooth,
+  timber,
+  ravine,
+  sunsetJumps
+} from './course'
+import { Paint, enamel, tau, noise, type XYZ } from './paint'
+
+const snow = 0xfffaff,
+  amber = 0xffc14b,
+  wood = 0x845035,
+  bark = 0x4d3328,
+  slate = 0x344460
+const vermilion = 0xe7462a,
+  navy = 0x216e9f
+export function landscape(canvas: T.Texture) {
+  const stage = new T.Group(),
+    light = { value: 0 }
+  const sky = new T.Mesh(
+    new T.SphereGeometry(880, 48, 24),
+    new T.ShaderMaterial({
+      uniforms: { map: { value: canvas }, mist: light },
+      side: T.BackSide,
+      depthWrite: false,
+      vertexShader: `
+     varying vec3 v;
+     void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `
+     uniform sampler2D map;uniform float mist;varying vec3 v;
+     void main(){
+       vec3 d=normalize(v);
+       float a=atan(d.x,-d.z)/3.141593;
+       vec2 uv=vec2(abs(1.-abs(.5-a)),.536+asin(d.y)*1.32);
+       vec3 c=texture2D(map,clamp(uv,0.,1.)).rgb;
+       c=mix(c,vec3(.34,.622,.90),smoothstep(.86,1.1,uv.y));
+       c=mix(c,vec3(1.,.955,.881),1.-smoothstep(.088,.308,uv.y));
+       c=mix(c,vec3(.82,.854,.882),mist*.84);
+       gl_FragColor=vec4(c,1.);
+     }`
+    })
+  )
+  sky.renderOrder = -10
+  stage.add(sky)
+  return { stage, light, sky }
+}
+
+export function snowShader() {
+  return new T.ShaderMaterial({
+    side: T.DoubleSide,
+    vertexShader: `
+      attribute vec4 lane;attribute float margin;varying vec4 look;varying float border;varying vec3 world;varying vec2 path;
+      void main(){look=lane;border=margin;world=(modelMatrix*vec4(position,1.)).xyz;path=vec2(uv.x,-world.z);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `
+      varying vec3 world;varying vec2 path; varying vec4 look; varying float border;
+      ${noise}
+      void main(){
+        float x=path.x;float s=path.y;
+        float d=length(world-cameraPosition);
+        float noise1=brush(path*vec2(.13,.07));
+        float rough=brush(path*vec2(2.7,1.8)+noise1*.6);
+        float tex=brush(path*vec2(22.,4.));
+        float track=smoothstep(border-.12,border+2.03,abs(x)+.32*noise1);
+        float variation=.6*rough+.4*tex;
+        vec3 color=mix(vec3(.985,.948,.872),vec3(.849,.89,.964),noise1*.5+track*.22);
+        color+=vec3(.086,.084,.065)*(variation-.24);
+        float seams=fract((x+noise1*.07)*18.);
+        color-=vec3(.068,.051,.027)*(1.-smoothstep(0.,.21,abs(seams-.5)))*(1.-smoothstep(3.,15.,d));
+        for(int i=0;i<5;i++){
+          float fi=float(i);
+          float a=abs(x-(fi-2.)*3.8-1.5*sin(s*(.079+.016*fi)+7.*fi)-.73*cos(s*.193+fi));
+          float r=abs(a-.176);
+          color-=vec3(.113,.078,.039)*(1.-smoothstep(.02,.079,r))*(1.-smoothstep(12.,50.,d));
+          color+=.057*(1.-smoothstep(.006,.04,abs(r-.08)));
+        }
+        float stripe=1.-smoothstep(.0,.126,abs(abs(x)-border-.15+.052*sin(s*1.27)));
+        color=mix(color,vec3(.226,.55,.718),stripe*(.48+.49*rough));
+        float shadeCast=brush(world.xz*vec2(.049,.034)+vec2(-s*.033,.23));
+        color=mix(color,vec3(.56,.704,.88),.65*smoothstep(.58,.84,shadeCast+track*.12));
+        color=mix(color,vec3(.64,.746,.91),track*(.3+.53*smoothstep(.29,.81,noise1)));
+        // Visible ski lines follow the same sample weights used by the simulation.
+        if(look.x>.012){
+          float ice=smoothstep(.08,.65,look.x+.25*(rough-.46));
+          float scrapes=brush(path*vec2(8.,.44));
+          vec3 blue=mix(vec3(.23,.65,.88),vec3(.68,.942,1.),.33*rough+.37*noise1+.22*scrapes);
+          blue+=vec3(.21,.14,.12)*smoothstep(.76,.92,scrapes);
+          blue+=vec3(.2,.12,.09)*smoothstep(.49,.73,noise1+.11*tex);
+          blue+=.23*(1.-smoothstep(.008,.04,abs(look.x-.57+.12*rough)));
+          color=mix(color,blue,.93*ice);
+        }
+        if(look.y>.02) {
+          float powder=look.y*(.48+.5*rough);
+          color=mix(color,mix(vec3(.68,.79,.94),vec3(1.,1.,.996),smoothstep(.12,.73,noise1*.69+.47*rough)),powder);
+          color+=.091*smoothstep(.56,.82,tex)*powder;
+        }
+        if(look.z>.012){
+          vec3 lip=mix(vec3(.26,.61,.78),vec3(.85,1.,1.),smoothstep(.26,.83,look.z));
+          color=mix(color,lip,smoothstep(.0,.37,look.z)*.81);
+          color+=.19*smoothstep(.75,.94,look.z);
+        }
+        if(look.w>.01)color=mix(color,vec3(1.,.59,.19),look.w*(.33+.46*rough));
+        float flecks=smoothstep(.98,1.,hash(floor(path*62.)));
+        color+=flecks*.18*(1.-smoothstep(0.,24.,d));
+        gl_FragColor=vec4(haze(color,world),1.);
+      }`
+  })
+}
+
+function ground(index: number, total: number) {
+  const columns = [
+    -105,
+    -54,
+    -34,
+    -25,
+    -21,
+    -18,
+    -15,
+    -13,
+    -11,
+    ...Array.from({ length: 41 }, (_, k) => k / 2 - 10),
+    11,
+    13,
+    15,
+    18,
+    21,
+    25,
+    34,
+    54,
+    105
+  ]
+  const g = new T.PlaneGeometry(1, 1, columns.length - 1, total)
+  const uv = g.getAttribute('uv'),
+    pos = g.getAttribute('position')
+  const lane = new T.BufferAttribute(new Float32Array(pos.count * 4), 4)
+  const margin = new T.BufferAttribute(new Float32Array(pos.count), 1)
+  g.setAttribute('lane', lane)
+  g.setAttribute('margin', margin)
+  for (let k = 0; k <= total; k++) {
+    const s = k - 64
+    for (let j = 0; j < columns.length; j++) {
+      const x = columns[j]
+      const apron = bankHeight(s, x, index),
+        launch = kicker(s, x, index)
+      const hill =
+        drift(x) *
+        (0.76 +
+          smooth(Math.abs(x), 9, 14) *
+            (0.23 * Math.sin(s * 0.035 + x * 0.25) + 0.102 * Math.cos(s * 0.094 + x)))
+      const shelf = index === 3 ? ravine(s, x) : 0
+      const bank = Math.min(hill, 10.2 + 3.9 * Math.cos(s * 0.064 + x * 0.045) + 2.1 * Math.sin(s * 0.18))
+      const y = height(s, index) + apron + launch + bank + shelf
+      const i = k * columns.length + j
+      const hard = index === 0 ? bendSurface(s, x) : null
+      lane.setXYZW(
+        i,
+        hard?.ice ?? 0,
+        hard?.powder ?? (index === 3 ? 0.73 : 0),
+        index === 1 ? Math.min(1, launch / 2) : 0,
+        index === 2 ? outside(s, x) : 0
+      )
+      margin.setX(i, halfWidth(s, index))
+      pos.setXYZ(i, centre(s, index) + x, y, -s)
+      uv.setXY(i, x, s)
+    }
+  }
+  return g
+}
+
+function spruce(column: number) {
+  const [lo, hi, axis] = [
+    [0, 588, 287],
+    [596, 952, 774],
+    [955, 1536, 1096]
+  ][column]
+  const g = new T.PlaneGeometry(1, 1, 12, 16)
+  const p = g.getAttribute('position'),
+    uv = g.getAttribute('uv')
+  for (let j = 0; j < p.count; j++) {
+    const x = uv.getX(j),
+      y = uv.getY(j)
+    p.setXYZ(
+      j,
+      (lo + (hi - lo) * x - axis) / 930,
+      y - 0.052,
+      0.041 * Math.sin(x * Math.PI) * Math.sin(y * Math.PI)
+    )
+    uv.setXY(j, (lo + (hi - lo) * x) / 1536, y)
+  }
+  return g
+}
+function woodlands(map: T.Texture, visibility?: { value: number }) {
+  return new T.ShaderMaterial({
+    transparent: !!visibility,
+    uniforms: { evergreen: { value: map }, visibility: visibility ?? { value: 1 } },
+    side: T.DoubleSide,
+    vertexShader: `
+   varying vec2 tex; varying vec3 world;varying float tint;
+   void main(){
+    vec3 base=(modelMatrix*instanceMatrix[3]).xyz;
+    vec3 right=vec3(viewMatrix[0][0],0.,viewMatrix[2][0]);
+    float size=length(instanceMatrix[1].xyz);
+    world=base+(position.x*right+vec3(0.,position.y,0.)+cross(right,vec3(0.,1.,0.))*position.z)*size;
+    tint=.872+.1*sin(base.x+base.z);
+    tex=uv;
+    gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+   }`,
+    fragmentShader: `
+   varying vec2 tex;varying vec3 world;varying float tint;
+   uniform sampler2D evergreen;uniform float visibility;
+   ${noise}
+   void main(){
+    vec4 col=texture2D(evergreen,tex);
+    if(col.a<.35)discard;
+    vec3 rgb=col.rgb*vec3(.92,1.,1.08)*(tint+.21*tex.y);
+    gl_FragColor=vec4(haze(rgb,world),visibility);
+   }`
+  })
+}
+
+function chalet(lit: boolean) {
+  const b = new Paint()
+  b.box([0, -2.52, 0], [6.57, 4.1, 4.8], 0x615858)
+  b.box([0, 0.83, 0], [6.3, 4.4, 4.5], wood)
+  for (let s of [-1, 1]) {
+    for (let k = 0; k <= 8; k++) b.box([0, k * 0.36, 2.26 * s], [6.36, 0.056, 0.09], 0x683c2e)
+    for (let k = -1; k <= 1; k++) {
+      const x = k * 2.13,
+        z = s * 2.365
+      b.box([x, 1.52, z], [1.23, 1.35, 0.088], bark)
+      b.box([x, 1.5, z + 0.06 * s], [1.02, 1.1, 0.066], lit ? amber : 0x80b2c1)
+      b.box([x, 1.5, z + 0.126 * s], [0.065, 1.12, 0.062], bark)
+      b.box([x, 1.5, z + 0.126 * s], [1.02, 0.074, 0.068], bark)
+      b.box([x, 0.836, z], [1.5, 0.145, 0.32], snow)
+    }
+    b.box([0, 3.6, 1.46 * s], [7.72, 0.28, 3.64], 0x81362d, [0.51 * s, 0, 0])
+    b.box([0, 3.856, 1.46 * s], [7.82, 0.32, 3.78], snow, [0.51 * s, 0, 0])
+    b.box([3.16 * s, 1.53, 0], [0.12, 1.15, 1.46], amber)
+    for (let k = 0; k < 8; k++) b.box([3.157 * s, 0.41 * k - 0.23, 0], [0.079, 0.034, 4.57], bark)
+    for (let k = -1; k <= 1; k++) b.box([3.237 * s, 1.52 + 0.514 * k, 0], [0.118, 0.075, 1.603], bark)
+    b.box([3.335 * s, 0.91, 0], [0.386, 0.11, 1.83], snow)
+    for (let k = -2; k <= 2; k++) b.box([3.24 * s, 1.53, 0.58 * k], [0.096, 1.24, 0.078], bark)
+    for (let k = 0; k < 8; k++)
+      b.box([s * 3.15, 3 + 0.193 * k, 0], [0.113, 0.206, 5.773 - 0.682 * k], k % 2 ? wood : 0x72432f)
+    b.box([3.28 * s, 3.48, 0], [0.18, 0.57, 0.64], bark)
+    b.box([3.38 * s, 3.49, 0], [0.1, 0.45, 0.506], lit ? amber : 0x496879)
+  }
+  b.box([-1.8, 4.35, -0.94], [0.766, 2.28, 0.78], 0x904e41)
+  b.box([-1.8, 5.52, -0.94], [0.962, 0.24, 0.984], snow)
+  return b.geometry()
+}
+function gondola() {
+  const b = new Paint()
+  b.curved(
+    [
+      [0, 1.2, 0],
+      [0.3, 2, 0],
+      [0.2, 2.8, 0],
+      [0, 2.8, 0]
+    ],
+    0.071,
+    slate
+  )
+  b.box([0, 0, 0], [2.94, 1.83, 1.96], vermilion)
+  b.box([0, -0.97, 0], [2.61, 0.24, 1.68], 0x7c3126)
+  for (const side of [-1, 1]) {
+    b.box([0, 1.91, side * 0.13], [0.85, 0.109, 0.082], slate)
+    b.box([0, -0.69, side * 0.992], [2.96, 0.077, 0.045], 0xc13222)
+    b.box([side * 1.034, -0.4, 1], [0.286, 0.088, 0.054], 0xffecb7)
+    b.box([0.6 * side, 0.57, 1.022], [0.96, 0.164, 0.024], 0x4f6d79)
+    b.box([0.607 * side, 1.95, 0], [0.102, 1.46, 0.091], slate, [0, 0, 0.74 * side])
+  }
+  b.box([0, 0.49, 0], [3.016, 1.09, 2.014], 0x294459)
+  for (let s of [-1, 1]) {
+    b.box([s * 1.46, 0.536, 0], [0.114, 1.26, 2.06], vermilion)
+    b.box([0, 0.536, s], [0.12, 1.26, 0.09], vermilion)
+  }
+  b.box([0, -0.114, 0], [3.05, 0.213, 2.061], 0xffedbc)
+  b.box([0, 1.12, 0], [3.13, 0.231, 2.16], vermilion)
+  b.box([0, 1.27, 0], [3.11, 0.127, 2.09], snow)
+  return b.geometry()
+}
+
+function goalArch(color: number) {
+  const b = new Paint(),
+    half = 10,
+    h = 5.81
+  for (const side of [-1, 1]) {
+    const x = half * side
+    b.pole([x, -0.16, 0], [x, h, 0], 0.176, color)
+    for (let k = 0; k < 4; k++) {
+      const y = (k + 0.25) * 0.304
+      b.pole([x, y, 0], [x, y + 0.145, 0], 0.179, 0xfff9df)
+    }
+    b.oval([x, h, 0], [0.082, 0.096, 0.082], 0xffbd47, undefined, 6)
+  }
+  b.box([0, 5.26, 0], [20, 1.216, 0.093], color)
+  for (let k = 0; k < 48; k++) {
+    for (let j = 0; j < 2; j++)
+      if ((k + j) % 2) b.box([(k - 23.5) * 0.416, 5.06 + j * 0.409, 0.05], [0.417, 0.411, 0.04], 0xfff7dc)
+    for (let j = 0; j < 2; j++)
+      if ((k + j) % 2) b.box([(k - 23.5) * 0.416, 5.06 + j * 0.409, -0.05], [0.417, 0.411, 0.04], 0xfff7dc)
+  }
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++) b.box([s * 10, 0.6 + i * 1.14, 0], [1.1, 1.125, 1.09], i === 1 ? snow : navy)
+  return b.geometry()
+}
+function fence(b: Paint, x: number, s: number, i: number) {
+  const f = (d: number, y: number): XYZ => [centre(d, i) + x, height(d, i) + y + 0.555, -d]
+  b.pole(f(s, -0.64), f(s, 0.839), 0.093, wood, 0.073, 6)
+  b.oval(f(s, 0.836), [0.144, 0.106, 0.143], snow, undefined, 6)
+  for (const y of [0, 0.543, 0.656])
+    b.pole(f(s, y), f(s + 3.25, y), y === 0.656 ? 0.073 : 0.078, y === 0.656 ? snow : wood, 0.077, 5)
+}
+
+// Warm cable lights are drawn as one batch. The round bulbs remain geometry
+// so snowy branches and the crossing occlude them from either direction.
+function lanternLight(places: XYZ[]) {
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(places.flat(), 3))
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    vertexShader: `varying float amount;
+    void main(){
+      vec4 v=modelViewMatrix*vec4(position,1.);
+      amount=smoothstep(.5,3.,-v.z)*(1.-smoothstep(42.,151.,-v.z));
+      gl_PointSize=clamp(1296./-v.z,3.,230.);
+      v.z+=.16;gl_Position=projectionMatrix*v;
+    }`,
+    fragmentShader: `varying float amount;
+    void main(){
+      float d=length(gl_PointCoord-.5);
+      float beam=pow(1.-smoothstep(0.,.5,d),3.);
+      gl_FragColor=vec4(1.,.61,.19,amount*(.54*beam+.63*exp(-d*d*379.)));
+    }`
+  })
+  return new T.Points(g, material)
+}
+
+function festoon(b: Paint, s: number, i: number, glow: XYZ[]) {
+  const x = centre(s, i),
+    y = height(s, i)
+  const sag = (a: number): XYZ => [x + a, y + (i === 2 ? 4.21 : 5.48) + 0.017 * a * a, -s]
+  for (const side of [-1, 1]) {
+    const dx = side * 10.43
+    b.pole([x + dx, y, -s], sag(dx), 0.148, wood, 0.086)
+    b.oval(sag(dx), [0.16, 0.135, 0.16], snow, undefined, 6)
+  }
+  b.curved([-10.43, -6.9, 0, 6.9, 10.43].map(sag), 0.024, bark)
+  for (let k = -9; k <= 9; k++) {
+    const [a, h, z] = sag(k * 1.1)
+    b.box([a, h - 0.065, z], [0.067, 0.139, 0.074], bark)
+    b.oval([a, h - 0.202, z], [0.091, 0.115, 0.091], 0xffcb57, undefined, 7)
+    glow.push([a, h - 0.202, z])
+  }
+}
+
+function cedarBough(b: Paint, s: number, side: number, tip: number) {
+  const x = centre(s, 2),
+    y = height(s, 2)
+  const point = (a: number, h: number, z = 0): XYZ => [x + tip + side * a, y + h, z - s]
+  const first = point(0, 0.575),
+    last = point(6.36, 1.67)
+  b.pole(first, last, 0.174, bark, 0.35, 11)
+  b.pole(point(0, 0.72), point(6.32, 1.94), 0.134, snow, 0.26, 8)
+  b.pole(point(-0.035, 0.571), first, 0.133, 0xc7854d, 0.132, 12)
+  b.pole(point(0.23, 0.41), point(0.23, 0.76), 0.182, 0xb53627, 0.159, 9)
+  for (let k = 0; k < 9; k++) {
+    const u = 0.17 + k * 0.69,
+      h = 0.544 + u * 0.176
+    b.oval(
+      point(u, h - 0.451, 0.079 * Math.sin(k)),
+      [0.79, 0.368 + 0.09 * Math.sin(2.38 * k), 0.62],
+      0xc9dcef,
+      [0.21, 0.12 * k, side * 0.116],
+      10
+    )
+    if (k < 1) continue
+    b.pole(point(u, h), point(u - 0.48, h + 0.53, -0.05), 0.079, 0x49382b, 0.027, 6)
+    for (let j = 0; j < 2; j++) {
+      const z = (j - 0.5) * 0.574
+      for (let twig = 1; twig < 4; twig++) {
+        const a = u - 0.14 * twig,
+          v = h + 0.148 * twig
+        b.pole(point(a, v), point(a - 0.24, v - 0.142, z * 2.7), 0.088, 0x1b393c, 0.018, 6)
+      }
+      b.oval(point(u - 0.32, h + 0.37, z), [0.79, 0.243, 0.39], 0x143944, [0.125, -z, side * 0.19], 8)
+      b.oval(point(u - 0.31, h + 0.548, z), [0.73, 0.186, 0.413], snow, [0.125, -z, side * 0.19], 9)
+    }
+  }
+}
+function footbridge(b: Paint, s: number, i: number) {
+  const x = centre(s, i),
+    y = height(s, i)
+  b.box([x, y + 5.63, -s], [32, 0.79, 3.4], 0x683e2c)
+  b.box([x, y + 6.04, -s], [32, 0.19, 3.5], snow)
+  for (const side of [-1, 1]) {
+    const z = -s + 1.72 * side
+    b.box([x, y + 7.34, z], [32, 0.181, 0.18], wood)
+    b.box([x, y + 7.51, z], [32, 0.161, 0.21], snow)
+    b.box([x, y + 6.2, z], [32, 0.109, 0.14], wood)
+    for (let k = -9; k <= 9; k++) {
+      const a = x + k * 1.77
+      b.box([a, y + 6.73, z], [0.133, 1.43, 0.105], wood)
+      if (k < 9) b.box([a + 0.886, y + 6.75, z], [0.121, 2.036, 0.108], wood, [0, 0, k % 2 ? 0.98 : -0.98])
+    }
+    for (const j of [-1, 1]) {
+      const a = x + 10.94 * j
+      b.box([a, y + 2.53, z], [0.76, 5.7, 0.65], wood)
+      b.pole([a, y + 1.93, z], [x + 6.3 * j, y + 5.41, z], 0.306, wood, 0.281, 6)
+      b.box([a, y + 0.57, z], [1.4, 1.66, 1.21], slate)
+      b.box([a, y + 1.46, z], [1.5, 0.17, 1.31], snow)
+    }
+  }
+}
+
+// Its snow-laden bough frames the finish. The same tree appears in the portraits.
+function pine(b: Paint, s: number, i: number) {
+  const x = centre(s, i) - 9.26,
+    y = height(s, i) - 0.5
+  const p = (a: number, h: number, z: number): XYZ => [x + a, y + h, -s + z]
+  const trunk = [p(-0.41, 0, 0), p(0.12, 2.94, 0), p(-0.33, 6.31, 0), p(0.44, 10, 1), p(0.14, 14, 0.6)]
+  b.curved(trunk, 0.635, bark, 9)
+  for (const z of [-2, 1.4, 3.4]) {
+    const h = z === 3.4 ? 0 : 1.52
+    const branch = [
+      p(-0.1, 4.8 + h, 0),
+      p(2, 5.7 + h, z * 0.4),
+      p(4.5, 5.31 + h, z * 0.8),
+      p(7, 5.71 + h, z),
+      p(9.1, 5.36 + h, z)
+    ]
+    b.curved(branch, 0.256, bark, 8)
+    for (let k = 1; k < 5; k++) {
+      const [u, v, w] = branch[k]
+      for (const side of [-1, 1]) {
+        b.pole([u, v, w], [u + 0.85, v + 0.46, w + 1.64 * side], 0.142, bark, 0.063)
+        for (let a = 0; a < 3; a++) {
+          const d = u + 0.5 * a,
+            dh = v + 0.17 * a + 0.14,
+            depth = w + side * a * 0.63
+          b.oval(
+            [d, dh, depth],
+            [1.5, 0.413, 1.14],
+            a % 2 ? 0x244341 : 0x25494e,
+            [0.06 * side, 0.52 * side, 0.13 - side * 0.074],
+            7
+          )
+          b.oval(
+            [d, dh + 0.268, depth],
+            [1.68, 0.387, 1.22],
+            snow,
+            [0.08 * side, 0.52 * side, 0.13 - side * 0.074],
+            8
+          )
+        }
+      }
+    }
+  }
+}
+
+// The tree is built around its own origin. The exact location is decided on first contact.
+function oldPine() {
+  const b = new Paint(),
+    rnd = random(8793)
+  const bark = 0x392b2a
+  b.pole([0, -2, 0], [0, 13, 0], 1.52, bark, 0.67, 20)
+  for (let j = 0; j < 39; j++) {
+    const a = (j * tau) / 39,
+      x = Math.sin(a),
+      z = Math.cos(a),
+      r = 1.32 + 0.14 * rnd()
+    const dark = [0x493734, 0x392925, 0x5a3e32, 0x453632][j % 4]
+    const theta = a + (rnd() - 0.5) * 0.28
+    const tip = 5 + rnd() * 6.7
+    b.curved(
+      [
+        [x * r, -0.23, z * r],
+        [x * r * 0.92, 1.3, z * r * 0.92],
+        [Math.sin(theta) * 1.2, 4.4, Math.cos(theta) * 1.2],
+        [x * 0.87, tip, z * 0.87]
+      ],
+      0.068 + rnd() * 0.134,
+      dark,
+      6
+    )
+    for (let n = 0; n < 4; n++) {
+      const y = rnd() * 6.7,
+        dx = 1.46 - y * 0.055
+      b.oval(
+        [x * dx, y, z * dx],
+        [0.088, 0.05 + rnd() * 0.412, 0.12],
+        rnd() > 0.65 ? 0x8d8173 : 0x342623,
+        [0.14, a, (rnd() - 0.5) * 0.26],
+        6
+      )
+    }
+    b.pole([x * 1.89, -0.32, z * 1.89], [x, 2.8, z], 0.23, dark, 0.12, 6)
+    if (j % 4 === 1) b.oval([x * 1.6, 0.035, z * 1.6], [0.74, 0.38, 0.687], snow, [0, a, 0.23], 8)
+    if (j % 6 !== 0) continue
+    const h = 4.8 + j * 0.19,
+      l = 3.4 + rnd() * 2
+    b.curved(
+      [
+        [0, h + 0.7, 0],
+        [x * 1.8, h, z * 1.8],
+        [x * l, h + 0.67, z * l]
+      ],
+      0.159,
+      dark
+    )
+    b.curved(
+      [
+        [0, h + 0.83, 0],
+        [x * 1.8, h + 0.12, z * 1.8],
+        [x * l, h + 0.81, z * l]
+      ],
+      0.12,
+      snow
+    )
+  }
+  return b.geometry()
+}
+
+export function courseBuilder(paint: T.Material, map: T.Texture) {
+  const trees = [spruce(0), spruce(1), spruce(2)],
+    needles = woodlands(map)
+  const cabin = [chalet(false), chalet(true)],
+    car = gondola()
+  const arch = goalArch(0xc33b24),
+    trunk = oldPine()
+  const opacity = { value: 0 }
+  const treeBark = enamel(false, opacity),
+    treeNeedles = woodlands(map, opacity)
+  const trail = snowShader()
+  const shade = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    vertexShader: `varying vec2 p;varying float d;void main(){
+     p=uv;d=length(cameraPosition-(modelMatrix*vec4(position,1.)).xyz);
+     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   }`,
+    fragmentShader: `varying vec2 p;varying float d;void main(){
+     float edge=abs(p.x-.5)*2.;
+     float fall=1.-smoothstep(.55,1.,edge);
+     gl_FragColor=vec4(.294,.422,.659,.29*fall*(1.-smoothstep(90.,182.,d)));
+   }`
+  })
+  return function build(run: Run) {
+    const stage = new T.Group(),
+      i = run.index,
+      finish = run.stage.length
+    const own: T.BufferGeometry[] = [],
+      instances: T.InstancedMesh[] = []
+    const drifts = run.chase ? snowBanks(run, paint) : null
+    if (drifts) stage.add(drifts.group)
+    const track = ground(i, finish + 291)
+    own.push(track)
+    const piste = new T.Mesh(track, trail)
+    stage.add(piste)
+    const rnd = random(483 + section(i) * 79)
+    const archway = new T.Mesh(arch, paint)
+    archway.position.set(centre(finish, i), height(finish, i), -finish)
+    if (!run.chase) {
+      stage.add(archway)
+      const ribbon = new Paint().box([0, 0, 0], [19.2, 0.018, 0.285], 0xd02b1a).draw(paint)
+      ribbon.position.copy(archway.position)
+      ribbon.position.y += 0.047
+      stage.add(ribbon)
+      own.push(ribbon.geometry)
+    }
+    const glow: XYZ[] = []
+    const branches: { s: number; side: number; limb: T.Mesh }[] = []
+    const obstacle = run.chase ? new T.Mesh(trunk, treeBark) : null
+    const crown = obstacle ? new T.InstancedMesh(trees[0], treeNeedles, 1) : null
+    if (obstacle && crown) {
+      crown.frustumCulled = false
+      stage.add(obstacle, crown)
+      instances.push(crown)
+    }
+    const chunks: { z: number; group: T.Group }[] = []
+    for (let start = -65; start < finish + 171; start += 65) {
+      const group = new T.Group(),
+        b = new Paint(),
+        shadeMarks = new Paint()
+      const treesAt: T.Matrix4[][] = [[], [], []]
+      let hasShadow = false
+      function plant(x: number, s: number, h: number) {
+        const y = height(s, i) + Math.min(drift(x) * 0.58, 6) - 0.066 + (run.chase ? ravine(s, x) : 0)
+        const tr = new T.Matrix4().makeRotationY(rnd() * tau).scale(new T.Vector3(h, h, h))
+        tr.setPosition(centre(s, i) + x, y, -s)
+        treesAt[Math.floor(rnd() * 3)].push(tr)
+        if (x < -15.5 || x > -8.95) return
+        const shape = new T.PlaneGeometry(1, 1, 1, 20)
+        const p = shape.getAttribute('position')
+        for (let j = 0; j <= 20; j++) {
+          const t = j / 20,
+            d = s - t * (3 + h * 0.46)
+          const a = x + h * (i === 2 ? 1.91 : 1.37) * t
+          for (let k = 0; k < 2; k++) {
+            const dx = a + (k - 0.5) * (1 - t * 0.89) * h * 0.41 * (j % 3 === 0 ? 0.66 : 1.09)
+            p.setXYZ(2 * j + k, centre(d, i) + dx, height(d, i) + drift(dx) * 0.81 + 0.027, -d)
+          }
+        }
+        shadeMarks.add(shape, 0xffffff)
+        hasShadow = true
+      }
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 21; k++) {
+          const x = side * ((i === 2 ? 7.83 : 10.3) + rnd() ** 1.47 * (k > 7 ? 31 : 10))
+          const s = start + rnd() * 64.9
+          if (!run.chase && s > finish - 27 && s < finish + 48 && Math.abs(x) < 18) continue
+          if (run.chase && side === 1 && s > 8 && s < 112 && Math.abs(x) < 21) continue
+          if (i === 1 && Math.abs(x) < 18 && (Math.abs(s - 84) < 14 || Math.abs(s - 227) < 14)) continue
+          if (i === 1 && Math.abs(s - 147) < 6 && Math.abs(x) < 17) continue
+          plant(x, s, 4.7 + rnd() * 9.4)
+        }
+        if (run.chase || (run.last && start < 130)) continue
+        for (let k = 0; k < 20; k++) {
+          if (Math.sin((start + 3.25 * k) * 0.04 + side * 2.31) > 0.18 || i === 2)
+            fence(b, (i === 2 ? 7.61 : 9.64) * side, start + 3.25 * k, i)
+        }
+        const s = start + (i === 2 && start === 195 ? 54 : 41)
+        if ((side < 0 && Math.abs(start) % 2 === 0) || i === 2 || s > finish - 65 || s === 41) {
+          const x = side * (i === 2 ? 11.85 + rnd() * 0.82 : 13.9 + rnd() * 4.9)
+          const house = new T.Mesh(cabin[i === 0 ? 0 : 1], paint)
+          house.position.set(centre(s, i) + x, height(s, i) + (i === 2 ? 1.13 : 2.45), -s)
+          house.rotation.y = 0.49 * side
+          house.scale.setScalar(0.85 + rnd() * 0.48)
+          group.add(house)
+          if (i === 2) {
+            house.updateMatrix()
+            for (const dx of [-2.13, 0, 2.13]) {
+              const spot = new T.Vector3(dx, 1.56, 2.65).applyMatrix4(house.matrix)
+              glow.push([spot.x, spot.y, spot.z])
+            }
+          }
+        }
+      }
+      if (i === 1) {
+        for (const lip of sunsetJumps) {
+          if (lip.s < start || lip.s >= start + 65) continue
+          for (const side of [-1, 1]) {
+            for (let k = 0; k < 12; k++) {
+              const s = lip.s - k,
+                x = lip.x + side * (lip.radius - 0.31)
+              const y = height(s, i) + lip.height * (1 - k / lip.runup) ** 2
+              const r = 1 - k / 14
+              b.oval(
+                [centre(s, i) + x, y - 0.62 * r, -s],
+                [0.67, 1.011 * r, 1.2],
+                0xcfe5f3,
+                [0.18, side * 0.062, 0.15],
+                9
+              )
+              b.oval(
+                [centre(s, i) + x, y + 0.212 * r, -s],
+                [0.57, 0.224 * r, 1.13],
+                snow,
+                [0.13, side * 0.01, 0.14],
+                8
+              )
+            }
+          }
+        }
+      }
+      if (i === 2) {
+        for (const log of timber)
+          if (log.s >= start && log.s < start + 65) {
+            const branch = new Paint()
+            cedarBough(branch, log.s, log.side, log.tip)
+            const x = centre(log.s, 2) + log.tip + log.side * 0.24,
+              y = height(log.s, 2) + 0.93
+            branch.oval([x, y, -log.s], [0.128, 0.16, 0.143], amber, undefined, 9)
+            const anchor = new T.Vector3(
+              centre(log.s, 2) + log.tip + 6.36 * log.side,
+              height(log.s, 2) + 1.67,
+              -log.s
+            )
+            const limb = branch.draw(paint)
+            limb.geometry.translate(-anchor.x, -anchor.y, -anchor.z)
+            limb.position.copy(anchor)
+            group.add(limb)
+            own.push(limb.geometry)
+            branches.push({ s: log.s, side: log.side, limb })
+          }
+      }
+      if (run.chase && start < 117 && start >= 0) {
+        for (let k = 0; k < 15; k++) {
+          const s = start + 4.25 * k
+          if (s > 113) break
+          plant(12.4 + rnd() * 13, s, 4 + rnd() * 6)
+        }
+        for (let k = 0; k < 14; k++) {
+          const s = start + k * 4.65,
+            x = -12.1 - rnd() * 2.89
+          if (s > 113) continue
+          const y = height(s, i) + ravine(s, x)
+          const stone = 1.65 + rnd() * 1.1
+          b.oval(
+            [centre(s, i) + x, y - 0.43, -s],
+            [stone, stone * 1.33, stone * 1.52],
+            k % 2 ? 0x5c687e : 0x69778b,
+            [0.51 + rnd() * 0.43, 0.33, 0.61],
+            8
+          )
+          b.oval(
+            [centre(s, i) + x - 0.26, y + stone * 0.9, -s],
+            [stone * 1.12, 0.77, stone * 1.41],
+            0xe3ebfb,
+            [0.11, 0.19, -0.36],
+            8
+          )
+          if (k % 2 === 0) plant(x - 0.45, s + 0.16, 6 + rnd() * 4)
+        }
+      }
+      if (!run.chase && start < finish + 11 && finish + 11 <= start + 65) {
+        plant(-9.33, finish + 11, 17.9)
+        pine(b, finish + 11, i)
+      }
+      if (i === 2 && start >= 0 && start < finish - 32) {
+        festoon(b, start + 19, i, glow)
+        if (start !== 0) festoon(b, start + 38, i, glow)
+        if (start === 195) festoon(b, 249, i, glow)
+      }
+      if (i === 1 && start === 130) footbridge(b, 147, i)
+      treesAt.forEach((points, n) => {
+        const batch = new T.InstancedMesh(trees[n], needles, points.length)
+        points.forEach((m, k) => batch.setMatrixAt(k, m))
+        group.add(batch)
+        instances.push(batch)
+      })
+      const rails = b.geometry()
+      if (rails.getAttribute('position').count) group.add(new T.Mesh(rails, paint))
+      own.push(rails)
+      if (hasShadow) {
+        const g = shadeMarks.geometry()
+        // One UV across each projected branch, shared by all the shadow strips.
+        const uv = new Float32Array(g.getAttribute('position').count * 2)
+        for (let k = 0; k < uv.length / 2; k++) uv[k * 2] = k % 2
+        g.setAttribute('uv', new T.BufferAttribute(uv, 2))
+        group.add(new T.Mesh(g, shade))
+        own.push(g)
+      }
+      chunks.push({ z: start + 32, group })
+      stage.add(group)
+    }
+    const bulbs = glow.length ? lanternLight(glow) : null
+    if (bulbs) {
+      stage.add(bulbs)
+      own.push(bulbs.geometry)
+    }
+    const lifts: { x: number; s: number; pos: number; car: T.Mesh }[] = []
+    if (!run.chase) {
+      const hardware = new Paint()
+      for (let k = i === 1 ? 84 : run.last ? 289 : 69; k < finish - 40; k += i === 1 ? 143 : 220) {
+        const x = centre(k, i),
+          y = height(k, i) + 11.65
+        for (const l of [-1, 1]) {
+          const rope = (u: number): XYZ => [x + u, y + 0.00194 * u * u - u * 0.058 + l * 1.21, -k + u * 0.269]
+          hardware.curved([rope(-86), rope(-42), rope(0), rope(42), rope(86)], 0.053, slate)
+          for (const sign of [-1, 1]) {
+            const a = rope(sign * 18)
+            hardware.pole([a[0], a[1] - 17, a[2]], a, 0.23, slate)
+          }
+          for (let m = 0; m < 4; m++) {
+            const gond = new T.Mesh(car, paint)
+            lifts.push({ x, s: k, pos: m * 21 + (l === 1 ? 6 : -4), car: gond })
+            gond.userData.side = l
+            gond.rotation.y = 0.263
+            stage.add(gond)
+          }
+        }
+      }
+      const g = hardware.geometry()
+      own.push(g)
+      stage.add(new T.Mesh(g, paint))
+    }
+    const pennants = new Paint()
+    if (!run.chase) {
+      for (const s of run.last ? [finish - 17] : [22, finish - 17]) {
+        const x = centre(s, i),
+          y = height(s, i) + 5.26
+        for (let k = -1; k < 2; k += 2)
+          pennants.pole([x + k * 10, y - 5.2, -s], [x + k * 10, y + 1.22, -s], 0.078, wood)
+        pennants.curved(
+          [
+            [-10, 0.98],
+            [-5, 0.32],
+            [0, 0.13],
+            [5, 0.32],
+            [10, 0.98]
+          ].map(([v, h]) => [x + v, y + h, -s]),
+          0.024,
+          wood
+        )
+        for (let j = -12; j <= 12; j++) {
+          const u = j * 0.789
+          pennants.add(
+            new T.ConeGeometry(0.281, 0.56, 3)
+              .rotateZ(Math.PI)
+              .translate(x + u, y - 0.17 + u * u * 0.00863, -s),
+            [vermilion, navy, 0xffb829, snow][(j + 12) % 4]
+          )
+        }
+      }
+      const g = pennants.geometry()
+      own.push(g)
+      stage.add(new T.Mesh(g, paint))
+    }
+    return {
+      stage,
+      update() {
+        const t = run.time
+        drifts?.update()
+        for (const { s, side, limb } of branches) {
+          const pressure =
+            run.branchHit === s
+              ? smooth(run.blue.s - s, -1.32, 0.24) * (1 - smooth(run.blue.s - s, 3, 11))
+              : 0
+          limb.rotation.set(0, -side * 0.24 * pressure, side * 0.17 * pressure)
+        }
+        // Keep the slope moving at 11 m/s even if the player waits to grab.
+        if (run.chase) {
+          const lap = downhill.period
+          const shift = Math.floor(run.blue.s / lap) * lap
+          piste.position.set(0, downhill.grade * shift, -shift)
+          for (const c of chunks) {
+            const offset = Math.round((run.blue.s - c.z) / (2 * lap)) * 2 * lap
+            c.group.position.set(0, downhill.grade * offset, -offset)
+          }
+        }
+        for (const c of chunks) c.group.visible = Math.abs(c.z - c.group.position.z - run.blue.s) < 237
+        if (obstacle && crown) {
+          const s = run.obstacleTreeS
+          if (obstacle.position.z !== -s) {
+            obstacle.position.set(centre(s, i), height(s, i), -s)
+            crown.setMatrixAt(
+              0,
+              new T.Matrix4().makeScale(34, 34, 34).setPosition(centre(s, i), height(s, i) + 0.61, -s)
+            )
+            crown.instanceMatrix.needsUpdate = true
+          }
+          opacity.value = run.treeVisibility
+          obstacle.visible = crown.visible = opacity.value > 0
+        }
+        for (const l of lifts) {
+          const d = l.car.userData.side
+          const u = ((((l.pos + t * 2.79 * d) % 84) + 84) % 84) - 42
+          l.car.position.set(
+            l.x + u,
+            height(l.s, i) + 8.85 + 0.00194 * u * u - u * 0.058 + d * 1.21,
+            -l.s + u * 0.269
+          )
+          l.car.visible = Math.abs(l.s - run.blue.s) < 190
+        }
+      },
+      dispose() {
+        drifts?.dispose()
+        bulbs?.material.dispose()
+        for (const g of own) g.dispose()
+        for (const b of instances) b.dispose()
+      }
+    }
+  }
+}

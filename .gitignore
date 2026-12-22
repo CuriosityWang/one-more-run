@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+dist/
+preview/*.mp4
+preview/*.zip
+originals/*.png
+

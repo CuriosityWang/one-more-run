@@ -1,0 +1,20 @@
+{
+  "name": "one-more-run",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5286 --strictPort",
+    "build": "tsc --noEmit && node build.mjs",
+    "export:platform": "tsc --noEmit && node export-platform.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "7.2.4"
+  }
+}

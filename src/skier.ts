@@ -1,0 +1,548 @@
+import * as T from 'three'
+import { Paint, tau, rgb } from './paint'
+import { clamp, smooth, mix, random } from './course'
+import { greatcoat, longPole, whiteHair } from './winterWear'
+
+const wool = 0xffe9be,
+  black = 0x201e29,
+  hair = 0x38231e,
+  leather = 0x663a27,
+  skin = 0xf2ae70
+const ice = 0x284875,
+  sun = 0xf16125,
+  brass = 0xe6a34a
+
+function runner(color: number, borrowed = false) {
+  const tail = borrowed ? 1.48 : 1.19
+  const p = new Paint()
+  for (const side of [-1, 1]) {
+    const x = 0.22 * side
+    p.box([x, 0.031, (tail - 1.08) / 2], [0.154, 0.044, tail + 1.08], color)
+    p.box([x, 0.011, (tail - 1.08) / 2], [0.164, 0.021, tail + 1.1], 0x3a312a)
+    if (borrowed) {
+      for (const z of [-0.82, 1.145]) p.box([x, 0.059, z], [0.139, 0.011, 0.084], 0xfff0cf, [0, -0.47, 0])
+    } else {
+      p.box([x, 0.067, 0.167], [0.034, 0.009, 1.915], wool)
+      for (const j of [0.84, 0.928]) p.box([x, 0.072, j], [0.15, 0.012, 0.032], wool)
+    }
+    const g = new T.PlaneGeometry(0.158, 0.31, 5, 16)
+    const points = g.getAttribute('position')
+    for (let i = 0; i < points.count; i++) {
+      const t = Math.PI * (i / points.count) * 0.5
+      points.setXYZ(i, x + points.getX(i), 0.041 + 0.179 * (1 - Math.cos(t)), -1.07 - 0.237 * Math.sin(t))
+    }
+    g.computeVertexNormals()
+    p.add(g, color)
+    p.box([x, 0.076, 0.005], [0.19, 0.069, 0.452], borrowed ? 0x414754 : brass)
+    p.oval([x, 0.171, -0.064], [0.116, 0.119, 0.229], borrowed ? black : leather)
+    p.oval([x, 0.23, 0.03], [0.111, 0.151, 0.13], borrowed ? 0x2d313a : 0x724228)
+    for (let k = 0; k < 2; k++)
+      p.box([x, 0.21 + 0.061 * k, 0.062], [0.222, 0.024, 0.151], borrowed ? 0xaaadb1 : brass)
+  }
+  return p
+}
+
+function makeHat(blue: boolean, withGoggles = true) {
+  const p = new Paint(),
+    color = blue ? 0x17395e : 0xe6551b
+  p.contour(
+    [
+      [0.058, 0.281, 0.276],
+      [0.164, 0.291, 0.29],
+      [0.248, 0.248, 0.258],
+      [0.34, 0.142, 0.143],
+      [0.373, 0.03, 0.03]
+    ],
+    color,
+    28
+  )
+  p.contour(
+    [
+      [0.125, 0.298, 0.294],
+      [0.158, 0.3, 0.293],
+      [0.183, 0.29, 0.288]
+    ],
+    wool,
+    28
+  )
+  for (let j = 0; j < 35; j++) {
+    const a = (j * tau) / 35,
+      cs = Math.cos(a),
+      sn = Math.sin(a)
+    p.pole([0.282 * cs, 0.051, 0.281 * sn], [0.294 * cs, 0.126, 0.29 * sn], 0.012, color)
+  }
+  p.oval([0, 0.422, 0.064], [0.121, 0.118, 0.117], wool)
+  for (let j = 0; j < 18; j++) {
+    const a = (j * tau) / 18
+    p.oval(
+      [0.098 * Math.cos(a), 0.434 + Math.sin(a * 3) * 0.049, 0.064 + 0.09 * Math.sin(a)],
+      [0.041, 0.067, 0.038],
+      0xffe7b7,
+      undefined,
+      6
+    )
+  }
+  if (!withGoggles) return p
+  p.contour(
+    [
+      [0.068, 0.306, 0.294],
+      [0.115, 0.31, 0.301]
+    ],
+    0x654126,
+    26
+  )
+  for (const side of [-1, 1]) {
+    p.oval([side * 0.121, 0.129, -0.268], [0.151, 0.094, 0.077], brass, [0, side * -0.46, 0])
+    p.oval([side * 0.126, 0.13, -0.291], [0.13, 0.078, 0.071], 0x633128, [0, side * -0.46, 0])
+    p.oval([side * 0.118, 0.141, -0.33], [0.099, 0.033, 0.04], 0xff9f30, [0, side * -0.41, 0.08])
+    p.oval([side * 0.103, 0.149, -0.365], [0.046, 0.014, 0.016], 0xffeec6)
+  }
+  return p
+}
+function makeFace() {
+  const p = new Paint()
+  p.oval([0, 0, -0.014], [0.257, 0.264, 0.252], skin, undefined, 24)
+  p.oval([0, 0.022, 0.096], [0.291, 0.283, 0.224], hair, undefined, 20)
+  p.oval([0, -0.064, -0.276], [0.059, 0.05, 0.058], 0xe7894d)
+  for (const side of [-1, 1]) {
+    p.oval([side * 0.242, -0.058, -0.034], [0.057, 0.073, 0.052], skin)
+    p.oval([side * 0.111, -0.025, -0.245], [0.026, 0.038, 0.019], black)
+    p.oval([side * 0.115, -0.016, -0.26], [0.009, 0.012, 0.006], wool)
+    p.pole([side * 0.071, 0.019, -0.259], [side * 0.158, 0.034, -0.22], 0.013, hair, 0.004)
+    p.oval([side * 0.149, -0.097, -0.194], [0.054, 0.026, 0.019], 0xef854e, [0, side * -0.619, 0])
+    for (let j = 0; j < 4; j++)
+      p.oval([side * (0.08 + 0.05 * j), 0.122 - 0.017 * j, -0.18 + 0.054 * j], [0.08, 0.149, 0.096], hair, [
+        0.19,
+        0.133,
+        side * 0.41
+      ])
+  }
+  p.curved(
+    [
+      [-0.077, -0.125, -0.224],
+      [-0.02, -0.151, -0.224],
+      [0.079, -0.137, -0.221]
+    ],
+    0.008,
+    leather
+  )
+  return p
+}
+
+function numberPatch(number: number) {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 224
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#ffedca'
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.strokeStyle = '#b9a187'
+  ctx.lineWidth = 3
+  ctx.setLineDash([8, 5])
+  ctx.strokeRect(8, 8, 240, 208)
+  ctx.fillStyle = '#1c3248'
+  ctx.font = '900 165px Georgia,serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(String(number), 128, 120)
+  const map = new T.CanvasTexture(c)
+  map.anisotropy = 8
+  const material = new T.MeshBasicMaterial({ map, side: T.DoubleSide })
+  const g = new T.PlaneGeometry(0.538, 0.405, 16, 4)
+  const p = g.getAttribute('position')
+  for (let j = 0; j < p.count; j++) {
+    const t = p.getX(j) * 3.48
+    p.setXYZ(j, 0.326 * Math.sin(t), p.getY(j) + 0.317, 0.262 * Math.cos(t))
+  }
+  return new T.Mesh(g, material)
+}
+
+function wovenScarf(color: number, mat: T.Material, len: number, width: number, side: number) {
+  const g = new T.PlaneGeometry(width, len, 4, 26),
+    p = g.getAttribute('position')
+  const col = []
+  for (let j = 0; j < p.count; j++)
+    col.push(
+      ...rgb(color !== 0x1c2335 && (Math.floor(j / 5) === 24 || Math.floor(j / 5) === 22) ? wool : color)
+    )
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3))
+  const mesh = new T.Mesh(g, mat)
+  mesh.frustumCulled = false
+  function wave(t: number, speed: number, turn: number) {
+    const spread = 0.1 + 0.89 * clamp(speed / 17, 0, 1)
+    for (let k = 0; k <= 26; k++) {
+      const v = k / 26,
+        wind = v * 9 - 9 * t + side
+      for (let i = 0; i <= 4; i++) {
+        const u = (i / 4 - 0.5) * width
+        const x = side * (0.17 + v * 0.41) + u + v * (0.148 * Math.sin(wind * 0.91) - turn * 0.18)
+        const y =
+          v * (0.153 * Math.sin(wind) + 0.055 * Math.cos(t * 6)) +
+          u * Math.cos(wind) +
+          0.011 * Math.sin(3 * i)
+        p.setXYZ(k * 5 + i, x, y - (1 - spread) * v * len, 0.18 + v * len * spread)
+      }
+    }
+    p.needsUpdate = true
+    g.computeVertexNormals()
+  }
+  return { mesh, wave }
+}
+
+export function skier(blue: boolean, mat: T.ShaderMaterial) {
+  const root = new T.Group(),
+    pelvis = new T.Group(),
+    upper = new T.Group(),
+    head = new T.Group()
+  const color = blue ? 0x246ca1 : 0xf26820,
+    dark = blue ? 0x123957 : 0xad3d12,
+    trouser = blue ? 0x253246 : 0x543725
+  const skis = runner(blue ? ice : sun).draw(mat)
+  const borrowed = runner(0xff9b22, true).draw(mat)
+  if (blue) {
+    // The same number as the pair leaning beside the photograph.
+    const label = document.createElement('canvas')
+    label.width = 128
+    label.height = 96
+    const ink = label.getContext('2d')!
+    ink.fillStyle = '#fff1ca'
+    ink.font = '900 77px Georgia,serif'
+    ink.textAlign = 'center'
+    ink.fillText('35', 64, 73)
+    const stamp = new T.Mesh(
+      new T.PlaneGeometry(0.148, 0.138),
+      new T.MeshBasicMaterial({
+        map: new T.CanvasTexture(label),
+        transparent: true,
+        depthWrite: false
+      })
+    )
+    stamp.rotation.x = -Math.PI / 2
+    for (const side of [-1, 1]) {
+      const patch = stamp.clone()
+      patch.position.set(0.22 * side, 0.079, 1.32)
+      borrowed.add(patch)
+    }
+  }
+  root.add(skis, borrowed, pelvis)
+  pelvis.add(upper)
+  const jacket = new Paint()
+  jacket.contour(
+    [
+      [-0.09, 0.04, 0.04],
+      [-0.071, 0.311, 0.218],
+      [0.046, 0.327, 0.226],
+      [0.183, 0.294, 0.223],
+      [0.372, 0.306, 0.246],
+      [0.498, 0.348, 0.217],
+      [0.59, 0.24, 0.169],
+      [0.62, 0.095, 0.09]
+    ],
+    color,
+    26
+  )
+  jacket.contour(
+    [
+      [-0.057, 0.312, 0.224],
+      [0.002, 0.34, 0.242],
+      [0.036, 0.336, 0.235]
+    ],
+    dark
+  )
+  jacket.pole([0, 0.058, -0.228], [0, 0.545, -0.199], 0.013, brass)
+  jacket.oval([0, 0.613, 0.039], [0.293, 0.112, 0.235], dark)
+  jacket.oval([0, 0.68, 0.028], [0.26, 0.081, 0.244], color)
+  const uniform = new Paint()
+  for (const s of [-1, 1]) {
+    uniform.curved(
+      [
+        [s * 0.185, 0.114, 0.232],
+        [s * 0.222, 0.52, 0.17],
+        [s * 0.226, 0.58, 0],
+        [s * 0.206, 0.484, -0.181]
+      ],
+      0.036,
+      wool
+    )
+    jacket.oval([s * 0.205, 0.089, -0.156], [0.074, 0.058, 0.042], dark)
+  }
+  const bib = numberPatch(blue ? 36 : 35)
+  const front = bib.clone()
+  front.rotation.y = Math.PI
+  const bibs = uniform.draw(mat)
+  bibs.add(bib, front)
+  const jacketMesh = jacket.draw(mat)
+  upper.add(jacketMesh, bibs, head)
+  const face = makeFace().draw(mat),
+    cap = makeHat(blue).draw(mat)
+  const sideburns = new Paint()
+  for (const s of [-1, 1]) {
+    sideburns.oval([s * 0.233, -0.071, -0.038], [0.055, 0.099, 0.079], hair, [0.14, 0, 0])
+    if (!blue) sideburns.oval([s * 0.056, -0.11, -0.244], [0.071, 0.023, 0.018], hair, [0, 0, -s * 0.234])
+  }
+  const grey = sideburns.draw(mat)
+  head.add(face, cap, grey)
+  const swept = whiteHair(mat)
+  head.add(swept.hair)
+  head.position.set(0, 0.911, -0.036)
+  const streamers = [wovenScarf(dark, mat, 0.91, 0.128, -1), wovenScarf(color, mat, 0.66, 0.12, -1)]
+  for (const cloth of streamers) upper.add(cloth.mesh)
+  const mourningScarf = wovenScarf(0x1c2335, mat, 0.87, 0.128, 1)
+  upper.add(mourningScarf.mesh)
+  const legs = [1, -1].map((s) => {
+    const thigh = new Paint().pole([0, 0, 0], [0, -1, 0], 0.151, trouser, 0.116, 12).draw(mat)
+    const knee = new Paint().oval([0, 0, 0], [0.129, 0.119, 0.121], trouser).draw(mat)
+    const shin = new Paint().pole([0, 0, 0], [0, -1, 0], 0.109, trouser, 0.093, 12).draw(mat)
+    root.add(thigh, knee, shin)
+    const a = new Paint()
+    a.oval([0.017 * s, -0.154, 0], [0.136, 0.247, 0.127], color, [0.09, 0, 0.081 * s])
+    a.oval([0.024 * s, -0.335, -0.116], [0.113, 0.127, 0.202], color, [0.405, 0.1, 0])
+    a.pole([0.019 * s, -0.326, -0.24], [0.019 * s, -0.343, -0.304], 0.102, wool, 0.091)
+    a.oval([0.021 * s, -0.386, -0.349], [0.092, 0.095, 0.114], dark)
+    a.oval([-0.041 * s, -0.36, -0.374], [0.051, 0.052, 0.062], dark)
+    const arm = a.draw(mat)
+    arm.position.set(0.311 * s, 0.46, 0)
+    const pole = new Paint()
+    pole.pole([0, 0.13, -0.04], [0, -0.45, 1.14], 0.016, slateMetal, 0.01)
+    pole.oval([0, -0.422, 1.067], [0.072, 0.069, 0.021], black, [0.42, 0, 0])
+    const stick = pole.draw(mat)
+    stick.position.set(0.021 * s, -0.386, -0.349)
+    arm.add(stick)
+    upper.add(arm)
+    const sleeve = new Paint().pole([0, 0, 0], [0, -1, 0], 0.142, 0x1d2532, 0.112, 14).draw(mat)
+    const forearm = new Paint().pole([0, 0, 0], [0, -1, 0], 0.119, 0x242c3b, 0.083, 14).draw(mat)
+    const gloveModel = new Paint()
+    gloveModel.oval([0, 0, 0], [0.103, 0.098, 0.081], 0x131a27)
+    gloveModel.oval([-0.063 * s, 0.037, 0.029], [0.051, 0.069, 0.054], 0x282c35)
+    for (let j = 0; j < 4; j++)
+      gloveModel.oval([-0.065 + j * 0.044, 0.022, -0.041], [0.027, 0.079, 0.06], 0x1e2534)
+    const glove = gloveModel.draw(mat)
+    const joint = new Paint().oval([0, 0, 0], [0.128, 0.136, 0.123], 0x202837).draw(mat)
+    const poleRig = longPole(mat, s)
+    root.add(sleeve, forearm, glove, joint, poleRig.base)
+    return { s, arm, thigh, knee, shin, stick, sleeve, forearm, glove, joint, poleRig }
+  })
+  const coat = greatcoat(mat)
+  upper.add(coat.top)
+  pelvis.add(coat.tails)
+  const down = new T.Vector3(0, -1, 0),
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    line = new T.Vector3()
+  function bone(mesh: T.Mesh, from: T.Vector3, to: T.Vector3) {
+    line.subVectors(to, from)
+    mesh.position.copy(from)
+    mesh.scale.y = line.length()
+    mesh.quaternion.setFromUnitVectors(down, line.normalize())
+  }
+  function pose(
+    t: number,
+    age: number,
+    turn: number,
+    tuck: number,
+    speed: number,
+    look: number,
+    mourning: boolean,
+    sledRoot?: T.Group,
+    grip = 0,
+    strain = 0,
+    airborne = 0,
+    loose = 0,
+    thrown = 0,
+    landing = 0
+  ) {
+    const kid = 1 - smooth(age, 11, 23),
+      old = smooth(age, 40, 74)
+    const bodyH = mix(blue ? 1.087 : 1.052, blue ? 0.862 : 0.815, kid)
+    skis.visible = !mourning
+    borrowed.visible = mourning
+    jacketMesh.visible = !mourning
+    coat.tails.visible = mourningScarf.mesh.visible = mourning
+    root.scale.setScalar(bodyH)
+    upper.scale.set(
+      mourning ? 0.8 : blue ? 0.97 : 1.12,
+      (mourning ? 1.11 : 1) - 0.075 * kid,
+      mourning ? 0.84 : blue ? 1 : 1.12
+    )
+    mat.uniforms.grey.value = old
+    const hairSize = mourning ? 0.836 : 0.91 + 0.19 * kid
+    head.scale.set(hairSize, hairSize, hairSize)
+    grey.visible = old > 0.38
+    cap.visible = !mourning
+    swept.hair.visible = mourning
+    bibs.visible = !mourning
+    coat.top.visible = mourning
+    const glide = smooth(speed, 0, 13)
+    const bounce = (Math.sin(t * 8.8) * 0.02 + Math.sin(t * 14.5) * 0.009) * glide
+    const fold = 0.136 * glide + 0.176 * tuck + 0.091 * turn * turn + 0.048 * old
+    const h = mourning
+      ? 1.025 -
+        0.09 * glide -
+        0.093 * tuck -
+        0.065 * grip +
+        bounce * 0.65 +
+        grip * strain * 0.022 * Math.cos(t * 32)
+      : 1.01 - fold + bounce - 0.066 * airborne - 0.12 * landing
+    // The legs dig in first. As the pull grows his upper body is dragged forwards.
+    const brace = grip * (1 - strain)
+    pelvis.position.set(0.097 * turn, h - 0.038 * brace, 0.145 * glide + 0.067 * tuck + 0.072 * brace)
+    upper.rotation.x =
+      (mourning
+        ? -0.155 - 0.213 * glide - 0.25 * tuck
+        : -0.083 - 0.401 * glide - 0.506 * tuck - 0.093 * old) +
+      0.037 * Math.cos(t * 4) +
+      0.42 * airborne -
+      0.082 * landing
+    upper.rotation.x = mix(upper.rotation.x, -0.82 + 0.17 * brace + 0.039 * Math.sin(t * 27) * strain, grip)
+    upper.rotation.y = grip * 0.41
+    upper.rotation.z = -turn * 0.392
+    if (mourning) {
+      mourningScarf.mesh.position.set(0, 0.633, 0.062)
+      mourningScarf.mesh.rotation.x = -upper.rotation.x
+      mourningScarf.wave(t, speed, turn)
+      swept.sweep(t, speed, turn)
+      coat.billow(t, speed, turn)
+      root.updateMatrixWorld(true)
+      sledRoot?.updateMatrixWorld(true)
+    }
+    head.rotation.set(-upper.rotation.x * 0.63 - 0.081, look * 1.08 - turn * 0.34, 0.09 * turn)
+    head.position.y = 0.911 + 0.037 * kid
+    for (const { s, arm, thigh, knee, shin, stick, sleeve, forearm, glove, joint, poleRig } of legs) {
+      const breadth = mourning ? 0.8 : 1
+      thigh.scale.x = thigh.scale.z = shin.scale.x = shin.scale.z = breadth
+      knee.scale.setScalar(breadth)
+      poleRig.base.visible = mourning
+      const step = (1 - glide) * 0.018 * Math.cos(2 * t + s)
+      a.set(pelvis.position.x + s * 0.16, h, pelvis.position.z)
+      b.set(s * 0.22, 0.276, 0.024)
+      const bend = Math.sqrt(Math.max(0.012, 0.425 ** 2 - a.distanceToSquared(b) * 0.25))
+      knee.position.set(s * 0.207 + 0.117 * turn, (h + 0.276) * 0.5, step - bend + 0.025)
+      bone(thigh, a, knee.position)
+      bone(shin, knee.position, b)
+      const push = s * Math.cos(t * 6) * (0.52 * glide * (1 - smooth(speed, 9, 20)))
+      arm.rotation.set(
+        0.073 - 0.664 * glide + 0.552 * tuck + turn * s * 0.35 + push,
+        s * 0.144,
+        s * (0.163 + 0.199 * glide - 0.345 * tuck) - turn * 0.138
+      )
+      arm.visible = !mourning
+      sleeve.visible = forearm.visible = glove.visible = joint.visible = mourning
+      arm.rotation.z += s * 1.01 * airborne
+      arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48
+      if (mourning) {
+        // Resolve both hands in skier-local space against the moving brass handle.
+        const shoulder = root.worldToLocal(upper.localToWorld(a.set(s * 0.327, 0.5, 0)))
+        sleeve.scale.x = sleeve.scale.z = 0.765
+        forearm.scale.x = forearm.scale.z = 0.8
+        joint.scale.setScalar(0.81)
+        glove.scale.setScalar(0.87)
+        const cycle = t * (5.1 + 0.28 * strain) + s * 0.16
+        const stroke = Math.cos(cycle)
+        const hand = glove.position.set(
+          s * (0.512 + 0.055 * Math.sin(cycle) - 0.145 * loose) - 0.059 * turn,
+          h + 0.064 + 0.154 * stroke - 0.133 * loose,
+          -0.313 - 0.28 * stroke - 0.23 * loose
+        )
+        if (sledRoot && grip > 0) {
+          const point = root.worldToLocal(sledRoot.localToWorld(b.set(0.153 * s, 0.632, 1.372)))
+          hand.lerp(point, grip)
+        }
+        poleRig.swing(hand, cycle, loose, thrown)
+        const elbow = joint.position.lerpVectors(shoulder, hand, 0.5)
+        elbow.x += s * (0.068 + 0.022 * Math.sin(t * 29) * strain)
+        elbow.y += 0.036 * grip + 0.048 * stroke * (1 - grip)
+        elbow.z += (0.184 + 0.093 * stroke) * (1 - grip) + 0.055 * grip
+        bone(sleeve, shoulder, elbow)
+        bone(forearm, elbow, hand)
+      }
+      stick.rotation.set(
+        -arm.rotation.x - upper.rotation.x - 0.31 + 1.5 * (1 - glide),
+        s * 0.142,
+        -arm.rotation.z
+      )
+    }
+    for (const { mesh, wave } of streamers) {
+      mesh.visible = !mourning
+      mesh.position.set(0, 0.634, 0.065)
+      mesh.rotation.x = -upper.rotation.x
+      wave(t, speed, turn)
+    }
+  }
+  return { root, pose }
+}
+const slateMetal = 0x586579
+
+export function sled(mat: T.Material) {
+  const r = random(436),
+    b = new Paint()
+  for (const s of [-1, 1]) {
+    b.curved(
+      [
+        [s * 0.466, 0.052, 1.45],
+        [s * 0.466, 0.05, -0.88],
+        [s * 0.466, 0.178, -1.38],
+        [s * 0.466, 0.425, -1.5]
+      ],
+      0.041,
+      0x3f4149
+    )
+    for (let i = 0; i < 3; i++) b.pole([s * 0.466, 0.06, i - 1], [s * 0.466, 0.263, i - 1], 0.043, black)
+  }
+  b.box([0, 0.258, 0], [1.317, 0.103, 2.739], leather)
+  b.box([0, 0.615, 0], [1.04, 0.628, 2.39], 0x945f43)
+  b.box([0, 0.322, 0], [1.113, 0.075, 2.49], 0x6e432b)
+  b.box([0, 0.911, 0], [1.152, 0.091, 2.506], 0xb17848)
+  b.box([0, 1.026, 0], [0.985, 0.164, 2.265], 0xb07b48)
+  b.box([0, 1.139, 0], [0.979, 0.069, 2.261], snowCap)
+  b.curved(
+    [
+      [-0.32, 0.714, 1.21],
+      [-0.277, 0.65, 1.37],
+      [-0.16, 0.623, 1.37],
+      [0.16, 0.623, 1.37],
+      [0.277, 0.65, 1.37],
+      [0.32, 0.714, 1.21]
+    ],
+    0.046,
+    brass
+  )
+  for (let j = 0; j < 5; j++) {
+    b.box([0, 0.399 + 0.115 * j, 1.198], [0.961, 0.014, 0.013], 0x71482e)
+  }
+  b.box([0, 0.93, 1.246], [1.16, 0.024, 0.021], brass)
+  b.box([0, 0.341, 1.251], [1.145, 0.028, 0.024], brass)
+  for (const sign of [-1, 1]) {
+    for (let k = -1; k <= 1; k++) {
+      b.box([0.53 * sign, 0.615, k * 0.891], [0.062, 0.57, 0.066], 0x673f2c)
+      b.box([0.546 * sign, 0.795, k * 0.891], [0.045, 0.075, 0.095], brass)
+    }
+    b.box([0.316 * sign, 0.69, 1.212], [0.115, 0.188, 0.029], brass)
+    b.box([0.498 * sign, 0.61, 1.206], [0.039, 0.56, 0.03], 0x593c2b)
+    for (const y of [0.413, 0.815]) b.oval([0.498 * sign, y, 1.231], [0.027, 0.027, 0.022], brass)
+  }
+  for (let k = 0; k < 11; k++) {
+    const x = (r() - 0.5) * 0.8,
+      y = 1.31 + r() * 0.164,
+      z = (r() - 0.54) * 1.43
+    b.oval([x, y - 0.125, z], [0.112, 0.107, 0.262], k % 2 ? 0x3b5a44 : 0x54724b, [0.24, z, 0], 7)
+    for (let j = 0; j < 8; j++) {
+      const angle = (j * tau) / 8
+      b.oval(
+        [x + 0.077 * Math.cos(angle), y + 0.017 * Math.sin(3 * angle), z + 0.082 * Math.sin(angle)],
+        [0.082, 0.051, 0.036],
+        0xfff9e9,
+        [0.22, -angle, 0.14],
+        7
+      )
+    }
+    b.oval([x, y + 0.021, z], [0.055, 0.049, 0.062], 0xe7be64, undefined, 8)
+  }
+  const base = b.draw(mat),
+    hat = makeHat(false, false).draw(mat)
+  hat.position.set(0.122, 1.141, 0.774)
+  hat.rotation.z = -0.22
+  hat.scale.setScalar(1.2)
+  base.add(hat)
+  return base
+}
+const snowCap = 0xeceff2
