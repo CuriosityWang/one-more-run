@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { snowBanks } from './banks'
 import type { Run } from './race'
+import { meets } from './timeline'
 import {
   downhill,
   centre,
@@ -291,6 +292,37 @@ function gondola() {
   b.box([0, 1.12, 0], [3.13, 0.231, 2.16], vermilion)
   b.box([0, 1.27, 0], [3.11, 0.127, 2.09], snow)
   return b.geometry()
+}
+
+function raceBanner(index: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1536
+  canvas.height = 240
+  const ctx = canvas.getContext('2d')!
+  const [cloth, ink, trim] = [
+    ['#ffedbf', '#8b2c1c', '#b14a28'],
+    ['#b62014', '#fff9d8', '#ffc75e'],
+    ['#112b51', '#ffe999', '#92dcff']
+  ][index]
+  ctx.fillStyle = cloth
+  ctx.fillRect(0, 0, 1536, 240)
+  ctx.fillStyle = trim
+  for (const y of [9, 224]) ctx.fillRect(0, y, 1536, 7)
+  // Wing stripes frame the type, leaving the checkerboard visible at both ends.
+  for (const side of [-1, 1]) {
+    for (let j = -1; j <= 1; j++)
+      ctx.fillRect(768 + side * 523, 114 + 28 * j, side * (184 - 38 * Math.abs(j)), 12)
+  }
+  ctx.font = '780 158px Pines'
+  ctx.fillStyle = ink
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  Array.from(meets[index].banner).forEach((letter, j) => ctx.fillText(letter, 768 + (j - 2) * 193, 129))
+  const map = new T.CanvasTexture(canvas)
+  map.anisotropy = 4
+  const banner = new T.Mesh(new T.PlaneGeometry(12.8, 2), new T.MeshBasicMaterial({ map }))
+  banner.position.set(0, 5.26, 0.09)
+  return banner
 }
 
 function goalArch(color: number) {
@@ -615,6 +647,11 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
     stage.add(piste)
     const rnd = random(483 + section(i) * 79)
     const archway = new T.Mesh(arch, paint)
+    const banner = run.racing ? raceBanner(i) : null
+    if (banner) {
+      archway.add(banner)
+      own.push(banner.geometry)
+    }
     archway.position.set(centre(finish, i), height(finish, i), -finish)
     if (!run.chase) {
       stage.add(archway)
@@ -775,7 +812,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       }
       if (i === 2 && start >= 0 && start < finish - 32) {
         festoon(b, start + 19, i, glow)
-        if (start !== 0) festoon(b, start + 38, i, glow)
+        if (start !== 0 && start + 38 < finish - 10) festoon(b, start + 38, i, glow)
         if (start === 195) festoon(b, 249, i, glow)
       }
       if (i === 1 && start === 130) footbridge(b, 147, i)
@@ -913,6 +950,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       dispose() {
         drifts?.dispose()
         bulbs?.material.dispose()
+        banner?.material.map!.dispose()
+        banner?.material.dispose()
         for (const g of own) g.dispose()
         for (const b of instances) b.dispose()
       }

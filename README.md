@@ -1,4 +1,4 @@
-# 再来一次 · One More Run　V2.3
+# 再来一次 · One More Run　V2.4
 
 ![再来一次 · 小满竖起食指，阿川回头一笑](preview/web-cover/one-more-run-1280.webp)
 
@@ -62,6 +62,7 @@ npm run dev
 | [descent.ts](src/descent.ts)、[banks.ts](src/banks.ts) | Three.js 跟拍、雪痕、并肩腾空和雪橇撞散积雪时的飞雪与碎木 |
 | [skier.ts](src/skier.ts)、[winterWear.ts](src/winterWear.ts) | 人物姿势、四束白发、开衩衣摆、腕带雪杖和扣紧铜把手的动作 |
 | [valley.ts](src/valley.ts)、[paint.ts](src/paint.ts) | 地形、雪松、木屋、缆车、灯光、风雪和画面后期 |
+| [timeline.ts](src/timeline.ts) | 四个年代落款、三次跨年节奏、重滑跳过和前三场终点横幅文案 |
 | [main.ts](src/main.ts)、[story.ts](src/story.ts)、[images.ts](src/images.ts) | 播放时序、输入、图片预解码、俯身应战和终局叠化 |
 | [funeral.ts](src/funeral.ts)、[procession.ts](src/procession.ts) | 葬礼镜头、履带车转弯、插销与牵引环脱开、雪橇滑离以及换装 |
 | [grip.ts](src/grip.ts)、[handle.ts](src/handle.ts) | 按录像节奏切镜，铜把手和黑手套随动作联动 |
@@ -70,6 +71,12 @@ npm run dev
 | [journey.test.mjs](tests/journey.test.mjs) | 比赛规则、两种转向方式、两条分支、不同刷新率的冲线差和故事时序 |
 
 前三场小满拥有独立的滑行节奏。最后一场他提前 1.2 秒起跑。俯身、选线与跟滑影响阿川的速度，距离影响风雪、光和弦乐。最后 45 米依次闪过阿川和小满的侧脸，各 0.35 秒，滑行不中断。终点需要玩家重新按键或触摸。按下「再来一次！」，少年举手，笑声和和弦同步响起。举手在 0.16 秒内显现。按下后 1.05 秒，声音在 8 毫秒内收住。随后的 0.8 秒静音里，小满先隐入风雪，阿川举手的姿势与老人重叠。画面只剩老人后，依次听见风声、轻声抽泣和零落的钢琴音。
+
+### 从 1962 到 2025
+
+前三场首次进雪道时依次出现「1962 · 11 岁」「1975 · 24 岁」「2012 · 61 岁」。开滑后仍可转向和俯身。小满喊重来或从暂停菜单重开时，直接回到当下这一场。终点拱门分别写着「少年滑雪赛」「滑雪锦标赛」「大师滑雪赛」，赛后照片左上角留有当年的淡印。
+
+从少年到青年，转场是 0.75 秒暖白曝光。青年到大师赛的 0.85 秒里，晚霞转入蓝调。最后一场领奖后，暗场持续 0.9 秒，金牌镜头只在左下角落出「2025」。三次转场合计比 V2.3 增加 2.1 秒。追逐和逆龄赛道全程不显示年份或年龄。
 
 ### 三代雪景与四幕配乐
 
@@ -87,4 +94,4 @@ npm run dev
 
 灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版使用三十张美术素材，提示词见 [美术记录](originals/prompts.md)。中文对白以字幕呈现，笑声、哽咽和部分动作使用实录，乐器采样与来源见 [声音记录](originals/audio.md)。
 
-Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文为 Noto Serif SC。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。两个字体文件为子集，新增台词时需要补充字形。
+Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。两个字体文件为子集，新增台词时需要补充字形。

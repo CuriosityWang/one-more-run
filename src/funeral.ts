@@ -1,6 +1,7 @@
 // Time is counted from the gold medal cut. The three vehicle shots share
 // one trajectory, including the short interval when only the hitch is in view.
 export const funeral = {
+  mourners: 0.89,
   tow: 4.45,
   close: 6.38,
   pin: 6.68,
@@ -17,7 +18,7 @@ export const funeral = {
 export const departure = { buckle: 0.48, push: 0.88, chase: 1.6 } as const
 
 export function funeralShot(time: number) {
-  if (time < 0.89) return 'gold'
+  if (time < funeral.mourners) return 'gold'
   if (time < 2.48) return 'mourners'
   if (time < 3.94) return 'silver'
   if (time < funeral.tow) return 'breath'

@@ -6,6 +6,7 @@ import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
 import { chapters, story, taunts, timing, canAnswer, canRespond, type Page } from './story'
+import { chapterFor, chapterOpacity, meets, type Chapter } from './timeline'
 import { preload, type Frame } from './images'
 
 const el = (id: string) => document.getElementById(id)!
@@ -14,7 +15,8 @@ const app = el('app'),
 const still = el('still'),
   answer = el('answer'),
   insertLayer = el('cutin'),
-  curtain = el('curtain')
+  curtain = el('curtain'),
+  chapter = el('chapter')
 const button = el('continue'),
   tuck = el('tuck'),
   grip = el('grip'),
@@ -38,13 +40,21 @@ let gripping = false
 let pressing = false,
   starting = false
 let drag: { id: number; start: number; origin: number; target: number } | undefined
+type Effect = 'fog' | 'dim' | Chapter['effect']
+let cue: Chapter | undefined
 let transition:
-  | { age: number; duration: number; effect: 'fog' | 'dim' | 'start'; changed: boolean; swap: () => void }
+  | { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void }
   | undefined
 let activeStill: Frame | undefined, activeInsert: Frame | undefined
 const keyHeld = () => pressing || keys.has('Space')
 
-const loading = Promise.all([slope(play), preload(still, insertLayer, answer), document.fonts.ready]).then(
+const loading = Promise.all([
+  slope(play),
+  preload(still, insertLayer, answer),
+  document.fonts.load('380 32px Pines'),
+  document.fonts.load('780 150px Pines', meets.map((meet) => meet.banner).join('')),
+  document.fonts.load('32px Ink')
+]).then(
   ([scene, images]) => {
     world = scene
     frames = images
@@ -92,8 +102,26 @@ function wipe(u: number) {
   curtain.style.opacity = reduced ? String(1 - Math.abs(2 * u - 1)) : '1'
   if (!reduced) curtain.style.transform = 'translateX(' + (-100 + 148 * u) + '%)'
 }
-function cut(swap: () => void, effect: 'fog' | 'dim' | 'start' = 'fog', duration = 0.2) {
+function cut(swap: () => void, effect: Effect = 'fog', duration = 0.2) {
+  cue = undefined
+  chapter.hidden = true
   transition = { age: 0, duration, effect, changed: false, swap }
+}
+function enter(destination: number | 'funeral', replay = false) {
+  const next = chapterFor(destination, replay)
+  cut(() => (destination === 'funeral' ? scene('funeral') : begin(destination)), next?.effect, next?.duration)
+  if (!next) return
+  cue = next
+  chapter.className = cue.effect
+  el('year').textContent = cue.title
+  el('category').textContent = cue.category
+}
+function updateChapter() {
+  if (!cue) return
+  const t = transition ? transition.age - transition.duration : mode === 'race' ? run.time : photoTime
+  chapter.hidden = t <= cue.start || t >= cue.end
+  if (!chapter.hidden) chapter.style.opacity = String(chapterOpacity(cue, t))
+  if (t >= cue.end) cue = undefined
 }
 function dissolve(dt: number) {
   const tr = transition!
@@ -106,7 +134,11 @@ function dissolve(dt: number) {
   if (tr.effect === 'fog') wipe(u)
   else {
     curtain.className = tr.effect
-    curtain.style.opacity = String(1 - smooth(Math.abs(0.5 - u), 0, 0.5))
+    const crossYear = tr.effect === 'sunset' || tr.effect === 'dusk' || tr.effect === 'mourning'
+    if (tr.effect === 'dusk') curtain.style.setProperty('--blue', String(smooth(u, 0.07, 0.47)))
+    curtain.style.opacity = String(
+      crossYear ? smooth(u, 0, 0.39) * (1 - smooth(u, 0.6, 1)) : 1 - smooth(Math.abs(0.5 - u), 0, 0.5)
+    )
   }
   if (u >= 1) {
     transition = undefined
@@ -147,7 +179,7 @@ async function start() {
   await loading
   starting = false
   if (!world) return
-  cut(() => begin(0), 'start', 0.35)
+  enter(0)
 }
 function begin(index: number) {
   run = new Run(index)
@@ -175,6 +207,8 @@ function scene(page: Page) {
   if (page === 'funeral') app.dataset.shot = 'gold'
   still.style.setProperty('--zoom', '1')
   still.style.setProperty('--jitter', '0px')
+  el('print-year').textContent =
+    run.racing && page === chapters[run.index] ? String(meets[run.index].year) : ''
   const beat = story[page]
   words.style.removeProperty('opacity')
   words.replaceChildren()
@@ -227,8 +261,10 @@ function accept() {
     return
   }
   const next = story[photo].next
-  if (typeof next === 'number') cut(() => begin(next))
-  else if (next) scene(next)
+  if (typeof next === 'number' || next === 'funeral') {
+    button.hidden = true
+    enter(next)
+  } else if (next) scene(next)
 }
 function funeralFrame() {
   const t = photoTime
@@ -244,11 +280,8 @@ function funeralFrame() {
   let zoom = 1,
     pan = 0
   switch (shot) {
-    case 'gold':
-      zoom = 1.065 - 0.055 * smooth(t, 0, 0.89)
-      break
     case 'mourners':
-      zoom = 1 + 0.035 * smooth(t, 0.89, 2.48)
+      zoom = 1 + 0.035 * smooth(t, funeral.mourners, 2.48)
       break
     case 'breath':
       zoom = 1.036
@@ -379,7 +412,8 @@ function updateHUD() {
           : taunts[run.index]
     else if (run.index === 0 && t < 4.9)
       hint = touch ? '横向拖动转向　按住「俯身」加速' : '← → 转向　按住空格俯身加速'
-    else if (run.index === 1 && t < 2.4) call = '这回赢定你了！'
+    else if (run.index === 1 && t < 2.6) call = '十三年了，这回该我赢了吧！'
+    else if (run.index === 2 && t >= 0.5 && t < 2.4) call = '老伙计，还能滑吗？'
     else if (run.index === 2 && run.fraction > 0.58 && run.fraction < 0.82) call = '老东西，腰还行不行啊！'
     else if (
       passedAt &&
@@ -434,7 +468,7 @@ function raceTick(dt: number) {
     run.brake(dt)
     world.draw(run, dt, false)
     retryTime += dt
-    if (retryTime >= timing.retry - 0.1) cut(() => begin(run.index))
+    if (retryTime >= timing.retry - 0.1) enter(run.index, true)
     return
   }
   const input = {
@@ -535,15 +569,12 @@ function frame(now: number) {
   lastFrame = now
   if (!paused && !document.hidden) {
     if (transition) {
-      if (
-        transition.changed &&
-        mode === 'story' &&
-        (photo === 'finish_wait' || photo === 'youth' || photo === 'funeral')
-      )
+      if (transition.changed && mode === 'story' && (photo === 'finish_wait' || photo === 'youth'))
         storyTick(dt)
       dissolve(dt)
     } else if (mode === 'race') raceTick(dt)
     else if (mode === 'story') storyTick(dt)
+    updateChapter()
     music.tick(mode === 'race' && !transition ? run : undefined)
     snow(dt)
   }
@@ -628,7 +659,7 @@ function boot() {
   el('close').onclick = el('resume').onclick = () => dialog(false)
   el('restart').onclick = () => {
     dialog(false)
-    cut(() => begin(run.index))
+    enter(run.index, true)
   }
   el('menu').onclick = () => {
     dialog(false)

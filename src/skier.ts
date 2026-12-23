@@ -163,6 +163,24 @@ function makeFace() {
   return p
 }
 
+function exhalation() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 96
+  const ctx = c.getContext('2d')!
+  for (const [x, y, radius] of [
+    [32, 54, 30],
+    [53, 47, 39],
+    [67, 34, 21]
+  ]) {
+    const wash = ctx.createRadialGradient(x, y, 0, x, y, radius)
+    wash.addColorStop(0, '#ffffffd9')
+    wash.addColorStop(1, '#ffffff00')
+    ctx.fillStyle = wash
+    ctx.fillRect(0, 0, c.width, c.height)
+  }
+  return new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthWrite: false }))
+}
+
 function numberPatch(number: number) {
   const c = document.createElement('canvas')
   c.width = 256
@@ -317,7 +335,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     if (!blue) sideburns.oval([s * 0.056, -0.11, -0.244], [0.071, 0.023, 0.018], hair, [0, 0, -s * 0.234])
   }
   const grey = sideburns.draw(mat)
-  head.add(face, cap, grey)
+  const breath = exhalation()
+  head.add(face, cap, grey, breath)
   const swept = whiteHair(mat)
   head.add(swept.hair)
   head.position.set(0, 0.911, -0.036)
@@ -389,8 +408,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     plow = 0
   ) {
     const kid = 1 - smooth(age, 11, 23),
-      old = smooth(age, 40, 74)
-    const bodyH = mix(blue ? 1.087 : 1.052, blue ? 0.862 : 0.815, kid)
+      old = smooth(age, 40, 74),
+      young = age === 24,
+      master = age === 61
+    const bodyH = mix(blue ? 1.087 : 1.052, blue ? 0.795 : 0.755, kid)
     skis.visible = !mourning
     borrowed.visible = mourning
     const brake = Math.max(plow, smooth(release, 0, 0.27) * (1 - smooth(release, 0.48, 1.39)))
@@ -405,23 +426,41 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       })
     jacketMesh.visible = !mourning
     coat.tails.visible = mourningScarf.mesh.visible = mourning
-    root.scale.setScalar(bodyH)
+    root.scale.set(bodyH, bodyH * (young ? 1.068 : 1), bodyH)
     upper.scale.set(
-      mourning ? 0.8 : blue ? 0.97 : 1.12,
-      (mourning ? 1.11 : 1) - 0.075 * kid,
+      mourning ? 0.8 : (blue ? 0.97 : 1.12) * (young ? 0.93 : 1),
+      (mourning ? 1.11 : 1) - 0.107 * kid,
       mourning ? 0.84 : blue ? 1 : 1.12
     )
-    mat.uniforms.grey.value = old
-    const hairSize = mourning ? 0.836 : 0.91 + 0.19 * kid
+    mat.uniforms.grey.value = master ? 1 : old
+    const hairSize = mourning ? 0.836 : 0.91 + 0.28 * kid
     head.scale.set(hairSize, hairSize, hairSize)
     grey.visible = old > 0.38
     cap.visible = !mourning
-    swept.hair.visible = mourning
+    breath.visible = master
+    if (master) {
+      const air = ((t + 0.14) % 2.16) / 1.44
+      breath.material.opacity = 0.8 * smooth(air, 0, 0.23) * (1 - smooth(air, 0.41, 1))
+      breath.position.set(
+        (blue ? 1 : -1) * (0.12 + 0.93 * air),
+        -0.15 + 0.41 * air,
+        -0.35 + speed * 0.042 * air
+      )
+      breath.scale.set(0.27 + 1.16 * air, 0.2 + 0.76 * air, 1)
+    }
+    // With the cap on, only the swept ends at the temples and nape escape the brim.
+    swept.hair.visible = mourning || master
+    if (swept.hair.visible) {
+      swept.hair.position.y = master ? -0.102 : 0
+      swept.hair.scale.set(1, master ? 0.51 : 1, master ? 0.82 : 1)
+      swept.sweep(t, speed, turn)
+    }
     bibs.visible = !mourning
     coat.top.visible = mourning
     const glide = smooth(speed, 0, 13)
-    const bounce = (Math.sin(t * 8.8) * 0.02 + Math.sin(t * 14.5) * 0.009) * glide
-    const fold = 0.136 * glide + 0.176 * tuck + 0.091 * turn * turn + 0.048 * old
+    const bounce =
+      (Math.sin(t * 8.8) * 0.02 + Math.sin(t * 14.5) * 0.009) * glide * (master ? 0.42 : 1 + 0.4 * kid)
+    const fold = 0.136 * glide + 0.176 * tuck + 0.091 * turn * turn + 0.048 * old + (master ? 0.064 : 0)
     const h = mourning
       ? 1.025 -
         0.09 * glide -
@@ -436,7 +475,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     upper.rotation.x =
       (mourning
         ? -0.155 - 0.213 * glide - 0.25 * tuck
-        : -0.083 - 0.401 * glide - 0.506 * tuck - 0.093 * old) +
+        : -0.083 - 0.401 * glide - (young ? 0.618 : master ? 0.394 : 0.506) * tuck - 0.093 * old) +
       0.037 * Math.cos(t * 4) +
       0.42 * airborne -
       0.082 * landing
@@ -447,13 +486,12 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       mourningScarf.mesh.position.set(0, 0.633, 0.062)
       mourningScarf.mesh.rotation.x = -upper.rotation.x
       mourningScarf.wave(t, speed, turn)
-      swept.sweep(t, speed, turn)
       coat.billow(t, speed, turn)
       root.updateMatrixWorld(true)
       sledRoot?.updateMatrixWorld(true)
     }
     head.rotation.set(-upper.rotation.x * 0.63 - 0.081, look * 1.08 - turn * 0.34, 0.09 * turn)
-    head.position.y = 0.911 + 0.037 * kid
+    head.position.y = 0.911 + 0.063 * kid
     for (const { s, arm, thigh, knee, shin, stick, sleeve, forearm, glove, joint, poleRig } of legs) {
       const breadth = mourning ? 0.8 : 1
       thigh.scale.x = thigh.scale.z = shin.scale.x = shin.scale.z = breadth
@@ -466,15 +504,17 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       knee.position.set(s * 0.207 + 0.117 * turn, (h + 0.276) * 0.5, step - bend + 0.025)
       bone(thigh, a, knee.position)
       bone(shin, knee.position, b)
-      const push = s * Math.cos(t * 6) * (0.52 * glide * (1 - smooth(speed, 9, 20)))
+      const swing = kid * (0.19 - 0.07 * tuck) * (1 - airborne)
+      const push =
+        s * Math.cos(t * (master ? 4.8 : 6 + 2.6 * kid)) * (0.52 * glide * (1 - smooth(speed, 9, 20)) + swing)
       arm.rotation.set(
-        0.073 - 0.664 * glide + 0.552 * tuck + turn * s * 0.35 + push,
+        0.073 - 0.664 * glide + (young ? 0.68 : 0.552) * tuck + turn * s * 0.35 + push,
         s * 0.144,
         s * (0.163 + 0.199 * glide - 0.345 * tuck) - turn * 0.138
       )
       arm.visible = !mourning
       sleeve.visible = forearm.visible = glove.visible = joint.visible = mourning && !plow
-      arm.rotation.z += s * 1.01 * airborne
+      arm.rotation.z += s * (1.01 * airborne + 0.09 * kid)
       arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48
       if (mourning) {
         // Resolve both hands in skier-local space against the moving brass handle.
@@ -502,6 +542,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         bone(sleeve, shoulder, elbow)
         bone(forearm, elbow, hand)
       }
+      stick.scale.z = young ? 1.12 : 1
       stick.rotation.set(
         -arm.rotation.x - upper.rotation.x - 0.31 + 1.5 * (1 - glide),
         s * 0.142,

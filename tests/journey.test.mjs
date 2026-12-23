@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { chapterFor, chapterOpacity, meets } from '../src/timeline.ts'
 import { gripFrames, gripShot } from '../src/grip.ts'
 import { Run, inserts, runs } from '../src/race.ts'
 import { bendSurface, halfWidth, kicker, timber, banks } from '../src/course.ts'
@@ -536,6 +537,80 @@ test('终点前两次 350 毫秒特写不冻结里程和计时，落后时也能
     for (const duration of shots.values()) assert.ok(Math.abs(duration - 0.35) < 0.009)
     assert.ok(r.delta < 0)
   }
+})
+
+test('首次应战经过三届比赛，63 年后的金牌只落年份，追逐与逆龄不再标年', () => {
+  const entries = [0, ...chapters.slice(0, 3).map((page) => story[page].next)]
+  const cues = entries.map((next) => chapterFor(next))
+  assert.deepEqual(
+    cues.map((cue) => [cue.title, cue.category]),
+    [
+      ['1962 · 11 岁', '少年赛'],
+      ['1975 · 24 岁', '青年赛'],
+      ['2012 · 61 岁', '大师赛'],
+      ['2025', '']
+    ]
+  )
+  assert.deepEqual(
+    meets.map((meet) => meet.banner),
+    ['少年滑雪赛', '滑雪锦标赛', '大师滑雪赛']
+  )
+  assert.equal(Number(cues.at(-1).title) - meets[0].year, 63)
+  assert.equal(chapterFor(story.funeral.next), undefined)
+  assert.equal(chapterFor(story.again.next), undefined)
+})
+
+test('少年赛开滑前字卡已显，持住 1.8 秒时仍能转弯和俯身', () => {
+  const cue = chapterFor(0)
+  const r = new Run(0)
+  assert.equal(chapterOpacity(cue, 0.35), 0)
+  assert.equal(chapterOpacity(cue, r.startAt - 0.35), 1)
+  assert.equal(chapterOpacity(cue, cue.full + 1.8), 1)
+  assert.ok(chapterOpacity(cue, 2.62) < 1 && chapterOpacity(cue, 2.62) > 0)
+  assert.equal(chapterOpacity(cue, 2.9), 0)
+  const start = r.blue.x
+  for (let f = 0; f < 135; f++) r.tick(1 / 90, { steer: -1, tuck: true, grab: false }, () => {})
+  assert.equal(chapterOpacity(cue, r.time), 1)
+  assert.ok(r.blue.s > 0 && r.blue.x < start && r.blue.tuck > 0)
+})
+
+test('跨年中段先显字，入道停 1.6 秒，金牌落款在悼念人群出现前淡尽', () => {
+  const warm = chapterFor(story.promise.next)
+  const dusk = chapterFor(story.youth.next)
+  const medal = chapterFor(story.elder.next)
+  assert.deepEqual(
+    [warm, dusk, medal].map((cue) => [cue.effect, cue.duration]),
+    [
+      ['sunset', 0.75],
+      ['dusk', 0.85],
+      ['mourning', 0.9]
+    ]
+  )
+  assert.equal(warm.duration + dusk.duration + medal.duration - 2 * 0.2, 2.1)
+  for (const cue of [warm, dusk]) {
+    assert.equal(chapterOpacity(cue, -cue.duration), 0)
+    assert.ok(chapterOpacity(cue, -cue.duration / 2) > 0.7)
+    assert.equal(chapterOpacity(cue, 0), 1)
+    assert.equal(chapterOpacity(cue, 1.6), 1)
+    assert.equal(chapterOpacity(cue, 2.1), 0)
+  }
+  assert.equal(chapterOpacity(medal, -medal.duration / 2), 0)
+  assert.equal(chapterOpacity(medal, 0), 1)
+  assert.ok(Math.abs(medal.end - medal.start - 1.4) < 0.1)
+  assert.equal(funeralShot(medal.end - 0.01), 'gold')
+  assert.equal(funeralShot(medal.end), 'mourners')
+  assert.equal(chapterOpacity(medal, medal.end), 0)
+})
+
+test('三场放水重滑和暂停重开都跳过长转场与落款，重新开局仍从少年赛开始', () => {
+  for (const index of [0, 1, 2]) {
+    const { r, names } = play(index, idle)
+    assert.equal(names.at(-1), 'retry_taunt')
+    assert.equal(chapterFor(index, r.retry), undefined)
+    assert.equal(chapterFor(index, true), undefined)
+    assert.equal(chapterFor(index).category, meets[index].category)
+  }
+  assert.equal(chapterFor(0).title, '1962 · 11 岁')
 })
 
 test('三次应战，重逢后抢跑，最后只等玩家举手', () => {

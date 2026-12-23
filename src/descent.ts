@@ -472,6 +472,8 @@ export async function slope(canvas: HTMLCanvasElement) {
       near = run.last ? run.closeness : 0
     const cold = run.chase ? 1 : run.last ? 0.91 * (1 - smooth(p, 0.19, 0.4)) : 0
     const incoming = !low && (run.racing || run.last) ? 1 - smooth(t, 0, run.last ? 1.36 : 2.25) : 0
+    const portrait =
+      run.racing && !low ? (1 - smooth(camera.aspect, 0.5, 0.85)) * (1 - smooth(t, 0.6, 2.25)) : 0
     const rearView = back && i === 2 && run.playing && !run.retry
     if (rearView && peek < 0.01) peekSide = blue.x > 0 ? -1 : 1
     peek = damp(peek, +rearView, 8.7, dt)
@@ -481,7 +483,14 @@ export async function slope(canvas: HTMLCanvasElement) {
     // Only rear and rear-quarter angles in 3D. A glance tracks the pair from the side.
     const angle = incoming * 0.604
     const lift = blue.lift
-    const dist = 6.68 + narrow * 2.44 - incoming * 0.98 - near * 0.61 + lift * 0.5 + (run.chase ? 0.42 : 0)
+    const dist =
+      6.68 +
+      narrow * 2.44 -
+      incoming * 0.98 -
+      near * 0.61 +
+      lift * 0.5 +
+      (run.chase ? 0.42 : 0) +
+      portrait * Math.max(0, 4.8 / camera.aspect - 8)
     const behind = s - dist * Math.cos(angle)
     const special = incoming
     const ahead = s + mix(13, 1.86, special)
@@ -504,6 +513,14 @@ export async function slope(canvas: HTMLCanvasElement) {
       -ahead
     )
 
+    // In portrait a bend can put the nearer skier outside the opening two-shot.
+    if (portrait > 0) {
+      const midX = (player.root.position.x + companion.position.x) / 2
+      const midZ = (player.root.position.z + companion.position.z) / 2
+      const aim = (camera.position.z - target.z) / (camera.position.z - midZ)
+      const framed = camera.position.x + (midX - camera.position.x) * aim
+      target.x = mix(target.x, framed, portrait)
+    }
     // Keep both skis and their landing shadows in frame on a jump.
     if (!low) {
       const pocket = run.last || i === 2 ? run.draft * (1 - launch) : 0

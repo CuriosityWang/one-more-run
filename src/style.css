@@ -6,7 +6,7 @@
 @font-face {
   font-family: Pines;
   src: url('./art/serif.ttf') format('truetype');
-  font-weight: 600;
+  font-weight: 200 900;
   font-display: swap;
 }
 :root {
@@ -746,7 +746,7 @@ h1 {
   place-items: center;
   background: #102a4566;
   backdrop-filter: blur(10px);
-  z-index: 3;
+  z-index: 5;
 }
 #sheet {
   position: relative;
@@ -807,6 +807,72 @@ h2 {
   height: 110%;
   will-change: transform;
 }
+#curtain.sunset,
+#curtain.dusk {
+  background: radial-gradient(ellipse at 48% 55%, #fffef8 12%, #fff6e2 66%, #f9dfbe);
+}
+#curtain.dusk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#203757, #657a99 56%, #dbaf92);
+  opacity: var(--blue);
+}
+#curtain.mourning {
+  background: #09111b;
+}
+#chapter,
+#print-year {
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--serif);
+  font-weight: 380;
+  letter-spacing: 0.12em;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+#chapter {
+  z-index: 4;
+  top: 9%;
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+  color: #fffaf1;
+  font-size: clamp(24px, min(3.1vw, 5.3vh), 56px);
+  text-shadow: 0 1px 4px #162d49a8, 0 0 14px #162d4994;
+}
+#category {
+  display: block;
+  font-size: max(13px, 0.43em);
+  font-weight: 500;
+  margin-top: 0.5em;
+  letter-spacing: 0.45em;
+  padding-left: 0.39em;
+}
+#chapter.sunset {
+  color: #502d25;
+  text-shadow: 0 1px 4px #fff6e2ca, 0 0 16px #fff1d5;
+}
+#chapter.mourning {
+  left: 6%;
+  top: auto;
+  bottom: 11%;
+  translate: none;
+  color: #dfebf1;
+  font-size: clamp(21px, min(2.5vw, 4.3vh), 44px);
+  letter-spacing: 0.18em;
+}
+#print-year {
+  top: 6%;
+  left: 4%;
+  font-size: clamp(13px, 1.37vw, 23px);
+  color: #fff6d9a3;
+  text-shadow: 0 1px 4px #49352288;
+}
+#app[data-scene='promise'] #print-year {
+  color: #6543289e;
+  text-shadow: 0 1px 4px #fff7dc99;
+}
 #curtain.white-cut {
   background: #faf9f5;
 }
@@ -834,6 +900,16 @@ h2 {
   object-position: 74% 38%;
 }
 @media (max-aspect-ratio: 1.32/1) {
+  #chapter {
+    top: max(13%, 82px);
+  }
+  #print-year {
+    top: calc(42% - min(29vw, 36%));
+  }
+  #chapter.mourning {
+    top: auto;
+    bottom: calc(53% - min(26vw, 31%));
+  }
   .frame:before {
     content: '';
     position: absolute;
