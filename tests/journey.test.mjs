@@ -3,15 +3,28 @@ import assert from 'node:assert/strict'
 import { chapterFor, chapterOpacity, meets } from '../src/timeline.ts'
 import { gripFrames, gripShot } from '../src/grip.ts'
 import { Run, inserts, runs } from '../src/race.ts'
-import { bendSurface, halfWidth, kicker, timber, banks } from '../src/course.ts'
+import {
+  bendSurface,
+  cliffs,
+  divider,
+  grade,
+  height,
+  jumps,
+  lowRoad,
+  nightWater,
+  halfWidth,
+  kicker,
+  timber,
+  banks
+} from '../src/course.ts'
 import { funeral, funeralShot, departure, departureShot } from '../src/funeral.ts'
 import { chapters, story, timing, canAnswer, canRespond } from '../src/story.ts'
 
 const sprint = () => ({ steer: 0, tuck: true })
 const idle = () => ({ steer: 0, tuck: false })
 
-function play(index, input = sprint, observe = () => {}, rate = 90) {
-  const r = new Run(index)
+function play(index, input = sprint, observe = () => {}, rate = 90, retries = 0) {
+  const r = new Run(index, retries)
   const events = []
   const dt = 1 / rate
   let tick = 0
@@ -29,15 +42,33 @@ function play(index, input = sprint, observe = () => {}, rate = 90) {
 
 // Plain waypoints, with the same lateral steering range as a touch drag.
 // None is a switch that enables a bonus or a story transition.
-function route(r, delay = 0) {
+function route(r, delay = 0, high = false) {
   const s = r.blue.s - delay
   switch (r.index) {
     case 0:
-      return s < 21 ? -1.9 : s < 78 ? -4.06 : s < 134 ? 4.12 : s < 192 ? -4.12 : s < 247 ? 4.26 : 1.82
+      return s < 21
+        ? -1.9
+        : s < 78
+          ? -4.06
+          : s < 134
+            ? 4.12
+            : s < 192
+              ? -4.12
+              : s < 247
+                ? 4.26
+                : s < 297
+                  ? 1.82
+                  : s < 354
+                    ? -4.15
+                    : 4.12
     case 1:
-      return s < 29 ? -1.34 : s < 108 ? 3.79 : s < 149 ? 1.26 : s < 222 ? -3.59 : s < 268 ? -1.93 : 1.9
+      if (s < 225) return s < 29 ? -1.34 : s < 108 ? 3.79 : s < 149 ? 1.26 : -3.59
+      if (s < 272) return high ? 1.95 : -1.93
+      if (s < 315) return high ? 6 : -6
+      if (s < 453) return high ? 8 : lowRoad(s)
+      return s < 503 ? 1.8 : s < 617 ? -4 : 3.56
     case 2:
-      return s < 19 ? 0.76 : s < 72 ? 2.28 : s < 144 ? -2.39 : s < 211 ? 2.4 : s < 273 ? 3.38 : 1.85
+      return s < 19 ? 0.76 : s < 116 ? 2.2 : s < 237 ? -2.33 : s < 352 ? 2.4 : s < 396 ? -1.75 : 3.46
     case 3:
       return s < 47 ? -2.88 : s < 89 ? 3.14 : -0.48
     case 4:
@@ -66,13 +97,13 @@ for (const i of [0, 1, 2]) {
   })
   test(runs[i].name + ' 键盘和拖动能主动超车，晚半拍转弯也有机会追回', () => {
     for (const rate of [60, 90, 144]) {
-      const fixed = play(i, idle, undefined, rate)
+      const targetSeconds = [19, 25, 21][i]
       for (const drive of [keys, follow, (r) => ({ ...sprint(), target: route(r, 8) })]) {
         const { r, names, seconds } = play(i, drive, undefined, rate)
         assert.equal(names.at(-1), 'line')
-        assert.equal(count(names, 'pass'), 1)
-        assert.ok(r.delta > 0 && seconds >= 12 && seconds < 15)
-        assert.equal(r.orange.finishTime, fixed.r.orange.finishTime)
+        assert.ok(count(names, 'pass') >= 1)
+        assert.ok(r.delta > 0 && Math.abs(seconds - targetSeconds) < 1.1)
+        assert.ok(r.blue.finishTime < r.orange.finishTime)
       }
     }
   })
@@ -82,20 +113,27 @@ test('前三关只给几次定时方向键输入，整套动作晚 200 毫秒也
   // Seconds since the start, release time, direction. No state or opponent feedback.
   const turns = [
     [
-      [2.05, 2.35, -1],
-      [4.62, 5.47, 1],
-      [7.11, 7.96, -1],
-      [9.6, 10.45, 1]
+      [1.9, 2.2, -1],
+      [4.05, 4.9, 1],
+      [6.05, 6.9, -1],
+      [8.05, 8.9, 1],
+      [12.3, 13.15, -1],
+      [14.3, 15.15, 1]
     ],
     [
-      [2.28, 2.88, 1],
-      [6.82, 7.67, -1]
+      [2, 2.55, 1],
+      [6.2, 7.05, -1],
+      [10.55, 10.95, -1],
+      [15.85, 16.55, 1],
+      [18.95, 19.3, -1],
+      [22.65, 23.35, 1]
     ],
     [
-      [1.25, 1.65, 1],
-      [4.14, 4.64, -1],
-      [7.26, 7.76, 1],
-      [10.04, 10.19, 1]
+      [1.4, 1.8, 1],
+      [5.2, 5.7, -1],
+      [9.7, 10.2, 1],
+      [13.9, 14.35, -1],
+      [15.5, 16.05, 1]
     ]
   ]
   for (const [i, profile] of turns.entries()) {
@@ -116,7 +154,7 @@ test('前三关只给几次定时方向键输入，整套动作晚 200 毫秒也
   }
 })
 
-test('白桦坡两组反向弯中冰雪相反，贴身超车时有飞雪', () => {
+test('白桦坡三组反向弯中冰雪相反，贴身超车时有飞雪', () => {
   assert.ok(bendSurface(50, -4).ice > 0.92)
   assert.ok(bendSurface(50, 4).powder > 0.92)
   assert.ok(bendSurface(108, 4).ice > 0.92)
@@ -124,12 +162,12 @@ test('白桦坡两组反向弯中冰雪相反，贴身超车时有飞雪', () =>
   const { names, events } = play(0, follow, (r) => {
     if (r.splash === 1) distance = Math.abs(r.blue.x - r.orange.x)
   })
-  assert.equal(count(names, 'ice'), 4)
-  assert.ok(events.find((e) => e.e === 'pass').s > 135)
+  assert.equal(count(names, 'ice'), 6)
+  assert.ok(events.find((e) => e.e === 'pass').s > 100)
   assert.ok(distance < 4)
 })
 
-test('落日岭能绕开横切，连续飞过两个分处左右的真实坡面并各落地一次', () => {
+test('落日岭能绕开横切，林间近道的四个跳坡起落各一次', () => {
   assert.ok(kicker(84, 4, 1) > 2 && kicker(84, -4, 1) === 0)
   assert.ok(kicker(207, -4, 1) > 2 && kicker(207, 4, 1) === 0)
   let peak = 0,
@@ -146,13 +184,13 @@ test('落日岭能绕开横切，连续飞过两个分处左右的真实坡面�
   assert.ok(peak > 3 && direct > blocked)
   assert.deepEqual(
     names.filter((n) => n === 'launch' || n === 'land'),
-    ['launch', 'land', 'launch', 'land']
+    ['launch', 'land', 'launch', 'land', 'launch', 'land', 'launch', 'land']
   )
 })
 
 test('暮松镇绕过三个侧枝，借尾流从末弯外侧超车', () => {
   assert.equal(timber.length, 3)
-  assert.ok(halfWidth(116, 2) < halfWidth(249, 2))
+  assert.ok(halfWidth(116, 2) < halfWidth(435, 2))
   let reserve = 0,
     passX
   const { names, events } = play(2, follow, (r) => {
@@ -161,8 +199,362 @@ test('暮松镇绕过三个侧枝，借尾流从末弯外侧超车', () => {
   })
   assert.ok(reserve > 0.44)
   assert.ok(names.includes('draft') && !names.includes('brush'))
-  assert.ok(passX > 2 && events.find((e) => e.e === 'pass').s > 220)
+  assert.ok(passX > 2 && events.find((e) => e.e === 'pass').s > 428)
   assert.equal(count(play(2, () => ({ ...sprint(), target: 0 })).names, 'brush'), 3)
+})
+
+test('暮松镇只在路中央留一小段浅水，出水后恢复雪面', () => {
+  assert.equal(nightWater(410, 0), 0)
+  assert.equal(nightWater(426, 0), 1)
+  assert.equal(nightWater(442, 0), 0)
+  for (let s = 0; s < runs[2].length; s++) {
+    assert.equal(nightWater(s, -2.3), 0)
+    assert.equal(nightWater(s, 2.3), 0)
+    assert.equal(nightWater(s, 1.7), nightWater(s, -1.7))
+  }
+  const { events } = play(2, (r) => ({ ...sprint(), target: r.blue.s < 352 ? route(r) : 0 }))
+  const crossings = events.filter((e) => e.e === 'ice')
+  assert.equal(crossings.length, 1)
+  assert.ok(crossings[0].s > 410 && crossings[0].s < 442)
+})
+
+test('暮松镇从中央穿水可以提速，跟滑后沿左右雪地也能冲线', () => {
+  for (const rate of [30, 60, 90, 120, 144]) {
+    const finishOn = (lane) =>
+      play(
+        2,
+        (r) => ({
+          ...sprint(),
+          target: r.blue.s < 352 ? route(r) : lane
+        }),
+        undefined,
+        rate
+      )
+    const water = finishOn(0)
+    assert.ok(water.r.delta > 0 && water.names.includes('ice'))
+    for (const lane of [-3, 3]) {
+      const snow = finishOn(lane)
+      assert.ok(snow.r.delta > 0 && !snow.names.includes('ice'))
+      assert.ok(water.r.blue.finishTime < snow.r.blue.finishTime)
+    }
+    const trail = play(2, (r) => ({ ...sprint(), target: r.wake.at(r.blue.s) }), undefined, rate)
+    assert.ok(trail.r.delta > 0)
+  }
+})
+
+test('少年赛两人能同时离地，落地后还能在第三组弯互相追赶', () => {
+  let together = 0
+  const { events } = play(0, follow, (r) => {
+    if (r.blue.lift > 0.25 && r.orange.lift > 0.25) together++
+  })
+  assert.ok(together > 35)
+  assert.equal(events.filter((e) => e.e === 'launch').length, 1)
+  assert.ok(events.find((e) => e.e === 'land').s < 300)
+})
+
+test('青年赛两条路都能赢，小满根据入弯前的路线选另一侧，分道中不能穿过树林', () => {
+  for (const high of [false, true]) {
+    let flank,
+      onRidge = 0
+    const { r, names } = play(
+      1,
+      (r) => ({ ...sprint(), target: route(r, 0, high) }),
+      (r) => {
+        if (!flank && r.rivalSide) flank = r.rivalSide
+        if (r.blue.s > 328 && r.blue.s < 432) {
+          assert.equal(r.rivalSide, flank)
+          assert.ok(r.blue.x * (high ? 1 : -1) >= divider(r.blue.s) - 0.01)
+          assert.ok(r.orange.x * flank >= divider(r.orange.s) - 0.01)
+          onRidge++
+        }
+      }
+    )
+    assert.equal(r.rivalSide, high ? -1 : 1)
+    assert.ok(onRidge > 300)
+    assert.equal(count(names, 'launch'), high ? 5 : 4)
+    assert.equal(names.at(-1), 'line')
+    assert.ok(count(names, 'pass') >= 2)
+  }
+})
+
+test('入林前临时跟进同一条近道，贴身让位时两人都留在雪堤外', () => {
+  const switchLine = (r) => {
+    const s = r.blue.s
+    const x = s < 230 || s >= 396 ? route(r) : s < 271 ? 3.7 : s < 313 ? -0.45 : s < 368 ? -7.95 : -5.55
+    return { ...sprint(), target: x }
+  }
+  let closest = Infinity
+  const { r } = play(
+    1,
+    switchLine,
+    (r) => {
+      if (r.blue.s < 326 || r.blue.s > 415) return
+      for (const racer of [r.blue, r.orange]) assert.ok(racer.x <= -divider(racer.s))
+      closest = Math.min(closest, Math.hypot(r.gap, r.blue.x - r.orange.x))
+    },
+    60
+  )
+  assert.equal(r.playerSide, -1)
+  assert.equal(r.rivalSide, -1)
+  assert.ok(closest > 1 && closest < 2)
+  assert.ok(!r.retry)
+})
+
+test('错过一片蓝冰、一个跳台或擦碰一根树枝，都能靠后程选线追回', () => {
+  for (const [i, misses] of [
+    [0, [50, 105, 162, 218, 328, 389]],
+    [1, [84, 207, 602]],
+    [2, timber.map((b) => b.s)]
+  ]) {
+    for (const miss of misses) {
+      const { names, r } = play(i, (r) => ({
+        ...sprint(),
+        target: Math.abs(r.blue.s - miss) < 26 ? 0 : route(r)
+      }))
+      assert.ok(!r.retry, `stage ${i}, miss at ${miss}`)
+      assert.equal(names.at(-1), 'line')
+      if (i === 1) assert.equal(count(names, 'launch'), 3)
+      if (i === 2) assert.equal(count(names, 'brush'), 1)
+    }
+  }
+})
+
+test('暮松镇擦枝后 0.8 秒恢复，换线时仍能带着尾流冲出末弯', () => {
+  let before = 0,
+    hit = 0,
+    previous = 0,
+    recovered = 0,
+    reserve = 0
+  const { r } = play(
+    2,
+    (r) => ({ ...sprint(), target: Math.abs(r.blue.s - 202) < 24 ? 0 : route(r) }),
+    (r) => {
+      if (r.impact === 1) {
+        hit = r.time
+        assert.ok(r.blue.speed > 0.86 * previous)
+        assert.ok(r.momentum > 0.78 * before && before > 0.2)
+      }
+      if (hit && !recovered && r.impact === 0) recovered = r.time - hit
+      if (r.blue.s > 427 && !reserve) reserve = r.momentum
+      previous = r.blue.speed
+      before = r.momentum
+    }
+  )
+  assert.ok(recovered >= 0.79 && recovered < 0.82)
+  assert.ok(reserve > 0.4 && r.delta > 0)
+})
+
+test('小满先回头再俯身加速，落后时能看到他起身等人', () => {
+  for (const i of [0, 1, 2]) {
+    let seen = 0,
+      sprinting = 0,
+      called = false
+    play(i, follow, (r) => {
+      if (r.glance > 0.8 && !r.calling) seen = r.time
+      if (!sprinting && r.charge > 0.3 && r.orange.tuck > 0.45) {
+        assert.ok(seen && r.time > seen)
+        sprinting = r.time
+      }
+    })
+    play(i, idle, (r) => {
+      if (r.calling && r.glance > 0.9 && r.orange.tuck < 0.39) called = true
+    })
+    assert.ok(sprinting && called)
+  }
+})
+
+test('小满在红线前刹住，首次重滑从末弯并排出发，6 至 8 秒内可凭操作过关', () => {
+  for (const i of [0, 1, 2]) {
+    const { r: lost } = play(i, idle)
+    for (let k = 0; k < 72; k++) lost.brake(1 / 60)
+    assert.ok(lost.orange.s < lost.stage.length)
+    const opening = new Run(i, 1)
+    assert.ok(opening.playing && !opening.assisted && opening.blue.s > 0.6 * opening.stage.length)
+    assert.ok(opening.gap > 0 && opening.gap < 4 && opening.blue.speed > 0)
+    const { r, seconds } = play(i, follow, undefined, 90, 1)
+    assert.ok(seconds > 6 && seconds < 8 && r.delta > 0)
+  }
+})
+
+test('再失误才开启转向辅助，按住俯身能过关，完全松手仍然要自己应战', () => {
+  for (const i of [0, 1, 2]) {
+    assert.ok(play(i, sprint, undefined, 90, 1).r.retry)
+    for (const rate of [30, 60, 144]) {
+      const { r, seconds } = play(i, (r) => (r.time < 0.5 ? idle() : sprint()), undefined, rate, 2)
+      assert.ok(r.assisted && r.delta > 0 && !r.retry)
+      assert.ok(seconds > 6 && seconds < 8)
+      assert.ok(play(i, idle, undefined, rate, 3).r.retry)
+    }
+  }
+})
+
+test('高速赛道各有三段陡降，溪谷和断崖的落差来自雪面高度', () => {
+  for (const index of [0, 1, 2, 4]) {
+    let dives = 0,
+      samples = 0
+    for (let s = 1; s < runs[index].length; s++) {
+      const g = grade(s, index)
+      if (g <= -0.36 && g >= -0.44) {
+        if (++samples === 15) dives++
+      } else samples = 0
+    }
+    assert.equal(dives, 3)
+    const lip = cliffs[index]
+    if (lip) assert.ok(Math.abs(height(lip.s, index) - height(lip.s + 4, index) - lip.drop) < 0.3)
+  }
+  assert.ok(height(186.5, 0) > height(193, 0))
+  assert.equal(jumps(2).length, 0)
+})
+
+function freestyle(r) {
+  const held = !jumps(r.index).some((lip) => r.blue.s >= lip.s - 3 && r.blue.s < lip.s + 6)
+  return { ...follow(r), tuck: held }
+}
+
+test('少年跨溪、青年飞越木桥和终局双人跳的实际飞行时间，松键弹射能多留一拍', () => {
+  for (const [index, min, max] of [
+    [0, 1.4, 1.6],
+    [1, 2, 2.4],
+    [4, 1.9, 2.2]
+  ]) {
+    for (const hz of [60, 90, 120, 144]) {
+      const durations = []
+      for (const drive of [follow, freestyle]) {
+        let peak = 0,
+          duet = 0,
+          maxSpin = 0,
+          styled = false
+        const lip = cliffs[index]
+        const { events } = play(
+          index,
+          drive,
+          (r) => {
+            if (r.cutin || r.blue.launchS !== lip.s || !r.blue.airDuration) return
+            peak = Math.max(peak, r.blue.lift)
+            if (r.orange.lift > 1.6 && r.blue.lift > 1.6) duet += 1 / hz
+            if (r.blue.trick > 0.7) styled = true
+            maxSpin = Math.max(maxSpin, Math.abs(r.blue.spin))
+            if (r.blue.airTime > r.blue.airDuration - 0.25) {
+              assert.equal(r.blue.spin, 0)
+              assert.equal(r.blue.trick, 0)
+            }
+            if (index === 4) assert.ok(Math.abs(r.orange.x - r.blue.x) > 0.76)
+          },
+          hz
+        )
+        const launch = events.find((e) => e.e === 'launch' && e.s >= lip.s)
+        const land = events.find((e) => e.e === 'land' && e.time > launch.time)
+        const seconds = land.time - launch.time
+        assert.ok(seconds >= min - 1 / hz && seconds <= max + 1 / hz, `${index} / ${hz} / ${seconds}`)
+        assert.ok(peak > lip.drop && duet > 0.7)
+        if (drive === freestyle) {
+          assert.ok(events.some((e) => e.e === 'pop' && e.time === launch.time))
+          assert.ok(styled)
+          if (index !== 0) assert.ok(maxSpin > 6)
+        }
+        durations.push(seconds)
+      }
+      assert.ok(durations[1] > durations[0] + 0.06)
+    }
+  }
+})
+
+test('再次点俯身触发转体，落地有力，松开不摔，爆冲不污染基础速度', () => {
+  for (const [held, style] of [
+    [false, false],
+    [true, false],
+    [true, true]
+  ]) {
+    const r = new Run(1)
+    r.blue.s = 433
+    r.orange.s = 438
+    r.blue.speed = r.orange.speed = r.stage.pace
+    r.time = 16
+    r.blue.tuck = 1
+    let before = 0
+    const events = []
+    while (r.blue.s < 540 && !r.blue.landing) {
+      const tap = style && r.blue.airTime > 0.34 && r.blue.airTime < 0.41
+      before = r.blue.speed
+      r.tick(1 / 120, { steer: 0, tuck: r.blue.s < 465 || (held && !tap) }, (e) => events.push(e))
+    }
+    assert.equal(r.blue.landing, 1)
+    assert.equal(events.includes('trick'), style)
+    assert.equal(events.includes('stomp'), held)
+    assert.equal(r.blue.stomp, held ? 1.6 : 0)
+    assert.ok(Math.abs(r.blue.speed / before - (held ? (style ? 1.4 : 1.32) : 1)) < 0.01)
+    for (let n = 0; n < 193; n++) r.tick(1 / 120, sprint(), () => {})
+    assert.equal(r.blue.stomp, 0)
+  }
+})
+
+test('压刃蓄力必须持续，回正触发真实加速，按死在雪道边不会反复得利', () => {
+  const run = new Run(0)
+  let peak = 0,
+    kicks = 0,
+    speedGain = 0
+  for (let n = 0; n < 570; n++) {
+    const speed = run.blue.speed
+    run.tick(1 / 120, { steer: n >= 279 && n < 361 ? 1 : 0, tuck: true }, (e) => {
+      if (e === 'carve') kicks++
+    })
+    peak = Math.max(peak, run.carveLoad)
+    if (run.carveBoost === 0.9) speedGain = run.blue.speed - speed
+  }
+  assert.equal(peak, 1)
+  assert.equal(kicks, 1)
+  assert.ok(speedGain > 2.4)
+  assert.equal(run.carveBoost, 0)
+})
+
+test('贴柱、过桥与擦过树枝仅在高速安全间隙触发，冲击来自物体所在一侧', () => {
+  for (const [index, s, x] of [
+    [1, 147, -7.1],
+    [1, 314, 3.8],
+    [1, 349, -5.8],
+    [2, 140, 3.1],
+    [2, 82, 1.2]
+  ]) {
+    for (const [speed, expected] of [
+      [21, false],
+      [27, true]
+    ]) {
+      const r = new Run(index)
+      r.time = 6
+      r.blue.s = s - (s === 82 ? 1.1 : 0) - 0.08
+      r.orange.s = s + 6
+      r.blue.speed = speed
+      r.orange.speed = 25
+      r.blue.x = x
+      const events = []
+      r.tick(1 / 90, sprint(), (e) => events.push(e))
+      assert.equal(events.includes('near'), expected)
+      if (expected) {
+        assert.equal(r.nearMiss, 0.85)
+        assert.equal(r.nearSide, s === 314 || s === 82 ? -1 : s === 349 ? 1 : Math.sign(x))
+        assert.ok(r.blue.speed > speed + 1.6)
+      }
+    }
+  }
+  const { events } = play(2, (r) => ({ ...sprint(), target: 0 }))
+  for (const hit of events.filter((e) => e.e === 'brush'))
+    assert.ok(!events.some((e) => e.e === 'near' && Math.abs(e.time - hit.time) < 0.09))
+})
+
+test('连续弹射、空中转体与极限尾流在四种刷新率都保住终局惜败', () => {
+  for (const hz of [60, 90, 120, 144]) {
+    for (const drive of [
+      freestyle,
+      (r) => ({ ...freestyle(r), target: undefined, steer: Math.sign(Math.cos(3 * r.time)) })
+    ]) {
+      const { r, names, seconds } = play(4, drive, undefined, hz)
+      assert.ok(r.delta <= -0.1 && r.delta >= -0.35)
+      assert.ok(seconds >= 28 && seconds <= 30)
+      assert.equal(count(names, 'stomp'), 3)
+      assert.equal(count(names, 'pop'), 3)
+      assert.ok(count(names, 'trick') >= 2)
+    }
+  }
 })
 
 test('两次撞雪都会扬起碎屑，主动避让能更早抓住把手', () => {
@@ -414,7 +806,7 @@ test('极限冲刺、走内线、不同刷新率都看得见小满先冲线', ()
     for (const driver of [sprint, follow, keys]) {
       const { r, seconds } = play(4, driver, () => {}, hz)
       assert.ok(-0.35 <= r.delta && r.delta <= -0.1, '冲线差 ' + r.delta)
-      assert.ok(seconds >= 30 && seconds <= 32)
+      assert.ok(seconds >= 28 && seconds <= 30)
     }
   }
 })
@@ -426,12 +818,15 @@ test('逆龄特写按里程各触发一次，期间位置与竞赛时钟都冻�
   let frozen = 0
   for (let j = 0; j < 3400 && !r.done; j++) {
     const before = [r.time, r.blue.s, r.orange.s]
+    const lastHeight = r.blue.lift
     const shot = r.cutin
     r.tick(1 / 90, sprint(), (e) => {
       if (e.startsWith('cutin_')) {
         const shot = inserts[events.filter((e) => e.startsWith('cutin_')).length]
-        assert.ok(r.fraction >= shot.at && r.fraction - shot.at < 0.001)
-        if (e === 'cutin_youth') assert.ok(r.blue.lift > 2.55)
+        if (e === 'cutin_youth') {
+          assert.equal(shot.at, 'apex')
+          assert.ok(r.blue.lift > 11 && r.blue.lift <= lastHeight && lastHeight - r.blue.lift < 0.02)
+        } else assert.ok(r.fraction >= shot.at && r.fraction - shot.at < 0.001)
       }
       events.push(e)
     })

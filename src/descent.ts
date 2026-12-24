@@ -1,10 +1,25 @@
 import * as T from 'three'
+import { timing } from './story'
 import { gripFrames as g } from './grip'
 import { handleCloseup } from './handle'
 import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import type { Run, Skier } from './race'
-import { clamp, centre, damp, drift, grade, height, mix, random, smooth, surface } from './course'
+import {
+  clamp,
+  centre,
+  cliffs,
+  damp,
+  grade,
+  height,
+  island,
+  nightPosts,
+  mix,
+  random,
+  shoulder as bankRise,
+  smooth,
+  surface
+} from './course'
 import { procession } from './procession'
 import { skier, sled } from './skier'
 import { courseBuilder, landscape } from './valley'
@@ -88,16 +103,19 @@ function wakeRibbon(stage: T.Object3D) {
   ribbon.frustumCulled = false
   ribbon.renderOrder = 1
   stage.add(ribbon)
+  let start = 0
   return (r: Run) => {
     const pal = r.orange
-    ribbon.visible = r.last || r.index === 2
+    if (pal.airDuration) start = pal.s
+    else if (pal.s < start || !r.last) start = 0
+    ribbon.visible = (r.last && !pal.airDuration) || r.index === 2
     if (!ribbon.visible) return
     signal.value = r.draft
     const head = Math.min(r.stage.length, pal.s - 0.7)
     let rows = 0
     for (let k = 0; k <= steps; k++) {
       const s = head - 0.31 * k
-      if (s < 0) break
+      if (s < start) break
       const x = r.wake.at(s)
       for (let j = 0; j < 3; j++) {
         const u = x + (j - 1) * 0.872
@@ -113,7 +131,7 @@ function wakeRibbon(stage: T.Object3D) {
 function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
   const left = tracks(stage),
     right = tracks(stage)
-  const n = 310
+  const n = 560
   const position = new T.BufferAttribute(new Float32Array(n * 3), 3)
   const size = new T.BufferAttribute(new Float32Array(n), 1)
   const geom = new T.BufferGeometry()
@@ -124,22 +142,24 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { braking: { value: 0 } },
+      uniforms: { braking: { value: 0 }, racing: { value: 0 } },
       vertexShader: `
-    attribute float radius;varying float alpha;uniform float braking;
+    attribute float radius;varying float alpha,mist;uniform float braking,racing;
     void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       alpha=(1.-.36*braking)*smoothstep(0.,.04,radius)*mix(smoothstep(1.,3.,-p.z),smoothstep(.08,.43,-p.z),braking);
-      gl_PointSize=clamp(radius*660./-p.z,.2,30.+braking*62.);
+      mist=smoothstep(.12,.26,radius)*racing;
+      gl_PointSize=clamp(radius*(660.+470.*mist)/-p.z,.2,30.+braking*62.+mist*48.);
       gl_Position=projectionMatrix*p;
     }`,
-      fragmentShader: `varying float alpha;uniform float braking;
+      fragmentShader: `varying float alpha,mist;uniform float braking;
     void main(){
       vec2 uv=gl_PointCoord-.5;
       uv.y+=(uv.y*.57-uv.x*.24)*braking;
       float d=length(uv)*(1.+.19*sin(uv.x*17.)*cos(uv.y*15.));
       vec3 powder=mix(vec3(1.),vec3(.66,.82,.96),smoothstep(.03,.45,d));
-      gl_FragColor=vec4(powder,alpha*(1.-smoothstep(.04,.49,d)));
+      powder=mix(powder,vec3(.74,.85,.97)+vec3(.17)*uv.y,mist);
+      gl_FragColor=vec4(powder,alpha*(1.-.82*mist)*(1.-smoothstep(.04,.49,d)));
     }`
     })
   )
@@ -166,10 +186,12 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
   stage.add(broad)
   let current = 0,
     bucket = 0,
+    previousStomp = 0,
     oldRun: Run
   return function update(run: Run, f: Skier, dt: number) {
     if (oldRun !== run) {
       oldRun = run
+      bucket = previousStomp = 0
       particles.forEach((p) => (p.age = 1))
     }
     const flight = f.lift
@@ -177,25 +199,35 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
     right(run, f, 1)
     const player = f === run.blue
     const spray = player ? run.impact + run.powder * 0.63 + run.splash + run.blocked * 0.57 : 0
+    const carving = player && !run.chase ? run.carveLoad * Math.abs(f.lean) : 0
+    const stomp = smooth(f.stomp, 1.22, 1.53)
+    const touchdown = f.stomp > previousStomp
+    previousStomp = f.stomp
+    if (touchdown) bucket += 92
+    const sideSpeed = (centre(f.s + 1, run.index) - centre(f.s - 1, run.index)) * f.speed * 0.5 + f.lateral
+    const fall = grade(f.s, run.index) * f.speed
     const braking = player && (run.shot === 'skis' || run.shot === 'wedge')
     snow.material.uniforms.braking.value = Number(braking)
+    snow.material.uniforms.racing.value = Number(!run.chase)
     const crash = player && run.shot === 'fork' && run.forkTime < 0.39
     const burst = (braking ? 1.34 : 0) + f.landing + spray + (crash ? (run.torn ? 1.5 : 1.04) : 0)
     disk.position.copy(body.position)
     disk.position.y += 0.043 - flight
     disk.rotation.copy(body.rotation)
     if (flight > 0.01) disk.rotation.x = Math.atan(grade(f.s, run.index))
-    disk.material.uniforms.dark.value = 0.46 - 0.19 * smooth(flight, 0, 3)
+    disk.material.uniforms.dark.value = (0.46 - 0.19 * smooth(flight, 0, 3)) * (1 - smooth(flight, 4, 8))
     broad.position.copy(disk.position)
     broad.position.x += 0.707
     broad.position.y += 0.014
     broad.rotation.copy(disk.rotation)
-    if (flight < 0.15)
+    if (!f.airDuration)
       bucket +=
         dt *
         Math.min(1, f.speed * 0.09) *
         (138 +
           burst * 630 +
+          1460 * stomp +
+          570 * carving +
           258 * Math.abs(f.lean) +
           60 * f.tuck +
           run.tension * 226 +
@@ -221,6 +253,18 @@ function effects(stage: T.Object3D, body: T.Group, rnd: () => number) {
         p.dy = 0.12 + rnd() * 0.92
         p.dz = -f.speed * (0.43 + 0.36 * rnd())
         p.r = 0.034 + rnd() ** 3 * 0.241
+      } else if (stomp > 0.01 || carving > 0.1) {
+        // Snow inherits some downhill velocity. The inside of the turn stays
+        // readable while a sheet rolls off the outer edge of the loaded ski.
+        const fan = stomp > 0.01 ? side : -Math.sign(f.lean)
+        const kick = Math.max(stomp, carving * 0.68)
+        const v = 0.23 + 0.48 * rnd()
+        p.dx = sideSpeed * v + fan * (2.5 + (4.7 + 11 * rnd()) * kick)
+        p.dy = fall * v + 1.2 + (0.83 + rnd() * 4.81) * kick
+        p.dz = -f.speed * v
+        p.r = rnd() < 0.6 ? 0.027 + rnd() * 0.047 : 0.2 + 0.29 * kick * rnd()
+        p.x = body.position.x + fan * (0.22 + 0.22 * rnd())
+        p.z = body.position.z + rnd() * 0.9
       } else if (burst > 0.01) {
         p.dx += side * burst * (1.12 + rnd() * 2.64)
         p.dy += burst * (1.93 + rnd() * 1.83)
@@ -300,6 +344,19 @@ function flakes(stage: T.Object3D) {
   }
 }
 
+function airtime(skier: Skier) {
+  return smooth(skier.airTime, 0, 0.25) * smooth(skier.airDuration - skier.airTime, 0.25, 0.48)
+}
+
+// Follow the rider's continuous world-space trajectory. Measure view slopes on
+// an unbroken grade so neither the look-ahead nor the trailing camera drops
+// into the ravine when it crosses the lip. Average a half wave over the rollers.
+function viewGrade(s: number, i: number) {
+  if (i === 0 && s > 175 && s < 237) return (height(s - 3.25, i) + height(s + 3.25, i)) * 0.5
+  const cliff = cliffs[i]
+  return height(s, i) + (cliff ? cliff.drop * smooth(s, cliff.s, cliff.s + 4) : 0)
+}
+
 export async function slope(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', alpha: false })
   const scene = new T.Scene()
@@ -321,7 +378,7 @@ export async function slope(canvas: HTMLCanvasElement) {
   function memorial(time: number) {
     post.u.sunset.value = post.u.night.value = post.u.memory.value = 0
     post.u.era.value = -1
-    post.u.cold.value = post.u.fog.value = post.u.speed.value = 0
+    post.u.cold.value = post.u.fog.value = post.u.speed.value = post.u.rush.value = 0
     renderer.setRenderTarget(post.target)
     convoy(time, camera.aspect, low)
     project()
@@ -339,7 +396,10 @@ export async function slope(canvas: HTMLCanvasElement) {
   let track: ReturnType<typeof course>
   const target = new T.Vector3(),
     across = new T.Vector3(1, 0, 0)
-  let peek = 0,
+  let wing = 0,
+    pressure = 0,
+    glanceShot = 0,
+    peek = 0,
     peekSide = 1
   const low = matchMedia('(prefers-reduced-motion: reduce)').matches
   function resize() {
@@ -356,7 +416,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       scene.remove(track.stage)
       track.dispose()
     }
-    peek = 0
+    wing = pressure = glanceShot = peek = 0
     track = course(run)
     scene.add(track.stage)
     pal.root.visible = !run.chase
@@ -370,6 +430,7 @@ export async function slope(canvas: HTMLCanvasElement) {
         post.u.cold.value =
         post.u.fog.value =
         post.u.speed.value =
+        post.u.rush.value =
           0
       post.u.era.value = -1
       renderer.setRenderTarget(post.target)
@@ -382,10 +443,11 @@ export async function slope(canvas: HTMLCanvasElement) {
     const narrow = clamp((1.38 - camera.aspect) * 1.15, 0, 1)
     const steer = (f: Skier, root: T.Group) => {
       const s = f.s
-      const pitch =
-        f.lift > 0
-          ? Math.atan(grade(s, i)) + f.pitch
-          : Math.atan((surface(s + 0.62, f.x, i) - surface(s - 0.62, f.x, i)) / 1.24)
+      const nearLip = cliffs[i]
+      const span = nearLip && s < nearLip.s ? Math.min(0.62, nearLip.s - s) : 0.62
+      const pitch = f.airDuration
+        ? f.pitch
+        : Math.atan((surface(s + span, f.x, i) - surface(s - 0.62, f.x, i)) / (span + 0.62))
       root.position.set(centre(s, i) + f.x, surface(s, f.x, i) + 0.023 + f.lift, -s)
       root.rotation.set(
         pitch,
@@ -404,16 +466,27 @@ export async function slope(canvas: HTMLCanvasElement) {
       run.shot === 'wedge' || run.shot === 'skis'
         ? 0.01 + 0.99 * smooth(run.gripFrame, g.brake, g.edge + 3)
         : 0
-    const launch = smooth(blue.lift, 0, 2.34)
+    const launch = airtime(blue)
+    const palLaunch = airtime(orange)
+    const flight = blue.airDuration ? blue.airTime / blue.airDuration : 0
+    const big = cliffs[i]
+    const crossing = big && blue.launchS === big.s && blue.airDuration > 0
     const side = run.pairSide
-    const jumpSide = i === 1 && blue.s > 172 ? -1 : 1
-    if (launch > 0) player.root.rotation.y += launch * (side ? -0.39 * side : -0.38 * jumpSide)
-    companion.rotation.y += smooth(orange.lift, 0, 2.32) * (side ? 0.61 * side : 0.29)
-    if (side) {
-      const dx = companion.position.x - player.root.position.x
-      const part = Math.max(0, 1.96 - side * dx) * 0.5 * launch * side
-      player.root.position.x -= part
-      companion.position.x += part
+    const divided = i === 1 ? island(blue.s) : 0
+    const jumpSide = i === 1 && blue.s > 172 && !divided ? -1 : 1
+    player.root.rotation.y += launch * (side ? -0.39 * side : -0.38 * jumpSide) + (low ? 0 : blue.spin)
+    companion.rotation.y += palLaunch * (side ? 0.61 * side : 0.29)
+    // Keep one screen direction through the jump. Only the presentation gets
+    // this extra shoulder room; the collision and finish positions stay intact.
+    const acrossGap = companion.position.x - player.root.position.x
+    if (!crossing) wing = 0
+    else if (!wing) wing = side || (acrossGap >= 0 ? 1 : -1)
+    if (wing) {
+      const clear = (i === 0 ? 2.68 : 2.46) - 0.4 * narrow
+      const room = clamp(clear - wing * acrossGap, 0, 2.56) * (1 - smooth(Math.abs(run.gap), 4, 8))
+      const offset = wing * room * 0.5 * launch
+      player.root.position.x -= offset
+      companion.position.x += offset
     }
     if (run.retry) companion.rotation.y = 0.99 * smooth(run.braking, 0, 0.5)
     if (run.chase) {
@@ -423,9 +496,12 @@ export async function slope(canvas: HTMLCanvasElement) {
       if (plow) player.root.rotation.y = 0
       else player.root.rotation.y -= grip * 0.17
     }
+    const lookBack = run.last ? 1 - smooth(t, 0.11, 0.57) : run.glance
     const glance =
       -Math.sign(orange.x - blue.x) *
-      (back ? 0.97 : 0.69 * (1 - smooth(t, 0.11, 1.35)) + 0.86 * run.splash + 0.53 * run.blocked)
+      (back
+        ? 0.97
+        : (run.retries ? 0 : 0.69 * (1 - smooth(t, 0.11, 1.35))) + 0.86 * run.splash + 0.53 * run.blocked)
     player.pose(
       t,
       run.winter,
@@ -437,11 +513,13 @@ export async function slope(canvas: HTMLCanvasElement) {
       run.chase ? companion : undefined,
       grip,
       run.tension,
-      smooth(blue.lift, 0, 1.8),
+      launch,
       run.loosen,
       run.releaseTime,
       blue.landing,
-      plow
+      plow,
+      0,
+      blue.trick
     )
     const flinch = i === 0 ? smooth(run.splash, 0, 0.37) * (1 - smooth(run.splash, 0.37, 0.7)) : 0
     if (!run.chase)
@@ -449,17 +527,24 @@ export async function slope(canvas: HTMLCanvasElement) {
         t + 0.62,
         run.winter,
         orange.lean + 0.47 * flinch * run.passingSide,
-        orange.tuck * (1 - flinch),
+        (run.last && !run.playing ? smooth(t, 0.27, 0.59) : orange.tuck) * (1 - flinch),
         orange.speed,
-        run.retry ? 0.78 : side ? 0.72 * side : -glance - 0.57 * flinch * run.passingSide,
+        run.retry
+          ? 0.78
+          : side
+            ? 0.72 * side
+            : mix(-glance - 0.57 * flinch * run.passingSide, run.glanceSide * 1.31, lookBack),
         false,
         undefined,
         0,
         0,
-        smooth(orange.lift, 0, 1.8),
+        palLaunch,
         0,
         0,
-        orange.landing
+        orange.landing,
+        0,
+        run.charge,
+        orange.trick
       )
     otherFx(run, orange, dt)
     playerFx(run, blue, dt)
@@ -471,72 +556,112 @@ export async function slope(canvas: HTMLCanvasElement) {
       y = height(s, i),
       near = run.last ? run.closeness : 0
     const cold = run.chase ? 1 : run.last ? 0.91 * (1 - smooth(p, 0.19, 0.4)) : 0
-    const incoming = !low && (run.racing || run.last) ? 1 - smooth(t, 0, run.last ? 1.36 : 2.25) : 0
+    const incoming =
+      !low && !run.retries && (run.racing || run.last) ? 1 - smooth(t, 0, run.last ? 1.36 : 2.25) : 0
     const portrait =
-      run.racing && !low ? (1 - smooth(camera.aspect, 0.5, 0.85)) * (1 - smooth(t, 0.6, 2.25)) : 0
+      run.racing && !low && !run.retries
+        ? (1 - smooth(camera.aspect, 0.5, 0.85)) * (1 - smooth(t, 0.6, 2.25))
+        : 0
     const rearView = back && i === 2 && run.playing && !run.retry
     if (rearView && peek < 0.01) peekSide = blue.x > 0 ? -1 : 1
     peek = damp(peek, +rearView, 8.7, dt)
     const zoom = clamp(blue.speed / 21, 0, 1) * blue.tuck
+    const force = Math.min(
+      1,
+      0.82 * zoom + 0.62 * run.dive + 0.62 * run.draft + 0.48 * run.ice + 0.55 * run.carveLoad
+    )
+    pressure = damp(pressure, low || run.chase || run.retry ? 0 : force, 6.7, dt)
+    const touch = 1.6 - blue.stomp
+    const slam = low ? 0 : smooth(touch, 0, 0.15) * (1 - smooth(touch, 0.15, 1.25))
+    const impact = low ? 0 : 1 - smooth(touch, 0.035, 0.31)
+    const miss = low ? 0 : smooth(run.nearMiss, 0.43, 0.85)
+    const spring = low ? 0 : smooth(run.carveBoost, 0.12, 0.9)
     const close = smooth(Math.abs(run.gap), 4, 16)
-    const center = mix(blue.x, orange.x, (run.last ? 0.37 : 0.25) * (1 - close))
+    const duel = run.racing ? smooth(p, 0.83, 0.94) * (1 - smooth(Math.abs(run.gap), 7, 13)) : 0
+    const center = mix(blue.x, orange.x, (run.last ? 0.37 : 0.25 + 0.24 * duel) * (1 - close) * (1 - divided))
     // Only rear and rear-quarter angles in 3D. A glance tracks the pair from the side.
     const angle = incoming * 0.604
-    const lift = blue.lift
     const dist =
       6.68 +
       narrow * 2.44 -
       incoming * 0.98 -
       near * 0.61 +
-      lift * 0.5 +
+      launch * 0.62 -
+      pressure * 1.22 +
       (run.chase ? 0.42 : 0) +
-      portrait * Math.max(0, 4.8 / camera.aspect - 8)
+      portrait * Math.max(0, 4.8 / camera.aspect - 8) +
+      duel * (2.25 + narrow * 3.3) +
+      divided * 1.1
     const behind = s - dist * Math.cos(angle)
     const special = incoming
     const ahead = s + mix(13, 1.86, special)
     const x = run.releaseTime > 0 ? 0 : mix(center, (blue.x + orange.x) * 0.5, incoming)
+    const reference = viewGrade(s, i)
+    const rolling = i === 0 && s >= 175 && s <= 237
+    const groundY = rolling ? mix(reference, y, 0.22) : player.root.position.y
+    const slopeHeight = groundY + viewGrade(behind, i) - reference
+    const eye = run.chase
+      ? y + 3.96 + (surface(s, blue.x, i) - y) * 0.61 + bankRise(s, blue.x, i) * 0.55
+      : slopeHeight + 3.03 - pressure * 1.08 + duel * 0.61 - special * 1.52
     camera.position.set(
       centre(behind, i) + x * 0.84 + Math.sin(angle) * dist - blue.lean * 0.29,
-      y +
-        3.03 +
-        narrow * 0.48 +
-        drift(blue.x) * 0.55 +
-        lift * 0.56 +
-        (surface(s, blue.x, i) - height(s, i)) * 0.61 -
-        1.52 * special +
-        0.93 * Number(run.chase),
+      eye + narrow * 0.48,
       -behind
     )
     target.set(
       centre(ahead, i) + x * mix(0.52, 1, special),
-      height(ahead, i) + mix(2.07, 1.23, special) + lift * 0.64,
+      (run.chase ? height(ahead, i) : groundY + viewGrade(ahead, i) - reference) +
+        mix(2.07 - pressure * 0.48, 1.23, special),
       -ahead
     )
 
-    // In portrait a bend can put the nearer skier outside the opening two-shot.
-    if (portrait > 0) {
-      const midX = (player.root.position.x + companion.position.x) / 2
-      const midZ = (player.root.position.z + companion.position.z) / 2
-      const aim = (camera.position.z - target.z) / (camera.position.z - midZ)
-      const framed = camera.position.x + (midX - camera.position.x) * aim
-      target.x = mix(target.x, framed, portrait)
+    // Follow the selected exit until both skiers fit after the wooded split.
+    if (i === 1 && s > 419 && s < 470) {
+      const separation = Math.abs(orange.x - blue.x)
+      const lock = smooth(s, 419, 442) * (1 - smooth(s, 456, 470)) * smooth(separation, 5, 12)
+      target.x = mix(target.x, player.root.position.x + (target.x - camera.position.x) * 0.5, lock)
     }
     // Keep both skis and their landing shadows in frame on a jump.
     if (!low) {
       const pocket = run.last || i === 2 ? run.draft * (1 - launch) : 0
       camera.position.x += pocket * 1.49
-      if (run.overtaken && i < 2) {
+      if (run.overtaken && i < 2 && !divided && !crossing && !(i === 1 && s > 415 && s < 475)) {
         const sweep = run.passingSide * smooth(-run.gap, 0.25, 2.64) * (1 - smooth(-run.gap, 3.45, 6.89))
         camera.position.x -= sweep * 1.83
         target.x += sweep * 2.97
       }
-      if (launch > 0) {
-        const mid = side ? (player.root.position.x + companion.position.x) * 0.5 : player.root.position.x
-        const follow = centre(behind, i) + x + jumpSide * (3.9 - narrow * 1.32)
-        camera.position.x = mix(camera.position.x, side ? mid + 1.71 * side : follow, launch)
-        camera.position.y += launch * 1.15
-        target.lerp(new T.Vector3(mid, player.root.position.y + 0.77, -s - 2.34), launch * 0.87)
+      if (launch > 0 && !crossing) {
+        const mid = player.root.position.x
+        camera.position.x += launch * jumpSide * (2.5 - narrow * 1.82)
+        target.lerp(new T.Vector3(mid, groundY + 0.47, -s), launch * 0.87)
       }
+    }
+    if (crossing) {
+      const wide = smooth(blue.airTime, 0, 0.35) * (1 - smooth(flight, 0.61, 1))
+      const arc = low ? 0 : smooth(flight, 0.13, 0.49) * (1 - smooth(flight, 0.61, 0.93))
+      const separation = Math.abs(player.root.position.x - companion.position.x)
+      const balance = 0.5 * (1 - close) * (1 - smooth(separation, 7, 16))
+      const mid = mix(player.root.position.x, companion.position.x, balance)
+      const setback =
+        (i === 0 ? 4.92 : 5.73) +
+        3.1 * narrow +
+        Math.min(3.65, separation * 0.44) +
+        (low ? 0 : 0.44 * arc) -
+        balance * run.gap * 0.53
+      // Look down across the bridge first, then rise into a skyline silhouette.
+      // Bias towards the leading lane. Looking across from the opposite
+      // shoulder would project the rear skier directly over the leader.
+      const truck = low ? 0 : wing * clamp(run.gap / 2.6, -1, 1) * (1.68 + arc * 1.9)
+      camera.position.lerp(new T.Vector3(mid + truck, groundY + 3.34 - 3.73 * arc, -s + setback), wide)
+      target.lerp(new T.Vector3(mid, groundY - 0.83 + arc * 1.82, -s - run.gap * balance), wide)
+    }
+    if (divided > 0) {
+      // Stay outside the trees on the rider's chosen side, including in mid-air.
+      const side = run.playerSide
+      const spread = island(behind)
+      camera.position.x = mix(camera.position.x, centre(behind, i) + side * (7.65 + 1.2 * launch), spread)
+      camera.position.y += divided * 0.84
+      target.x = mix(target.x, centre(ahead, i) + side * 7.36 * island(ahead), divided)
     }
     if (i === 2 && !run.retry) {
       const shoulder = s - 4.92 - narrow
@@ -547,7 +672,33 @@ export async function slope(canvas: HTMLCanvasElement) {
         new T.Vector3(centre(mid, i) + mix(blue.x, orange.x, 0.4), height(mid, i) + 1.09, -mid),
         peek
       )
-      camera.position.y = Math.max(camera.position.y, height(-camera.position.z, i) + 2.53)
+      camera.position.y = Math.max(camera.position.y, height(-camera.position.z, i) + 1.8)
+    }
+    // Move to a rear quarter when Xiaoman rises and turns a shoulder.
+    if (run.racing && !low) {
+      const seen =
+        (1 - smooth(Math.abs(blue.x - orange.x), 3.3, 7.2)) * (1 - smooth(Math.abs(run.gap), 3, 7.5))
+      glanceShot = damp(glanceShot, run.glance * seen, 4.3, dt)
+      const amount = glanceShot * (1 - launch) * (1 - divided) * (1 - peek)
+      if (amount > 0.001) {
+        const xMid = (player.root.position.x + companion.position.x) / 2
+        const focus = s + run.gap * 0.5
+        const d = 4.7 + narrow * 3.7
+        camera.position.lerp(new T.Vector3(xMid + 2.7, height(focus - d, i) + 1.78, -focus + d), amount)
+        target.lerp(new T.Vector3(xMid, height(focus, i) + 1.28, -focus), amount)
+      }
+    }
+    if (i === 2 && !run.retry) {
+      const cam = -camera.position.z
+      const middle = centre(cam, i)
+      for (const lamp of nightPosts) {
+        const weight = 1 - smooth(Math.abs(cam - lamp), 3, 11)
+        camera.position.x = mix(
+          camera.position.x,
+          middle + clamp(camera.position.x - middle, -3.04, 3.04),
+          weight
+        )
+      }
     }
     if (run.chase && run.shot === 'approach') {
       const reach = 0.41 * (1 - smooth(run.gap, 2.7, 8.35))
@@ -560,17 +711,34 @@ export async function slope(canvas: HTMLCanvasElement) {
     if (!low) {
       const jolt = run.impact + blue.landing * 0.55
       camera.position.y += 0.083 * jolt * Math.sin(42 * t)
-      camera.position.x += 0.05 * jolt * Math.cos(38 * t)
+      camera.position.x += 0.05 * jolt * Math.cos(38 * t) + run.nearSide * miss * 0.046 * Math.sin(t * 69)
+      camera.position.y += impact * (-0.38 + 0.064 * Math.cos(touch * 78))
     }
     if (run.retry) {
       const at = companion.position
       camera.position.set(at.x + 1.95, at.y + 1.81, at.z + 4.8 + narrow * 1.2)
       target.set(at.x, at.y + 0.934, at.z)
+      if (!low) {
+        const rewind = smooth(run.braking, 0.72, timing.retry)
+        const pos = mix(orange.s, run.finalBend, rewind)
+        camera.position.lerp(
+          new T.Vector3(centre(pos - 8, i), height(pos - 8, i) + 5, -pos + 8),
+          smooth(rewind, 0, 0.24)
+        )
+        target.lerp(new T.Vector3(centre(pos + 5, i), height(pos + 5, i), -pos - 5), smooth(rewind, 0, 0.24))
+      }
     }
-    camera.fov =
-      53 +
-      12 * narrow +
-      (low ? 0 : 5.86 * zoom + 4.2 * run.kick + run.draft * 3.34 + run.ice * 4.74 - 4 * run.impact)
+    camera.fov = run.chase
+      ? 53 +
+        12 * narrow +
+        (low ? 0 : 5.86 * zoom + 4.2 * run.kick + run.draft * 3.34 + run.ice * 4.74 - 4 * run.impact)
+      : 53 +
+        12 * narrow +
+        3.1 * duel +
+        (1 - 0.57 * narrow) *
+          ((23 * pressure + 3.4 * spring + 2.7 * miss) * (1 - launch * 0.37) +
+            16 * slam +
+            (low ? 0 : 4.2 * run.kick - 4 * run.impact))
     // The two braking shots travel with the bindings on the actual incline.
     if (run.shot === 'wedge' || run.shot === 'skis') {
       const boot = player.root.position
@@ -611,9 +779,26 @@ export async function slope(canvas: HTMLCanvasElement) {
       target.set(pivot + passing * (1.08 + 2.09 * narrow), height(s + 4.52, i) + 0.85, -s - 4.52)
       camera.fov = 56 + narrow * 15 + passing * (10 + 11 * narrow)
     }
+    if ((run.racing || run.last) && !run.retry && camera.aspect < 1) {
+      // Frame the pair when space permits. At the fork keep the rider in the middle third.
+      const { x, z } = camera.position
+      const heading = Math.atan2(target.x - x, z - target.z)
+      const aim = (p: T.Vector3) => Math.atan2(p.x - x, z - p.z)
+      const rider = aim(player.root.position)
+      const half = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)
+      const shared = 0.5 * (1 - close) * (1 - divided)
+      const middle = mix(rider, aim(companion.position), shared)
+      const bias = clamp(mix(middle, heading, 0.12) - rider, -half * 0.55, half * 0.55)
+      const angle = mix(heading, rider + bias, 1 - smooth(camera.aspect, 0.56, 1))
+      const distance = Math.hypot(target.x - x, target.z - z)
+      target.x = x + Math.sin(angle) * distance
+      target.z = z - Math.cos(angle) * distance
+    }
     camera.lookAt(target)
     if (!low) {
-      if (run.shot === 'approach') camera.rotateZ(-0.047 * blue.lean)
+      if (run.chase && run.shot === 'approach') camera.rotateZ(-0.047 * blue.lean)
+      if (!run.chase && !run.retry)
+        camera.rotateZ(-blue.lean * (0.048 + pressure * 0.082) * (1 - launch) + run.nearSide * miss * 0.013)
       if (run.shot === 'skis') camera.rotateZ(-0.068)
     }
     camera.updateProjectionMatrix()
@@ -636,6 +821,13 @@ export async function slope(canvas: HTMLCanvasElement) {
         : (zoom * (run.last ? 0.69 : 0.5) + 0.54 * run.draft + 0.54 * run.ice) * (1 - 0.83 * grip) +
           run.tension * 0.19 +
           0.28 * run.kick
+    post.u.rush.value =
+      low || run.retry || run.chase
+        ? 0
+        : Math.min(1, pressure * 0.37 + slam * 0.84 + miss * 0.57 + spring * 0.56) * (1 - 0.93 * launch)
+    post.u.travel.value = s
+    post.u.flow.value.set(0.5 - blue.lean * 0.08, 0.535 - run.dive * 0.05)
+    if (!run.chase) post.u.speed.value *= 1 - 0.86 * launch
     if (run.chase && run.shot !== 'approach') {
       post.u.speed.value = 0
       post.u.fog.value = 0

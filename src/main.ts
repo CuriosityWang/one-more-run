@@ -1,6 +1,6 @@
 import './style.css'
 import { gripFrames as g } from './grip'
-import { Run, type Change } from './race'
+import { Run, paceScale, type Change } from './race'
 import { clamp, smooth, random } from './course'
 import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
@@ -34,9 +34,13 @@ let run: Run,
   photoTime = 0
 let lastFrame = 0,
   retryTime = 0,
-  passedAt = 0
+  passedAt = 0,
+  calledAt = 0
 let launchAge = -1
 let gripping = false
+// Preserve quick taps and lip releases between animation frames.
+let tuckDown = false,
+  tuckUp = false
 let pressing = false,
   starting = false
 let drag: { id: number; start: number; origin: number; target: number } | undefined
@@ -160,6 +164,7 @@ function clearInput() {
   keys.clear()
   drag = undefined
   pressing = false
+  tuckDown = tuckUp = false
   gripping = false
   tuck.classList.remove('held')
 }
@@ -181,13 +186,14 @@ async function start() {
   if (!world) return
   enter(0)
 }
-function begin(index: number) {
-  run = new Run(index)
+function begin(index: number, retries = 0) {
+  run = new Run(index, retries)
+  tuckDown = tuckUp = false
   retryTime = 0
-  passedAt = 0
+  passedAt = calledAt = 0
   showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
   world.begin(run)
-  music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
+  if (!retries) music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
   updateHUD()
   world.draw(run, 0, false)
 }
@@ -405,16 +411,21 @@ function updateHUD() {
     grab = false,
     blue = false
   if (run.racing) {
-    if (run.retry)
+    if (run.calling && !calledAt && t >= 3 && !run.retries) calledAt = t
+    if (run.retry) {
       call =
-        run.blue.tuck > 0.15
-          ? ['弯里有冰！再来！', '有本事上跳台！', '跟紧我，出弯再超！'][run.index]
-          : taunts[run.index]
-    else if (run.index === 0 && t < 4.9)
+        run.index === 2 ? '再来！跟紧我！' : run.blue.tuck > 0.15 ? '你放水啊！再来！' : taunts[run.index]
+    } else if (run.retries && t < 2.7) {
+      if (run.assisted) hint = touch ? '按住「俯身」加速' : '按住空格俯身加速'
+      else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
+      else if (run.index === 1) hint = '左边跳台，落地往右'
+    } else if (calledAt && t - calledAt < 1.22) call = '喂！人呢？'
+    else if (!run.retries && run.index === 0 && t < 4.9)
       hint = touch ? '横向拖动转向　按住「俯身」加速' : '← → 转向　按住空格俯身加速'
     else if (run.index === 1 && t < 2.6) call = '十三年了，这回该我赢了吧！'
     else if (run.index === 2 && t >= 0.5 && t < 2.4) call = '老伙计，还能滑吗？'
-    else if (run.index === 2 && run.fraction > 0.58 && run.fraction < 0.82) call = '老东西，腰还行不行啊！'
+    else if (!run.retries && run.index === 2 && run.fraction > 0.46 && run.fraction < 0.56)
+      call = '老东西，腰还行不行啊！'
     else if (
       passedAt &&
       t - passedAt >= (run.index === 0 ? 0.18 : 0) &&
@@ -454,8 +465,8 @@ function updateHUD() {
   }
 }
 function event(e: Change) {
-  music.action(e)
-  if (e === 'pass') passedAt = run.time
+  music.action(e, run)
+  if (e === 'pass' && !passedAt && !run.retries) passedAt = run.time
   if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
   if (e === 'line') cut(() => scene(chapters[run.index]))
@@ -468,7 +479,7 @@ function raceTick(dt: number) {
     run.brake(dt)
     world.draw(run, dt, false)
     retryTime += dt
-    if (retryTime >= timing.retry - 0.1) enter(run.index, true)
+    if (retryTime >= timing.retry - 0.1) cut(() => begin(run.index, run.retries + 1))
     return
   }
   const input = {
@@ -479,12 +490,15 @@ function raceTick(dt: number) {
       1
     ),
     tuck: keyHeld(),
+    pressed: tuckDown,
+    released: tuckUp,
     grab: gripping || keys.has('KeyE')
   }
-  let left = dt
+  let left = run.racing && run.playing ? dt * paceScale : dt
   while (left > 1e-7 && !run.done) {
     const part = Math.min(1 / 90, left)
     run.tick(part, input, event)
+    input.pressed = input.released = tuckDown = tuckUp = false
     left -= part
   }
   if (run.chase) {
@@ -687,10 +701,12 @@ function boot() {
   tuck.onpointerdown = (e) => {
     if (paused || (mode !== 'race' && !(mode === 'story' && canRespond(photo, photoTime)))) return
     tuck.setPointerCapture(e.pointerId)
+    if (!keyHeld()) tuckDown = true
     pressing = true
     respond()
   }
   tuck.onlostpointercapture = () => {
+    if (pressing && !keys.has('Space')) tuckUp = true
     pressing = false
   }
   play.onpointerdown = (e) => {
@@ -728,6 +744,7 @@ function boot() {
     if (k === 'Enter' && document.activeElement instanceof HTMLButtonElement) return
     if (k === 'Space' || k === 'Enter' || k.startsWith('Arrow')) e.preventDefault()
     if (e.repeat || keys.has(k)) return
+    if (k === 'Space' && !pressing) tuckDown = true
     keys.add(k)
     if (k === 'Space' || k === 'Enter') {
       if (mode === 'title') void start()
@@ -736,7 +753,9 @@ function boot() {
       } else if (mode === 'story') accept()
     }
   })
-  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  window.addEventListener('keyup', (e) => {
+    if (keys.delete(e.code) && e.code === 'Space' && !pressing) tuckUp = true
+  })
   window.addEventListener('blur', () => {
     if (mode === 'race' && !transition && !paused) dialog(true)
     else clearInput()

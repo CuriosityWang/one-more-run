@@ -88,6 +88,7 @@ export class Score {
   private noise!: AudioBuffer
   private air!: GainNode
   private carve!: GainNode
+  private snowContact!: GainNode
   private sides!: StereoPannerNode
   private edge!: BiquadFilterNode
   private rumble!: BiquadFilterNode
@@ -180,8 +181,10 @@ export class Score {
     const wind = layer(280, 'lowpass'),
       ice = layer(1450, 'bandpass')
     this.sides = ac.createStereoPanner()
+    this.snowContact = ac.createGain()
+    this.snowContact.connect(this.out)
     ice.g.disconnect()
-    ice.g.connect(this.sides).connect(this.out)
+    ice.g.connect(this.sides).connect(this.snowContact)
     this.air = wind.g
     this.carve = ice.g
     this.rumble = wind.f
@@ -320,7 +323,7 @@ export class Score {
     v.gain.setValueAtTime(0, start)
     v.gain.linearRampToValueAtTime(peak, start + 0.012)
     v.gain.exponentialRampToValueAtTime(0.0001, start + seconds)
-    s.connect(f).connect(v).connect(this.out)
+    s.connect(f).connect(v).connect(this.snowContact)
     s.start(start, this.rnd())
     s.stop(start + seconds)
   }
@@ -365,6 +368,7 @@ export class Score {
                 : 0.034
     this.song.gain.setTargetAtTime(rest ? 0 : next === 'victory' ? 0.97 : 1.22, t, white ? 0.012 : 0.06)
     this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
+    this.snowContact.gain.setValueAtTime(1, t)
     this.carve.gain.setTargetAtTime(0, t, white ? 0.012 : 0.092)
     this.air.gain.setTargetAtTime(wind, t, white ? 0.028 : 0.12)
     this.rumble.frequency.setTargetAtTime(next === 'chase' ? 377 : 209, t, 0.16)
@@ -474,7 +478,29 @@ export class Score {
     this.scrape(1444, 0.68, 0.31, 0.057)
     this.scrape(543, 0.54, 0.22, 0.15)
   }
-  action(event: Change) {
+  // Sweep the existing wind buffer past the ear on the obstacle side.
+  private flyBy(side: number) {
+    const ac = this.ac!,
+      t = ac.currentTime
+    const wind = ac.createBufferSource(),
+      band = ac.createBiquadFilter()
+    const level = ac.createGain(),
+      pan = ac.createStereoPanner()
+    wind.buffer = this.noise
+    band.type = 'bandpass'
+    band.Q.value = 1.25
+    band.frequency.setValueAtTime(1150, t)
+    band.frequency.exponentialRampToValueAtTime(4700, t + 0.073)
+    band.frequency.exponentialRampToValueAtTime(420, t + 0.32)
+    pan.pan.setValueAtTime(side * 0.31, t)
+    pan.pan.linearRampToValueAtTime(side * 0.96, t + 0.105)
+    level.gain.setValueAtTime(0, t)
+    level.gain.linearRampToValueAtTime(0.32, t + 0.074)
+    level.gain.exponentialRampToValueAtTime(0.0001, t + 0.34)
+    wind.connect(band).connect(level).connect(pan).connect(this.out)
+    wind.start(t, 0, 0.35)
+  }
+  action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
       case 'ice':
@@ -493,11 +519,24 @@ export class Score {
         this.scrape(1382, 0.54, 0.184)
         this.scrape(452, 0.48, 0.144, 0.052)
         break
+      case 'near':
+        this.flyBy(run.nearSide)
+        break
+      case 'carve':
+        this.scrape(2450, 0.23, 0.19)
+        break
+      case 'stomp':
+        this.sound('timpani', 0.39, 0.78)
+        this.scrape(185, 0.47, 0.48)
+        this.scrape(2940, 0.29, 0.28, 0.021)
+        this.scrape(720, 0.61, 0.23, 0.064)
+        break
       case 'launch':
         this.scrape(988, 0.25, 0.19)
         this.scrape(367, 0.65, 0.169, 0.085)
         break
       case 'land':
+        if (run.blue.stomp) break
         this.scrape(159, 0.365, 0.386)
         this.scrape(629, 0.55, 0.211, 0.035)
         this.scrape(1303, 0.293, 0.088, 0.15)
@@ -684,11 +723,28 @@ export class Score {
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
       const touch = run.tension
-      const air = smooth(run.blue.lift, 0.04, 0.85)
+      const air = smooth(run.blue.lift, 0.04, 0.6)
       const fast = run.ice + run.draft
-      this.sides.pan.setTargetAtTime(-run.blue.lean * 0.46, t, 0.091)
+      const beside = run.racing
+        ? (1 - smooth(Math.abs(run.gap), 1, 4)) * (1 - smooth(Math.abs(run.orange.x - run.blue.x), 2.5, 6))
+        : 0
+      this.sides.pan.setTargetAtTime(
+        -run.blue.lean * 0.46 + beside * 0.36 * Math.sign(run.orange.x - run.blue.x),
+        t,
+        0.091
+      )
+      // Cut the continuous edge and short snow transients together at liftoff.
+      this.snowContact.gain.setValueAtTime(1 - air, t)
       this.carve.gain.setTargetAtTime(
-        force * (1 - air) * (0.026 + 0.056 * lean + touch * 0.062 + 0.021 * fast + 0.019 * run.powder),
+        force *
+          (0.026 +
+            0.056 * lean +
+            touch * 0.062 +
+            0.021 * fast +
+            0.019 * run.powder +
+            0.027 * beside +
+            0.031 * run.carveLoad +
+            0.026 * run.blue.stomp),
         t,
         0.05
       )
@@ -698,12 +754,19 @@ export class Score {
         0.132
       )
       this.air.gain.setTargetAtTime(
-        0.041 + force * 0.106 + (run.chase ? 0.093 : 0) + touch * 0.059 + 0.029 * fast + 0.043 * air,
+        0.041 +
+          force * 0.106 +
+          (run.chase ? 0.093 : 0) +
+          touch * 0.059 +
+          0.029 * fast +
+          0.078 * air +
+          0.038 * run.dive +
+          0.04 * run.nearMiss,
         t,
         0.127
       )
       this.rumble.frequency.setTargetAtTime(
-        191 + force * 221 + touch * 227 + Math.sin(age * 2.1) * 48 + 144 * fast + 100 * air,
+        191 + force * 221 + touch * 227 + Math.sin(age * 2.1) * 48 + 144 * fast + 796 * air + 149 * run.dive,
         t,
         0.11
       )
@@ -713,9 +776,10 @@ export class Score {
         this.scrape(803, 0.18, 0.044, 0.056)
         this.nextRasp = t + 0.242 + this.rnd() * 0.202
       }
+      if (run.racing) this.ensemble.gain.setTargetAtTime(1 + 0.54 * air, t, 0.14)
       if (run.last)
         this.ensemble.gain.setTargetAtTime(
-          (0.55 + 0.71 * run.closeness) * (0.73 + 0.39 * run.fraction),
+          (0.55 + 0.71 * run.closeness) * (0.73 + 0.39 * run.fraction + 0.32 * air),
           t,
           0.217
         )

@@ -189,7 +189,10 @@ export function vignette() {
     night: { value: 0 },
     memory: { value: 0 },
     era: { value: -1 },
-    speed: { value: 0 }
+    speed: { value: 0 },
+    rush: { value: 0 },
+    travel: { value: 0 },
+    flow: { value: new T.Vector2() }
   }
   scene.add(
     new T.Mesh(
@@ -201,7 +204,8 @@ export function vignette() {
       varying vec2 p;
       uniform sampler2D image;
       uniform vec2 pixel;
-      uniform float sunset,cold,night,memory,speed,fog,era;
+      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel;
+      uniform vec2 flow;
       ${noise}
       void main(){
         vec2 q=gl_FragCoord.xy;
@@ -240,9 +244,20 @@ export function vignette() {
         }
         c*=1.-vignette*smoothstep(.3,.81,radius)*(1.-memory);
         c+=grain*(sparkle-.5+.46*(brush(q*.37)-.5)+.34*(brush(q*.107)-.5));
+        if(rush>.01){
+          vec2 axis=p-flow;
+          float edgeMask=smoothstep(.28,.51,max(abs(p.x-.5),abs(p.y-.5)));
+          float bearing=atan(axis.y,axis.x)*102.;
+          float seed=hash(vec2(floor(bearing),.74));
+          float run=fract(length(axis)*1.32+seed*17.-travel*(.071+seed*.065));
+          float tail=smoothstep(.0,.19,run)*(1.-smoothstep(.19,.27,run));
+          float width=max(.13,.67*fwidth(bearing));
+          float brushTip=(.13/width)*(1.-smoothstep(.0,width,abs(fract(bearing)-.5)));
+          c+=rush*edgeMask*tail*brushTip*smoothstep(.36,1.,seed)*.67;
+        }
         if(speed>.01){
           float streak=pow(hash(vec2(floor(atan(p.y-.5,p.x-.5)*230.))),12.);
-          c+=speed*.231*smoothstep(.24,.59,radius)*streak;
+          c+=speed*(.231-.152*rush)*smoothstep(.24,.59,radius)*streak;
         }
         if(fog>.001){
           float snowCloud=brush(uv*vec2(6.,5.)+vec2(fog*.38,.3));

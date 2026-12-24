@@ -21,7 +21,7 @@ const GAME_CONFIG = {
   gameDescription: {
     gameName: '再来一次',
     gameIntro:
-      '约两分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、腾空卡位、雪夜吃尾流、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手说出「再来一次」。',
+      '约两分半钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、林间选路、飞越木桥、压弯爆冲、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手说出「再来一次」。',
     orientation: 'landscape',
     thirdPartyLibraries: ['three'],
     visualTheme:
@@ -205,17 +205,7 @@ async function buildReadableGameJs(audioNames) {
       'var downhill = { period: 260, grade: -0.252, tree: 135, tear: 9 };',
       'var downhill = { period: 260, grade: -0.252, tree: cfgNum("grabTreeDistance", 135, 100, 170), tear: 9 };'
     )
-    .replace(
-      /var runs = \[\s*\{ name: "白桦坡", age: 11, length: 270, pace: 21\.25 \},\s*\{ name: "落日岭", age: 24, length: 310, pace: 24\.44 \},\s*\{ name: "暮松镇", age: 61, length: 300, pace: 23\.1 \},\s*\{ name: "旧雪道", age: 74, length: 260, pace: 0 \},\s*\{ name: "白桦坡", age: 74, length: 620, pace: 24\.2 \}\s*\];/,
-      `var paceScale = cfgNum("paceScale", 1, 0.85, 1.15);
-var runs = [
-  { name: "白桦坡", age: 11, length: 270, pace: 21.25 * paceScale },
-  { name: "落日岭", age: 24, length: 310, pace: 24.44 * paceScale },
-  { name: "暮松镇", age: 61, length: 300, pace: 23.1 * paceScale },
-  { name: "旧雪道", age: 74, length: 260, pace: 0 },
-  { name: "白桦坡", age: 74, length: 620, pace: 24.2 * paceScale }
-];`
-    )
+    .replace('var paceScale = 1;', 'var paceScale = cfgNum("paceScale", 1, 0.85, 1.15);')
     .replace(/this\.out\.gain\.value = 0\.76;/g, 'this.out.gain.value = masterVol;')
     .replace(
       /this\.enabled && !this\.paused \? 0\.76 : 0/g,
@@ -395,7 +385,7 @@ function buildReadme(artFiles, audioFiles) {
 | \`sprint_blue.webp\` | \`sprint_blue\` | 终点前 36 号冲刺特写 |
 | \`sprint_orange.webp\` | \`sprint_orange\` | 终点前 35 号冲刺特写 |
 | \`rejuv_old.webp\` | \`rejuv_old\` | 终局逆龄插切①（25%）：74 岁黑衣咬牙狂追 vs 小满挑衅坏笑 |
-| \`rejuv_youth.webp\` | \`rejuv_youth\` | 终局逆龄插切②（55%）：24 岁黑发双人腾空对视大笑 |
+| \`rejuv_youth.webp\` | \`rejuv_youth\` | 终局逆龄插切②（云海飞跃最高点）：24 岁黑发双人腾空对视大笑 |
 | \`rejuv_kid.webp\` | \`rejuv_kid\` | 终局逆龄插切③（78%）：11 岁正面阳光冲刺大笑 |
 | \`finish_wait.webp\` | \`finish_wait\` | 终局等待帧：小满赢了大笑但未举手，阿川双手扶膝等玩家主动按下空格 |
 | \`finish.webp\` | \`finish\` | 终局举手爆发帧（与 \`finish_wait\`、\`silence\` 像素级同机位） |
@@ -413,7 +403,7 @@ function buildReadme(artFiles, audioFiles) {
 
 1. **严禁破坏终局匹配剪辑与 800ms 绝对静音**：\`finish_wait\` → 玩家按空格举手（\`finish\` 持续 \`1.05s\`）→ **在静音的 0.8 秒内从右向左叠化到** \`silence\`；同时 \`music.hardCut()\` 必须在混响总线**之后**的 \`master\` 节点 8ms 内切死全部尾音，强制保持 \`0.8s\` 绝对真空，\`2.0s\` 出抽泣，\`2.8s\` 逐字出现「……再来一次。」。
 2. **严禁恢复街机 HUD**：保持电影级无 HUD 画面，禁止加回速度表（KM/H）、旗门计分、顶部进度条、冲线秒差或逆龄年份文字弹窗。
-3. **严禁破坏胜负铁律与防放水机制**：前 3 关必须由阿川获胜才进入过场（摆烂落败触发小满嘲讽并 1.2s 无缝重滑）；第 5 关必须保留小满真实抢跑 1.2s 领先，玩家拼命吃尾流/切内线可追到并肩腾空，但最终小满仍率先过线。
+3. **严禁破坏胜负铁律与防放水机制**：前 3 关必须由阿川获胜才进入过场（落后时小满在红线前急停，1.2 秒后回到末弯，连续两次失手后按住俯身获得转向辅助）；第 5 关必须保留小满真实抢跑 1.2s 领先，玩家拼命吃尾流/切内线可追到并肩腾空，但最终小满仍率先过线。
 4. **严禁在追棺材抓握段弹出「请松开空格」或失败重来**：必须同时接住玩家“主动提前松手（\`release\`）”与“死按到底被惯性撕脱（\`torn\`）”两条路径。
 5. **严禁修改 3D 机位去拍人物正面特写**：所有面部表情与逆龄演技均由 2D 原画帧承担，3D 仅负责背影/侧后追尾、过肩看巨树与葬礼履带车脱钩实时演出。
 6. **保留启动图片 \`img.decode()\` 预解码与独立 \`#answer\` 图层**：确保终局 \`finish_wait → finish → silence\` 切换零白闪、零掉帧。
@@ -422,10 +412,11 @@ function buildReadme(artFiles, audioFiles) {
 
 ## 5. 操作与快速验收清单
 
+- 俯身上坡，在台沿松键弹射，空中转向或再按俯身做动作。落地时按住俯身可爆冲，一直按住也能自动起跳。深压弯后回正、贴近路边物体和小满均能提速。
 - **操作**：\`← / →\` 或 \`A / D\`（触屏横向拖动）转向；按住 \`空格\`（触屏右下按钮）俯身加速或重逢应战，按住 E 抓住雪橇，松开 E 放手；\`P / Esc\` 暂停；\`M\` 静音；\`F\` 全屏；第 3 关可按住 \`R\` 回头看小满。
 - **验收**：
   1. 封面点击「开始滑雪」有声音、无控制台报错；
-  2. 前 3 关松手不操作会被小满嘲讽重滑，认真切内冰/躲卡位上跳台/绕侧枝吃尾流可漂亮反超；
+  2. 前三关试滑蓝冰、林间两条分路与雪夜尾流。落后时只重滑末弯，连续失手两次后按住俯身可辅助过弯，松手仍需重滑。
   3. 葬礼 12 镜含 3D 履带车脱钩特写，按「追上去！」播放 3 镜换板出发；
   4. 第 4 关绕雪堆追近雪橇，按住 E（触屏按住「抓住」）抓握约 5.9 秒，巨树从雪橇上方清晰逼近，两条分支都要让金色丝带随雪橇走树左侧，阿川撑双杖走右侧。过白后先是阿川怔住 1.1 秒，再由 35 号竖起食指问「再来一次？」。玩家重新按住空格或按住「俯身」后触发抢跑。
   5. 第 5 关小满抢跑，3 次雪雾扫屏插切（\`rejuv_old → rejuv_youth → rejuv_kid\`）流畅无闪屏，终点前并肩腾空后小满险胜；
