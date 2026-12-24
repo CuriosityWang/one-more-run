@@ -414,7 +414,9 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     landing = 0,
     plow = 0,
     effort = 0,
-    trick = 0
+    trick = 0,
+    stumble = 0,
+    linked = 0
   ) {
     const kid = 1 - smooth(age, 11, 23),
       old = smooth(age, 40, 74),
@@ -480,7 +482,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         0.065 * grip +
         bounce * 0.65 +
         grip * strain * 0.022 * Math.cos(t * 32)
-      : mix(1.01 - fold + bounce - 0.066 * airborne - 0.16 * landing, 0.595, grab)
+      : mix(1.01 - fold + bounce - 0.066 * airborne - 0.16 * landing - 0.088 * stumble, 0.595, grab)
     // The legs dig in first. As the pull grows his upper body is dragged forwards.
     const brace = grip * (1 - strain)
     pelvis.position.set(0.097 * turn, h - 0.038 * brace, 0.145 * glide + 0.067 * tuck + 0.072 * brace)
@@ -494,7 +496,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     upper.rotation.x = mix(upper.rotation.x, -0.82 + 0.17 * brace + 0.039 * Math.sin(t * 27) * strain, grip)
     upper.rotation.x = mix(upper.rotation.x, -0.97, grab)
     upper.rotation.y = grip * 0.41 + (blue ? 0 : 0.26 * look) + 0.21 * grabSide * grab
-    upper.rotation.z = mix(-turn * 0.392, -0.27 * grabSide, grab)
+    upper.rotation.z = mix(-turn * 0.392, -0.27 * grabSide, grab) + 0.48 * stumble
+    upper.rotation.x -= stumble * 0.2
     if (mourning) {
       mourningScarf.mesh.position.set(0, 0.633, 0.062)
       mourningScarf.mesh.rotation.x = -upper.rotation.x
@@ -537,8 +540,15 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       )
       arm.visible = !mourning
       sleeve.visible = forearm.visible = glove.visible = joint.visible = mourning && !plow
-      arm.rotation.z += s * (1.01 * airborne + 0.09 * kid)
-      arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48
+      // Carry the preceding landing push into a wider reach on the second crest.
+      const wave = linked * (1 - grab)
+      arm.rotation.z += s * (1.01 * airborne + 0.09 * kid + wave * (s === grabSide ? 0.94 : 0.27))
+      arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48 - wave * 0.52
+      // Recover the balance with one pole planted, the opposite arm out.
+      if (stumble) {
+        arm.rotation.z += (s > 0 ? 1.27 : -0.37) * stumble
+        arm.rotation.x += s * 0.82 * stumble
+      }
       if (grab && s === grabSide) {
         const edge = skis.localToWorld(a.set(s * 0.284, 0.078, -0.625))
         const direction = upper.worldToLocal(edge).sub(arm.position)

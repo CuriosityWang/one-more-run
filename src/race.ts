@@ -16,6 +16,8 @@ import {
   jumps,
   lipWeight,
   memoryJumps,
+  nightJump,
+  type Jump,
   mix,
   nightLine,
   nightPosts,
@@ -34,17 +36,17 @@ import { timing } from './story.ts'
 // scales turn windows, drafting and jumps. The memory sequence keeps its own clock.
 export const paceScale = 1
 export const runs = [
-  { name: '白桦坡', age: 11, length: 450, pace: 23.1 },
-  { name: '落日岭', age: 24, length: 710, pace: 26.7 },
-  { name: '暮松镇', age: 61, length: 550, pace: 25.75 },
+  { name: '白桦坡', age: 11, length: 654, pace: 23.1 },
+  { name: '落日岭', age: 24, length: 1070, pace: 26.7 },
+  { name: '暮松镇', age: 61, length: 668, pace: 25.75 },
   { name: '旧雪道', age: 74, length: 260, pace: 0 },
-  { name: '白桦坡', age: 74, length: 620, pace: 24.66 * paceScale }
+  { name: '白桦坡', age: 74, length: 752, pace: 24.66 * paceScale }
 ] as const
 // Each look starts before the next attack. The same gesture lasts longer at 61.
 const challenges = [
-  [116, 317],
-  [122, 228, 428, 550],
-  [140, 353]
+  [136, 327, 521],
+  [122, 228, 428, 550, 690, 910],
+  [140, 341, 471]
 ]
 const lookSeconds = [0.91, 0.77, 1.53]
 
@@ -59,7 +61,7 @@ export interface Input {
 export const inserts = [
   { at: 0.25, duration: 1.4, event: 'cutin_old', art: 'rejuv_old' },
   { at: 'apex', duration: 1.5, event: 'cutin_youth', art: 'rejuv_youth' },
-  { at: 0.78, duration: 1.6, event: 'cutin_kid', art: 'rejuv_kid' }
+  { at: 0.73, duration: 1.6, event: 'cutin_kid', art: 'rejuv_kid' }
 ] as const
 type Insert = (typeof inserts)[number]
 type ChasePhase = 'approach' | 'grab_ready' | 'grabbing' | 'released' | 'white'
@@ -120,6 +122,8 @@ export class Skier {
   spin = 0
   trick = 0
   stomp = 0
+  private flightCap = 0
+  linked = false
   private takeoffY = 0
   private takeoffSpeed = 0
   private verticalSpeed = 0
@@ -146,21 +150,24 @@ export class Skier {
     this.speed += amount
     this.extra += amount
   }
-  private launch(index: number, s: number, hit: number, pop: boolean) {
+  private launch(index: number, lip: Jump, hit: number, pop: boolean) {
+    const s = lip.s
+    const cliff = cliffs[index].find((c) => c.s === s)
+    // A landing push that reaches the next lip carries into its ballistic arc.
+    this.linked = this.stomp > 0
+    this.stomp = 0
     this.pop = pop
     this.launchS = s
     this.takeoffY = surface(s, this.x, index)
     this.takeoffSpeed = this.speed
-    const big = cliffs[index]?.s === s
-    const duration = big ? (index === 0 ? 1.485 : index === 1 ? 2.035 : 1.98) : 0.98 * Math.sqrt(hit)
-    this.airDuration = duration
+    this.flightCap = cliff?.maxFlight ?? 0
+    this.airDuration = cliff?.flight ?? ((lip.flight ?? 0.98) + (this.linked ? 0.12 : 0)) * Math.sqrt(hit)
     this.styleAt = -1
     this.setTrajectory(index)
   }
   private setTrajectory(index: number) {
     if (this.pop) {
-      const ceiling = index === 0 ? 1.59 : index === 1 ? 2.34 : 2.17
-      this.airDuration = Math.min(ceiling, this.airDuration * 1.22)
+      this.airDuration = Math.min(this.flightCap || 1.65, this.airDuration * 1.22)
     }
     // Solve the launch velocity for the expected downslope landing. After takeoff
     // gravity is constant and the actual ground intersection decides touchdown.
@@ -184,7 +191,7 @@ export class Skier {
   advance(dt: number, elapsed: number, index: number, pop: boolean, tucked: boolean) {
     const before = this.s
     this.boost(this.thrust * smooth(this.stomp, 0, 1.53))
-    if (this.airDuration && cliffs[index]?.s === this.launchS) {
+    if (this.airDuration && (this.flightCap || this.linked)) {
       this.speed = this.takeoffSpeed
       this.extra = 0
     }
@@ -197,7 +204,7 @@ export class Skier {
       if (before >= lip.s || this.s < lip.s) continue
       const hit = lipWeight(lip, this.x)
       if (hit < 0.12) continue
-      this.launch(index, lip.s, hit, pop)
+      this.launch(index, lip, hit, pop)
       airDt = (this.s - lip.s) / this.speed
       tookOff = true
       break
@@ -219,6 +226,7 @@ export class Skier {
         this.stomp = 1.6
         this.boost(this.thrust)
       }
+      this.linked = false
       this.airTime = this.airDuration = this.pitch = this.trick = this.spin = 0
       this.landing = 1
     }
@@ -248,6 +256,7 @@ export class Run {
   private nextChallenge = 0
   private turnedAt = -10
   private lastCall = -10
+  private slippedAt = -10
   private reserveUntil = 0
   private attack = 0
   private banked = 0
@@ -369,6 +378,24 @@ export class Run {
     if (this.chasePhase === 'grabbing') return smooth(this.gripFrame, 54, g.caught + 2)
     return 0
   }
+  // One short, smooth hold over each scenic crossing. The portrait in the
+  // cloud jump already holds the image, so it keeps its own clock.
+  get flightHold() {
+    const f = this.blue
+    if (!f.airDuration || this.cutin) return 0
+    const crossing = cliffs[this.index].find((c) => c.s === f.launchS)
+    if (!crossing || crossing.kind === 'cloud') return 0
+    const t = f.airTime - f.airDuration * 0.4
+    return smooth(t, -0.15, -0.055) * (1 - smooth(t, 0.065, 0.16))
+  }
+  get stumble() {
+    const t = this.time - this.slippedAt
+    return smooth(t, 0, 0.13) * (1 - smooth(t, 0.29, 0.84))
+  }
+  get teasing() {
+    const t = this.time - this.slippedAt
+    return t > 0.25 && t < 2.45
+  }
   get assisted() {
     return this.retries >= 2
   }
@@ -439,8 +466,13 @@ export class Run {
     let steer = input.target === undefined ? input.steer : clamp((input.target - me.x) * 0.64, -1, 1)
     if (this.assisted && input.tuck) {
       const s = me.s + 10
-      const guide = this.index === 0 ? iceLine(s).x : this.index === 1 ? (s < 612 ? -3.85 : 3.4) : 0
+      const guide = this.index === 0 ? iceLine(s).x : this.index === 1 ? (s < 972 ? -3.85 : 3.4) : 0
       steer = clamp(0.55 * steer + clamp((guide - me.x) * 0.51, -0.87, 0.87), -1, 1)
+    } else if (this.index === 1 && me.s > 961 && !steer && !me.airDuration) {
+      // The receiving slope is banked toward the fast line. Letting go of
+      // the arrows straightens the skis after a long airborne turn.
+      const slope = smooth(me.s, 961, 997) * (1 - smooth(me.s, 1040, 1065))
+      steer = clamp((3.4 - me.x) * 0.19, -0.53, 0.53) * slope
     } else if (this.index === 0 && !steer && this.ice > 0) {
       // The grooves hold the skier on the ice after a short key press.
       steer = clamp((iceLine(me.s + 4).x - me.x) * 0.34, -0.48, 0.48) * this.ice
@@ -594,15 +626,16 @@ export class Run {
       // Orange follows his own pace. The wake benefits the pursuing skier
       // until the two draw level and no longer shelter one another.
       const fall = 0.94 * Math.sin(t * 1.18) - 0.57 * Math.sin(t * 1.93) + 1.75 * diveAt(pal.s, i)
-      pal.speed = pace + fall + 1.12 * smooth(t, 22.6, 24.4)
+      pal.speed = pace + fall + 1.12 * smooth(t, 27.6, 29.4)
       const inside = clamp((centre(s - 12, i) + centre(s + 12, i) - 2 * centre(s, i)) * me.x * 0.42, 0, 1)
       const burst = 3.18 * Math.exp(-t / 2.18)
       const room = smooth(gap, 1.68, 6.85)
       const gain = room * (0.045 + 3.25 * this.draft + 1.52 * inside) * smooth(t, 0.5, 2.46)
       // The final descent opens into a headwind. With less shelter on his
       // shoulder, the last few metres cost more than the long chase behind him.
-      const drag = (1 - smooth(gap, 0.6, 5.75)) * smooth(s, 476, 541) * 4.35
-      const tow = (1.6 * smooth(gap, 5.1, 9.1) + 4.6 * smooth(gap, 6.9, 12)) * smooth(s, 393, 473)
+      const exposed = (1 - smooth(gap, -1.7, 1.3)) * 2.4
+      const drag = mix(exposed, (1 - smooth(gap, 0.6, 5.75)) * 4.35, smooth(s, 611, 673))
+      const tow = (1.6 * smooth(gap, 5.1, 9.1) + 4.6 * smooth(gap, 6.9, 12)) * smooth(s, 451, 531)
       const target =
         pace +
         fall -
@@ -615,15 +648,17 @@ export class Run {
         0.094 * edgeLoss
       me.speed = damp(me.speed, target, 3.65, dt)
       line = 3.46 * Math.sin(pal.s * 0.036 + 0.47)
-      line = mix(line, 1.28, smooth(pal.s, 292, 323) * (1 - smooth(pal.s, 365, 397)))
+      line = mix(line, 1.28, smooth(pal.s, 350, 381) * (1 - smooth(pal.s, 423, 455)))
     } else {
       this.challenge()
       const fall = this.dive * 3.2
       const chaseJump = i === 0 ? smooth(pal.s, 182, 210) * (1 - smooth(pal.s, 239, 254)) : 0
       const kidRush = i === 0 ? smooth(pal.s, 129, 147) * (1 - smooth(pal.s, 188, 210)) : 0
-      const kick = 4.4 * kidRush + 1.44 * chaseJump + 2.6 * Math.exp(-pal.s / 40)
-      const sprint = i === 0 ? (pal.s < 300 ? 4.45 : 3.35) : i === 1 ? 3.85 : 2.15
-      const effort = this.charge * sprint - this.glance * (this.calling ? 3.05 : 0.85)
+      const creekRunup = i === 0 ? smooth(pal.s, 348, 366) * (1 - smooth(pal.s, 415, 437)) : 0
+      const kick =
+        4.4 * kidRush + 1.44 * chaseJump + 1.68 * creekRunup + (i === 0 ? 1.35 : 2.6) * Math.exp(-pal.s / 40)
+      const sprint = i === 0 ? (pal.s < 300 ? 4.45 : 4.1) : i === 1 ? 3.85 : 2.15
+      const effort = this.charge * sprint - this.glance * (this.calling ? (i === 0 ? 1.85 : 3.05) : 0.85)
       const rhythm = 0.7 * Math.sin(t * 1.31) - 0.45 * Math.sin(t * 2.25)
       const finishPush = smooth(pal.s, this.stage.length - 103, this.stage.length - 46)
       pal.speed = damp(
@@ -642,11 +677,11 @@ export class Run {
         const { ice, powder } = bendSurface(s, me.x)
         this.ice = ice
         this.powder = powder
-        drive += ice * (1.86 + 0.87 * me.tuck) - powder * 0.96
+        drive += ice * (1.86 + 0.87 * me.tuck) - powder * 1.38
         line = 1.05 + 1.86 * Math.sin(pal.s * 0.046)
       } else if (i === 1) {
         // He commits to the line you were taking. You can change it after his glance.
-        const trap = pal.s < 120 ? 16 : pal.s < 460 ? 148 : 505
+        const trap = pal.s < 120 ? 16 : pal.s < 460 ? 148 : pal.s < 815 ? 505 : 865
         if (pal.s >= trap && this.blockAt !== trap) {
           this.blockAt = trap
           this.blockTarget = clamp(me.x, -6.55, 6.55)
@@ -665,8 +700,8 @@ export class Run {
         this.blocked = checked
         this.ice = sunsetLine(s, me.x)
         this.powder = deepSnow(s, me.x)
-        if (s > 492 && s < 593) this.banked = Math.max(this.banked, smooth(-me.x, 0.4, 2.1) * me.tuck)
-        const packed = s > 600 ? 3.18 + this.banked * 1.84 : s > 292 && s < 462 ? 3.54 : 2.11
+        if (s > 852 && s < 953) this.banked = Math.max(this.banked, smooth(-me.x, 0.4, 2.1) * me.tuck)
+        const packed = s > 960 ? 3.18 + this.banked * 5.4 : s > 292 && s < 462 ? 3.54 : s < 790 ? 1.68 : 2.3
         drive += packed * this.ice - 0.33 - 3.18 * checked - 1.12 * this.powder
       } else {
         line = nightLine(pal.s + 5)
@@ -675,7 +710,7 @@ export class Run {
         if (!relaxing)
           this.momentum = damp(this.momentum, this.draft * me.tuck, this.draft > 0.27 ? 0.65 : 0.14, dt)
         // Reward drafting and carving through the trees across the full finish straight.
-        if (s < 382) this.banked += dt * (this.draft + slant) * me.tuck
+        if (s < 370) this.banked += dt * (this.draft + slant) * me.tuck
         // A rolling restart skips the whole approach, so start it at full reserve.
         const reserve = this.retries ? 1 : smooth(this.banked, 6.5, 10)
         this.ice = nightWater(s, me.x)
@@ -683,7 +718,7 @@ export class Run {
           -0.82 -
           3.05 * this.impact +
           (2.26 * this.draft + 1.54 * this.momentum) * smooth(gap, 1.35, 5.85) +
-          1.95 * reserve * smooth(s, 399, 448) * me.tuck +
+          1.95 * reserve * smooth(s, 517, 566) * me.tuck +
           this.ice * (2.85 + 2.05 * reserve + 0.54 * this.momentum)
         const log = timber[this.nextTimber]
         if (log && s + me.speed * dt >= log.s - 1.1) {
@@ -712,14 +747,16 @@ export class Run {
     const start = pal.s
     me.boost(2 * smooth(this.nearMiss, 0, 0.24) + 2.65 * smooth(this.carveBoost, 0, 0.34))
     pal.advance(dt, t, i, false, true)
+    if (i === 2 && pal.landing === 1 && pal.launchS === nightJump.s) this.slippedAt = this.time
     this.wake.record(start, pal.x - pal.lateral * dt, pal.s, pal.x)
     if (me.advance(dt, t, i, this.time - this.releasedAt <= 0.21, this.held)) {
       emit('launch')
       if (me.pop) emit('pop')
-      if (this.last && s < memoryJumps[1].s && me.s >= memoryJumps[1].s && this.gap < 5) {
+      if (this.last && me.launchS !== memoryJumps[0].s && Math.abs(this.gap) < 5) {
         this.pairSide = pal.x >= me.x ? 1 : -1
-        me.speed += 2.35
-        emit('paired')
+        if ((pal.x - me.x) * this.pairSide < 0.8) me.x = pal.x - 0.8 * this.pairSide
+        // The shared glance in the cloud has its own cue. The creek just echoes their pose.
+        if (me.launchS === memoryJumps[1].s) emit('paired')
       }
     }
     if (me.landing === 1) {

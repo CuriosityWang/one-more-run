@@ -191,6 +191,7 @@ export function vignette() {
     era: { value: -1 },
     speed: { value: 0 },
     rush: { value: 0 },
+    glow: { value: 0 },
     travel: { value: 0 },
     flow: { value: new T.Vector2() }
   }
@@ -204,7 +205,7 @@ export function vignette() {
       varying vec2 p;
       uniform sampler2D image;
       uniform vec2 pixel;
-      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel;
+      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel,glow;
       uniform vec2 flow;
       ${noise}
       void main(){
@@ -229,6 +230,8 @@ export function vignette() {
         float sunlight=1.-smoothstep(.0,.52,length((p-vec2(.29,.69))*vec2(1.45,1.)));
         c+=vec3(1.,.681,.283)*sunlight*(memory*.19+sunset*.095);
         c*=1.+.025*memory;
+        // A soft amber rim on snowy highlights at the crest of the jump.
+        c+=vec3(.09,.054,.011)*glow*sunlight*smoothstep(.36,.89,l);
         // Sun-faded print, saturated reversal stock, then clear modern winter light.
         float grain=.041, vignette=.16;
         if(era==0.){

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { chapterFor, chapterOpacity, meets } from '../src/timeline.ts'
 import { gripFrames, gripShot } from '../src/grip.ts'
 import { Run, inserts, runs } from '../src/race.ts'
+import { RaceDialogue } from '../src/dialogue.ts'
 import {
   bendSurface,
   cliffs,
@@ -46,33 +47,22 @@ function route(r, delay = 0, high = false) {
   const s = r.blue.s - delay
   switch (r.index) {
     case 0:
-      return s < 21
-        ? -1.9
-        : s < 78
-          ? -4.06
-          : s < 134
-            ? 4.12
-            : s < 192
-              ? -4.12
-              : s < 247
-                ? 4.26
-                : s < 297
-                  ? 1.82
-                  : s < 354
-                    ? -4.15
-                    : 4.12
+      if (s < 247) return s < 21 ? -1.9 : s < 78 ? -4.06 : s < 134 ? 4.12 : s < 192 ? -4.12 : 4.26
+      return s < 305 ? 1.82 : s < 362 ? -3.4 : s < 440 ? 3.6 : s < 501 ? 1.7 : s < 558 ? -4.15 : 4.12
     case 1:
       if (s < 225) return s < 29 ? -1.34 : s < 108 ? 3.79 : s < 149 ? 1.26 : -3.59
       if (s < 272) return high ? 1.95 : -1.93
       if (s < 315) return high ? 6 : -6
-      if (s < 453) return high ? 8 : lowRoad(s)
-      return s < 503 ? 1.8 : s < 617 ? -4 : 3.56
+      if (s < 450) return high ? 8 : lowRoad(s)
+      if (s < 696) return s < 510 ? 1.8 : s < 628 ? -3.3 : 3.2
+      return s < 750 ? -2.8 : s < 856 ? 1.7 : s < 977 ? -4 : 3.56
     case 2:
-      return s < 19 ? 0.76 : s < 116 ? 2.2 : s < 237 ? -2.33 : s < 352 ? 2.4 : s < 396 ? -1.75 : 3.46
+      if (s < 350) return s < 19 ? 0.76 : s < 116 ? 2.2 : s < 237 ? -2.33 : 2.4
+      return s < 427 ? -1.85 : s < 479 ? 2.25 : s < 513 ? -1.65 : 0
     case 3:
       return s < 47 ? -2.88 : s < 89 ? 3.14 : -0.48
     case 4:
-      return s > 293 && s < 371 ? -1.1 : r.wake.at(r.blue.s)
+      return s > 351 && s < 432 ? -1.1 : r.wake.at(r.blue.s)
   }
 }
 const follow = (r) => ({ ...sprint(), target: route(r) })
@@ -97,7 +87,7 @@ for (const i of [0, 1, 2]) {
   })
   test(runs[i].name + ' 键盘和拖动能主动超车，晚半拍转弯也有机会追回', () => {
     for (const rate of [60, 90, 144]) {
-      const targetSeconds = [19, 25, 21][i]
+      const targetSeconds = [26, 37, 25][i]
       for (const drive of [keys, follow, (r) => ({ ...sprint(), target: route(r, 8) })]) {
         const { r, names, seconds } = play(i, drive, undefined, rate)
         assert.equal(names.at(-1), 'line')
@@ -114,11 +104,13 @@ test('前三关只给几次定时方向键输入，整套动作晚 200 毫秒也
   const turns = [
     [
       [1.9, 2.2, -1],
-      [4.05, 4.9, 1],
-      [6.05, 6.9, -1],
-      [8.05, 8.9, 1],
-      [12.3, 13.15, -1],
-      [14.3, 15.15, 1]
+      [4, 4.85, 1],
+      [6.3, 7.15, -1],
+      [8.1, 8.95, 1],
+      [12.9, 13.65, -1],
+      [14.45, 15.15, 1],
+      [20.25, 21.1, -1],
+      [21.85, 22.7, 1]
     ],
     [
       [2, 2.55, 1],
@@ -126,14 +118,20 @@ test('前三关只给几次定时方向键输入，整套动作晚 200 毫秒也
       [10.55, 10.95, -1],
       [15.85, 16.55, 1],
       [18.95, 19.3, -1],
-      [22.65, 23.35, 1]
+      [23.35, 24.05, 1],
+      [26, 26.6, -1],
+      [26.9, 27.4, 1],
+      [31.15, 31.75, -1],
+      [32.9, 34.3, 1]
     ],
     [
       [1.4, 1.8, 1],
       [5.2, 5.7, -1],
       [9.7, 10.2, 1],
       [13.9, 14.35, -1],
-      [15.5, 16.05, 1]
+      [16.7, 17.15, 1],
+      [18.8, 19.25, -1],
+      [19.65, 19.85, 1]
     ]
   ]
   for (const [i, profile] of turns.entries()) {
@@ -154,7 +152,7 @@ test('前三关只给几次定时方向键输入，整套动作晚 200 毫秒也
   }
 })
 
-test('白桦坡三组反向弯中冰雪相反，贴身超车时有飞雪', () => {
+test('白桦坡四组反向弯中冰雪相反，贴身超车时有飞雪', () => {
   assert.ok(bendSurface(50, -4).ice > 0.92)
   assert.ok(bendSurface(50, 4).powder > 0.92)
   assert.ok(bendSurface(108, 4).ice > 0.92)
@@ -162,12 +160,12 @@ test('白桦坡三组反向弯中冰雪相反，贴身超车时有飞雪', () =>
   const { names, events } = play(0, follow, (r) => {
     if (r.splash === 1) distance = Math.abs(r.blue.x - r.orange.x)
   })
-  assert.equal(count(names, 'ice'), 6)
+  assert.equal(count(names, 'ice'), 8)
   assert.ok(events.find((e) => e.e === 'pass').s > 100)
   assert.ok(distance < 4)
 })
 
-test('落日岭能绕开横切，林间近道的四个跳坡起落各一次', () => {
+test('落日岭能绕开横切，林间近道的七个跳坡起落各一次', () => {
   assert.ok(kicker(84, 4, 1) > 2 && kicker(84, -4, 1) === 0)
   assert.ok(kicker(207, -4, 1) > 2 && kicker(207, 4, 1) === 0)
   let peak = 0,
@@ -184,13 +182,13 @@ test('落日岭能绕开横切，林间近道的四个跳坡起落各一次', ()
   assert.ok(peak > 3 && direct > blocked)
   assert.deepEqual(
     names.filter((n) => n === 'launch' || n === 'land'),
-    ['launch', 'land', 'launch', 'land', 'launch', 'land', 'launch', 'land']
+    Array(7).fill(['launch', 'land']).flat()
   )
 })
 
-test('暮松镇绕过三个侧枝，借尾流从末弯外侧超车', () => {
+test('暮松镇绕过三个侧枝，借尾流从中央水面超车', () => {
   assert.equal(timber.length, 3)
-  assert.ok(halfWidth(116, 2) < halfWidth(435, 2))
+  assert.ok(halfWidth(116, 2) < halfWidth(553, 2))
   let reserve = 0,
     passX
   const { names, events } = play(2, follow, (r) => {
@@ -199,23 +197,23 @@ test('暮松镇绕过三个侧枝，借尾流从末弯外侧超车', () => {
   })
   assert.ok(reserve > 0.44)
   assert.ok(names.includes('draft') && !names.includes('brush'))
-  assert.ok(passX > 2 && events.find((e) => e.e === 'pass').s > 428)
+  assert.ok(Math.abs(passX) < 2 && events.find((e) => e.e === 'pass').s > 527)
   assert.equal(count(play(2, () => ({ ...sprint(), target: 0 })).names, 'brush'), 3)
 })
 
 test('暮松镇只在路中央留一小段浅水，出水后恢复雪面', () => {
-  assert.equal(nightWater(410, 0), 0)
-  assert.equal(nightWater(426, 0), 1)
-  assert.equal(nightWater(442, 0), 0)
+  assert.equal(nightWater(528, 0), 0)
+  assert.equal(nightWater(544, 0), 1)
+  assert.equal(nightWater(560, 0), 0)
   for (let s = 0; s < runs[2].length; s++) {
     assert.equal(nightWater(s, -2.3), 0)
     assert.equal(nightWater(s, 2.3), 0)
     assert.equal(nightWater(s, 1.7), nightWater(s, -1.7))
   }
-  const { events } = play(2, (r) => ({ ...sprint(), target: r.blue.s < 352 ? route(r) : 0 }))
+  const { events } = play(2, (r) => ({ ...sprint(), target: r.blue.s < 486 ? route(r) : 0 }))
   const crossings = events.filter((e) => e.e === 'ice')
   assert.equal(crossings.length, 1)
-  assert.ok(crossings[0].s > 410 && crossings[0].s < 442)
+  assert.ok(crossings[0].s > 528 && crossings[0].s < 560)
 })
 
 test('暮松镇从中央穿水可以提速，跟滑后沿左右雪地也能冲线', () => {
@@ -225,7 +223,7 @@ test('暮松镇从中央穿水可以提速，跟滑后沿左右雪地也能冲�
         2,
         (r) => ({
           ...sprint(),
-          target: r.blue.s < 352 ? route(r) : lane
+          target: r.blue.s < 486 ? route(r) : lane
         }),
         undefined,
         rate
@@ -242,14 +240,119 @@ test('暮松镇从中央穿水可以提速，跟滑后沿左右雪地也能冲�
   }
 })
 
-test('少年赛两人能同时离地，落地后还能在第三组弯互相追赶', () => {
+test('少年赛两人一起试跳，连跳后双双越溪，出溪后再抢一组弯', () => {
   let together = 0
   const { events } = play(0, follow, (r) => {
-    if (r.blue.lift > 0.25 && r.orange.lift > 0.25) together++
+    if (r.blue.launchS === 465 && r.blue.lift > 0.25 && r.orange.lift > 0.25) together++
   })
   assert.ok(together > 35)
-  assert.equal(events.filter((e) => e.e === 'launch').length, 1)
-  assert.ok(events.find((e) => e.e === 'land').s < 300)
+  const takeoffs = events.filter((e) => e.e === 'launch')
+  assert.equal(takeoffs.length, 4)
+  assert.ok(takeoffs[0].time > 4.6 && takeoffs[0].time < 5.7)
+  assert.ok(events.filter((e) => e.e === 'land').at(-1).s < 512)
+})
+
+test('少年雪丘与青年木屋连跳，第一跳压稳着陆会把冲力带上第二个台沿', () => {
+  for (const [index, first, next] of [
+    [0, 232, 285],
+    [1, 616, 682]
+  ]) {
+    function takeoff(tuckOnLanding) {
+      const r = new Run(index)
+      let result
+      while (r.blue.s < next + 2) {
+        const landed =
+          r.blue.launchS === first && r.blue.airDuration && r.blue.airTime > r.blue.airDuration - 0.21
+        r.tick(1 / 90, { ...follow(r), tuck: tuckOnLanding || !landed }, (e) => {
+          if (e === 'launch' && r.blue.launchS === next) {
+            result = [r.blue.linked, r.blue.speed, r.blue.airDuration]
+          }
+        })
+      }
+      return result
+    }
+    const carried = takeoff(true),
+      unweighted = takeoff(false)
+    assert.ok(carried[0] && !unweighted[0])
+    assert.ok(carried[1] > unweighted[1] && carried[2] > unweighted[2])
+  }
+})
+
+test('落日岭越桥、双屋、铁桥和终点台依次起跳，左右两路都能自动过峡谷', () => {
+  for (const high of [false, true]) {
+    const { events } = play(1, (r) => ({ ...sprint(), target: route(r, 0, high) }))
+    const lips = events.filter((e) => e.e === 'launch').map((e) => Math.floor(e.s))
+    assert.deepEqual(
+      lips,
+      high ? [84, 207, 373, 456, 616, 682, 790, 962] : [84, 207, 456, 616, 682, 790, 962]
+    )
+    assert.ok(events.at(-1).time - events.filter((e) => e.e === 'launch').at(-1).time > 2)
+  }
+})
+
+test('长飞跃的短暂慢镜只出现在空中，落地恢复原速，云海留给双人特写', () => {
+  for (const i of [0, 1, 2, 4]) {
+    const holds = new Map()
+    const r = new Run(i)
+    let wall = 0
+    while (!r.done && wall < 50) {
+      const amount = r.flightHold
+      if (amount > 0) {
+        assert.ok(r.blue.lift > 2 && !r.cutin)
+        const s = r.blue.launchS
+        holds.set(s, (holds.get(s) ?? 0) + 1 / 120)
+      }
+      r.tick((1 - 0.4 * amount) / 120, follow(r), () => {})
+      wall += 1 / 120
+    }
+    assert.ok(r.done)
+    assert.deepEqual([...holds.keys()], [[465], [456, 790], [], [], [610]][i])
+    for (const duration of holds.values()) assert.ok(duration >= 0.3 && duration <= 0.5)
+    assert.equal(r.flightHold, 0)
+  }
+})
+
+test('暮松镇只跳一次，小满落地才踉跄，嘴硬的回话随动作出现且不打断操控', () => {
+  let landed = 0,
+    stumble = 0,
+    line = 0,
+    end = 0
+  const { names, r } = play(2, follow, (r) => {
+    if (r.orange.landing === 1) landed = r.time
+    if (r.stumble > 0 && !stumble) stumble = r.time
+    if (r.teasing && !line) line = r.time
+    if (r.teasing) end = r.time
+  })
+  assert.equal(count(names, 'launch'), 1)
+  assert.ok(landed && landed < stumble && stumble < line)
+  assert.ok(end - line > 2 && end - line < 2.3 && r.delta > 0)
+  assert.equal(r.stumble, 0)
+  assert.ok(!r.teasing)
+})
+
+test('最后一场先穿暖灯，再越云桥，变回少年后重过小溪', () => {
+  const echoes = []
+  let side = 0
+  const r = new Run(4)
+  while (!r.done && r.time < 50) {
+    r.tick(1 / 90, follow(r), (e) => {
+      if (e === 'launch') {
+        echoes.push([r.blue.launchS, r.winter])
+      }
+    })
+    if (r.blue.launchS === 610 && r.blue.airDuration) {
+      side ||= r.pairSide
+      assert.ok((r.orange.x - r.blue.x) * side >= 0.79)
+    }
+  }
+  assert.deepEqual(echoes, [
+    [132, 74],
+    [382, 24],
+    [610, 11]
+  ])
+  assert.ok(r.done && r.delta < 0)
+  assert.equal(cliffs[0][0].kind, cliffs[4][1].kind)
+  assert.equal(cliffs[0][0].drop, cliffs[4][1].drop)
 })
 
 test('青年赛两条路都能赢，小满根据入弯前的路线选另一侧，分道中不能穿过树林', () => {
@@ -271,7 +374,7 @@ test('青年赛两条路都能赢，小满根据入弯前的路线选另一侧�
     )
     assert.equal(r.rivalSide, high ? -1 : 1)
     assert.ok(onRidge > 300)
-    assert.equal(count(names, 'launch'), high ? 5 : 4)
+    assert.equal(count(names, 'launch'), high ? 8 : 7)
     assert.equal(names.at(-1), 'line')
     assert.ok(count(names, 'pass') >= 2)
   }
@@ -302,8 +405,8 @@ test('入林前临时跟进同一条近道，贴身让位时两人都留在雪�
 
 test('错过一片蓝冰、一个跳台或擦碰一根树枝，都能靠后程选线追回', () => {
   for (const [i, misses] of [
-    [0, [50, 105, 162, 218, 328, 389]],
-    [1, [84, 207, 602]],
+    [0, [50, 105, 162, 218, 328, 389, 532, 590]],
+    [1, [84, 207]],
     [2, timber.map((b) => b.s)]
   ]) {
     for (const miss of misses) {
@@ -313,7 +416,7 @@ test('错过一片蓝冰、一个跳台或擦碰一根树枝，都能靠后程�
       }))
       assert.ok(!r.retry, `stage ${i}, miss at ${miss}`)
       assert.equal(names.at(-1), 'line')
-      if (i === 1) assert.equal(count(names, 'launch'), 3)
+      if (i === 1) assert.equal(count(names, 'launch'), 6)
       if (i === 2) assert.equal(count(names, 'brush'), 1)
     }
   }
@@ -388,7 +491,7 @@ test('再失误才开启转向辅助，按住俯身能过关，完全松手仍�
   }
 })
 
-test('高速赛道各有三段陡降，溪谷和断崖的落差来自雪面高度', () => {
+test('高速赛道都有连续陡降，溪谷和断崖的落差来自雪面高度', () => {
   for (const index of [0, 1, 2, 4]) {
     let dives = 0,
       samples = 0
@@ -398,12 +501,13 @@ test('高速赛道各有三段陡降，溪谷和断崖的落差来自雪面高�
         if (++samples === 15) dives++
       } else samples = 0
     }
-    assert.equal(dives, 3)
-    const lip = cliffs[index]
-    if (lip) assert.ok(Math.abs(height(lip.s, index) - height(lip.s + 4, index) - lip.drop) < 0.3)
+    assert.ok(dives >= 3)
+    for (const lip of cliffs[index])
+      assert.ok(Math.abs(height(lip.s, index) - height(lip.s + 4, index) - lip.drop) < 0.3)
   }
   assert.ok(height(186.5, 0) > height(193, 0))
-  assert.equal(jumps(2).length, 0)
+  assert.equal(jumps(2).length, 1)
+  assert.equal(cliffs[2].length, 0)
 })
 
 function freestyle(r) {
@@ -412,10 +516,12 @@ function freestyle(r) {
 }
 
 test('少年跨溪、青年飞越木桥和终局双人跳的实际飞行时间，松键弹射能多留一拍', () => {
-  for (const [index, min, max] of [
-    [0, 1.4, 1.6],
-    [1, 2, 2.4],
-    [4, 1.9, 2.2]
+  for (const [index, n, min, max] of [
+    [0, 0, 1.4, 1.6],
+    [1, 0, 2, 2.4],
+    [1, 1, 2.6, 3],
+    [4, 0, 1.9, 2.2],
+    [4, 1, 1.4, 1.6]
   ]) {
     for (const hz of [60, 90, 120, 144]) {
       const durations = []
@@ -424,7 +530,7 @@ test('少年跨溪、青年飞越木桥和终局双人跳的实际飞行时间�
           duet = 0,
           maxSpin = 0,
           styled = false
-        const lip = cliffs[index]
+        const lip = cliffs[index][n]
         const { events } = play(
           index,
           drive,
@@ -450,7 +556,7 @@ test('少年跨溪、青年飞越木桥和终局双人跳的实际飞行时间�
         if (drive === freestyle) {
           assert.ok(events.some((e) => e.e === 'pop' && e.time === launch.time))
           assert.ok(styled)
-          if (index !== 0) assert.ok(maxSpin > 6)
+          if (lip.kind !== 'creek') assert.ok(maxSpin > 6)
         }
         durations.push(seconds)
       }
@@ -549,7 +655,7 @@ test('连续弹射、空中转体与极限尾流在四种刷新率都保住终�
     ]) {
       const { r, names, seconds } = play(4, drive, undefined, hz)
       assert.ok(r.delta <= -0.1 && r.delta >= -0.35)
-      assert.ok(seconds >= 28 && seconds <= 30)
+      assert.ok(seconds >= 33 && seconds <= 35)
       assert.equal(count(names, 'stomp'), 3)
       assert.equal(count(names, 'pop'), 3)
       assert.ok(count(names, 'trick') >= 2)
@@ -782,12 +888,12 @@ test('从两边都能并肩起跳，空中反打方向不会互相穿过，落�
     const { r, names } = play(
       4,
       (r) => {
-        if (r.pairSide) return { steer: side, tuck: true }
-        if (r.blue.s >= 295 && r.blue.s < 325) return { ...sprint(), target: 1.28 - side * 2.35 }
+        if (r.pairSide && r.blue.launchS === 382) return { steer: side, tuck: true }
+        if (r.blue.s >= 332 && r.blue.s < 383) return { ...sprint(), target: 1.28 - side * 2.35 }
         return follow(r)
       },
       (r) => {
-        if (r.pairSide) {
+        if (r.pairSide && r.blue.launchS === 382) {
           airborne++
           assert.equal(r.pairSide, side)
           assert.ok((r.orange.x - r.blue.x) * side > 0.77)
@@ -806,7 +912,7 @@ test('极限冲刺、走内线、不同刷新率都看得见小满先冲线', ()
     for (const driver of [sprint, follow, keys]) {
       const { r, seconds } = play(4, driver, () => {}, hz)
       assert.ok(-0.35 <= r.delta && r.delta <= -0.1, '冲线差 ' + r.delta)
-      assert.ok(seconds >= 28 && seconds <= 30)
+      assert.ok(seconds >= 33 && seconds <= 35)
     }
   }
 })
@@ -816,7 +922,7 @@ test('逆龄特写按里程各触发一次，期间位置与竞赛时钟都冻�
     events = [],
     ages = new Set()
   let frozen = 0
-  for (let j = 0; j < 3400 && !r.done; j++) {
+  for (let j = 0; j < 3800 && !r.done; j++) {
     const before = [r.time, r.blue.s, r.orange.s]
     const lastHeight = r.blue.lift
     const shot = r.cutin
@@ -848,6 +954,105 @@ test('逆龄特写按里程各触发一次，期间位置与竞赛时钟都冻�
   assert.deepEqual([...ages], [74, 24, 11])
   assert.equal(r.kick, 0)
   assert.equal(frozen / 90, 4.5)
+})
+
+function listen(index, drive = follow, retries = 0) {
+  const dialogue = new RaceDialogue()
+  const lines = []
+  let previous
+  play(
+    index,
+    drive,
+    (r) => {
+      const line = dialogue.current(r)
+      if (line && line.text !== previous) {
+        lines.push({
+          text: line.text,
+          blue: line.blue,
+          start: r.time,
+          s: r.blue.s,
+          age: r.winter,
+          jumping: r.orange.airDuration > 0 || r.blue.airDuration > 0,
+          teasing: r.teasing
+        })
+      }
+      if (line) lines.at(-1).end = r.time
+      previous = line?.text
+    },
+    90,
+    retries
+  )
+  return lines
+}
+
+test('白桦坡第一次起跳才喊看我，超车喊话等阿川答完再出', () => {
+  const lines = listen(0)
+  assert.deepEqual(
+    lines.map((l) => l.text),
+    ['阿川！看我！', '看路！', '喂！等等我！']
+  )
+  assert.deepEqual(
+    lines.map((l) => l.blue),
+    [false, true, false]
+  )
+  assert.ok(lines[0].jumping && lines[0].start > 4.9 && lines[0].s < jumps(0)[1].s)
+  assert.ok(lines[1].start - lines[0].end > 0.15 && lines[2].start - lines[1].end > 0.3)
+  assert.ok(!listen(0, idle).some((l) => l.text === '喂！等等我！'))
+})
+
+test('落日岭两条路线都在列车飞跃双人落地后才接三句，掉队时不截断对话', () => {
+  for (const drive of [follow, (r) => ({ ...sprint(), target: route(r, 0, true) }), sprint]) {
+    const lines = listen(1, drive).slice(-3)
+    assert.deepEqual(
+      lines.map((l) => l.text),
+      ['刚才那下，看见没？', '没看。', '那你笑什么？']
+    )
+    assert.deepEqual(
+      lines.map((l) => l.blue),
+      [false, true, false]
+    )
+    assert.ok(!lines[0].jumping && lines[0].s > cliffs[1][1].s + cliffs[1][1].span)
+    assert.ok(lines[2].end - lines[2].start > 1.4)
+  }
+  assert.ok(!listen(1, idle).some((l) => l.text === '刚才那下，看见没？'))
+})
+
+test('暮松镇开场、踉跄后各回一句，赛后亲手约明年，重滑不重复念对白', () => {
+  const lines = listen(2)
+  assert.deepEqual(
+    lines.map((l) => l.text),
+    ['老伙计，还能滑吗？', '赢你够了。', '老东西，腰还行不行啊！', '你先站稳了。']
+  )
+  assert.deepEqual(
+    lines.map((l) => l.blue),
+    [false, true, false, true]
+  )
+  assert.ok(lines[2].teasing && !lines[3].teasing)
+  assert.equal(story.elder.button, '行啊，明年。')
+  assert.equal(story.elder.next, 'funeral')
+  for (const stage of [0, 1, 2])
+    for (const retry of [1, 2]) assert.deepEqual(listen(stage, follow, retry), [])
+})
+
+test('追逐全程无喊话，最后变回少年过溪才接上看着呢，冲刺双闪前收住', () => {
+  assert.deepEqual(
+    listen(3, (r) => ({ ...follow(r), grab: true })),
+    []
+  )
+  for (const drive of [follow, sprint, idle]) {
+    const lines = listen(4, drive)
+    assert.deepEqual(
+      lines.map((l) => l.text),
+      ['哈哈哈！来啊！', '阿川！', '看着呢。']
+    )
+    assert.deepEqual(
+      lines.map((l) => l.blue),
+      [false, false, true]
+    )
+    assert.ok(lines[1].jumping && lines[1].age === 11)
+    assert.ok(Math.abs(lines[1].s - cliffs[4][1].s) < 0.5)
+    assert.ok(lines[2].end - lines[2].start > 1.48)
+  }
 })
 
 test('对照录像，握柄、压板、拉扯、看树、回手、落空、绕树、过白顺序连贯', () => {
@@ -922,7 +1127,7 @@ test('终点前两次 350 毫秒特写不冻结里程和计时，落后时也能
         if (r.sprintShot) {
           assert.ok(!r.cutin && r.blue.s > prior)
           shots.set(r.sprintShot, (shots.get(r.sprintShot) ?? 0) + 1 / 120)
-          assert.ok(r.blue.s >= 575 && r.blue.s < 596)
+          assert.ok(r.blue.s >= r.stage.length - 45 && r.blue.s < r.stage.length - 24)
         }
         prior = r.blue.s
       },

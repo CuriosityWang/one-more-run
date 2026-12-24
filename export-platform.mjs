@@ -21,7 +21,7 @@ const GAME_CONFIG = {
   gameDescription: {
     gameName: '再来一次',
     gameIntro:
-      '约两分半钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、林间选路、飞越木桥、压弯爆冲、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手说出「再来一次」。',
+      '约三分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、雪丘连跳、飞越木桥和峡谷列车、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手说出「再来一次」。',
     orientation: 'landscape',
     thirdPartyLibraries: ['three'],
     visualTheme:
@@ -386,7 +386,7 @@ function buildReadme(artFiles, audioFiles) {
 | \`sprint_orange.webp\` | \`sprint_orange\` | 终点前 35 号冲刺特写 |
 | \`rejuv_old.webp\` | \`rejuv_old\` | 终局逆龄插切①（25%）：74 岁黑衣咬牙狂追 vs 小满挑衅坏笑 |
 | \`rejuv_youth.webp\` | \`rejuv_youth\` | 终局逆龄插切②（云海飞跃最高点）：24 岁黑发双人腾空对视大笑 |
-| \`rejuv_kid.webp\` | \`rejuv_kid\` | 终局逆龄插切③（78%）：11 岁正面阳光冲刺大笑 |
+| \`rejuv_kid.webp\` | \`rejuv_kid\` | 终局逆龄插切③（73%）：11 岁正面阳光冲刺大笑 |
 | \`finish_wait.webp\` | \`finish_wait\` | 终局等待帧：小满赢了大笑但未举手，阿川双手扶膝等玩家主动按下空格 |
 | \`finish.webp\` | \`finish\` | 终局举手爆发帧（与 \`finish_wait\`、\`silence\` 像素级同机位） |
 | \`silence.webp\` | \`silence\` | 终局叠化后的现实帧：只剩 74 岁白发黑衣阿川举着食指落泪，远处棺材与橙帽 |
@@ -412,6 +412,7 @@ function buildReadme(artFiles, audioFiles) {
 
 ## 5. 操作与快速验收清单
 
+- 连跳时可以一直按住俯身，把落地的冲力带进下一跳。云海中的木桥和最后的小溪分别呼应青年赛和少年赛。
 - 俯身上坡，在台沿松键弹射，空中转向或再按俯身做动作。落地时按住俯身可爆冲，一直按住也能自动起跳。深压弯后回正、贴近路边物体和小满均能提速。
 - **操作**：\`← / →\` 或 \`A / D\`（触屏横向拖动）转向；按住 \`空格\`（触屏右下按钮）俯身加速或重逢应战，按住 E 抓住雪橇，松开 E 放手；\`P / Esc\` 暂停；\`M\` 静音；\`F\` 全屏；第 3 关可按住 \`R\` 回头看小满。
 - **验收**：

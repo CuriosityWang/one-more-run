@@ -759,14 +759,22 @@ export class Score {
           (run.chase ? 0.093 : 0) +
           touch * 0.059 +
           0.029 * fast +
-          0.078 * air +
+          0.078 * air -
+          0.117 * run.flightHold +
           0.038 * run.dive +
           0.04 * run.nearMiss,
         t,
         0.127
       )
       this.rumble.frequency.setTargetAtTime(
-        191 + force * 221 + touch * 227 + Math.sin(age * 2.1) * 48 + 144 * fast + 796 * air + 149 * run.dive,
+        191 +
+          force * 221 +
+          touch * 227 +
+          Math.sin(age * 2.1) * 48 +
+          144 * fast +
+          796 * air -
+          724 * run.flightHold +
+          149 * run.dive,
         t,
         0.11
       )

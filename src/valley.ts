@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { snowBanks } from './banks'
-import { banks, bridgeDeck, cloudSea, creekBend, creekLevel, stream } from './crossings'
+import { banks, crossings, cloudSea, creekBend, stream } from './crossings'
+import { railway, railDeck, railStation } from './railway'
 import type { Run } from './race'
 import { meets } from './timeline'
 import {
@@ -8,6 +9,8 @@ import {
   gorge,
   cliffs,
   nightPosts,
+  nightJump,
+  memoryJumps,
   forkPines,
   centre,
   drift,
@@ -179,8 +182,8 @@ function ground(index: number, total: number) {
   g.setAttribute('margin', margin)
   for (let k = 0; k <= total; k++) {
     const s = k - 64
-    const lip = cliffs[index]
-    const face = lip && s > lip.s && s < lip.s + 4
+    const face = cliffs[index].some((lip) => s > lip.s && s < lip.s + 4)
+    const bridge = crossings[index].bridge
     for (let j = 0; j < columns.length; j++) {
       const x = columns[j]
       const apron = bankHeight(s, x, index),
@@ -212,8 +215,8 @@ function ground(index: number, total: number) {
         index < 2 ? Math.min(1, launch / 2 + fork * 0.2) : 0,
         index === 2
           ? nightWater(s, x)
-          : index === 1 && Math.abs(s - 475) < 6
-            ? -(1 - smooth(Math.abs(s - 475), 1.4, 3.4)) * (1 - smooth(Math.abs(x + 0.75), 13, 17))
+          : bridge && Math.abs(s - bridge.s + 2) < 6
+            ? -(1 - smooth(Math.abs(s - bridge.s + 2), 1.4, 3.4)) * (1 - smooth(Math.abs(x + 0.75), 13, 17))
             : 0
       )
       margin.setX(i, halfWidth(s, index))
@@ -445,6 +448,33 @@ function festoon(b: Paint, s: number, i: number, glow: XYZ[]) {
   }
 }
 
+// Lanterns dip towards both porches. The raised centre span leaves
+// clearance for the old friends and for the camera following their jump.
+function villageLights(b: Paint, lip: number, i: number, glow: XYZ[]) {
+  for (const s of [lip - 20, lip + 37]) festoon(b, s, i, glow)
+  for (const side of [-1, 1]) {
+    const poleX = side * 9.6
+    for (const k of [-8, 8]) {
+      const s = lip + k - 3,
+        x = centre(s, i) + poleX,
+        y = height(s, i)
+      b.pole([x, y - 0.37, -s], [x, y + 5.31, -s], 0.1, wood, 0.078)
+      b.oval([x, y + 5.32, -s], [0.17, 0.105, 0.17], snow)
+    }
+    const path = (k: number): XYZ => {
+      const s = lip + k - 3
+      return [centre(s, i) + poleX, height(s, i) + 3.24 + 0.029 * k * k, -s]
+    }
+    b.curved([-8, -4, 0, 4, 8].map(path), 0.025, bark)
+    for (let k = -7; k <= 7; k += 2) {
+      const [x, y, z] = path(k)
+      b.pole([x, y, z], [x, y - 0.24, z], 0.035, bark)
+      b.oval([x, y - 0.34, z], [0.132, 0.2, 0.132], amber)
+      glow.push([x, y - 0.34, z])
+    }
+  }
+}
+
 function trailLights(b: Paint, s: number, glow: XYZ[]) {
   for (const side of [-1, 1]) {
     const x = centre(s, 2) + side * 4.04,
@@ -518,9 +548,10 @@ function signpost(b: Paint, s: number) {
   }
 }
 
-function footbridge(b: Paint, s: number, crossing: boolean) {
-  const x = centre(s, 1),
-    y = crossing ? bridgeDeck - 6.12 : height(s, 1)
+function footbridge(b: Paint, s: number, i: number, deck?: number) {
+  const x = centre(s, i),
+    crossing = deck !== undefined,
+    y = crossing ? deck - 6.12 : height(s, i)
   b.box([x, y + 5.63, -s], [32, 0.79, 3.4], 0x683e2c)
   b.box([x, y + 6.04, -s], [32, 0.19, 3.5], snow)
   for (const side of [-1, 1]) {
@@ -753,13 +784,20 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       own.push(ribbon.geometry)
     }
     const glow: XYZ[] = []
-    const cliff = cliffs[i]
-    const crossing = i === 0 ? stream() : run.last ? cloudSea() : null
-    if (crossing) {
-      stage.add(crossing)
-      own.push(crossing.geometry)
+    const { creek, bridge, cloud } = crossings[i]
+    const surfaces: { mesh: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>; s: number }[] = []
+    if (creek) surfaces.push({ mesh: stream(creek), s: creek.s })
+    if (cloud !== undefined) surfaces.push({ mesh: cloudSea(cloud), s: cloud + 24 })
+    for (const { mesh } of surfaces) {
+      stage.add(mesh)
+      own.push(mesh.geometry)
     }
-    const inFlight = (s: number) => cliff && s >= cliff.s - 5 && s <= cliff.s + cliff.span + 6
+    const train = i === 1 ? railway(paint) : null
+    if (train) stage.add(train.group)
+    const inFlight = (s: number) => cliffs[i].some((lip) => s >= lip.s - 5 && s <= lip.s + lip.span + 6)
+    const lamps = i === 2 ? nightJump.s : run.last ? memoryJumps[0].s : undefined
+    const throughLights = (s: number) => lamps !== undefined && s > lamps - 32 && s < lamps + 46
+    const betweenCabins = (s: number) => i === 1 && s > 601 && s < 731
     const branches: { s: number; side: number; limb: T.Mesh }[] = []
     const obstacle = run.chase ? new T.Mesh(trunk, treeBark) : null
     const crown = obstacle ? new T.InstancedMesh(trees[0], treeNeedles, 1) : null
@@ -774,8 +812,23 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
         b = new Paint(),
         shadeMarks = new Paint()
       const treesAt: T.Matrix4[][] = [[], [], []]
+      const here = (s: number) => s >= start && s < start + 65
+      function placeCabin(s: number, x: number, scale: number, turn: number, y: number, lit = true) {
+        const house = new T.Mesh(cabin[lit ? 1 : 0], paint)
+        house.position.set(centre(s, i) + x, y, -s)
+        house.rotation.y = turn
+        house.scale.setScalar(scale)
+        group.add(house)
+        if (lit) {
+          house.updateMatrix()
+          for (const dx of [-2.13, 0, 2.13]) {
+            const spot = new T.Vector3(dx, 1.56, 2.65).applyMatrix4(house.matrix)
+            glow.push([spot.x, spot.y, spot.z])
+          }
+        }
+      }
       let hasShadow = false
-      function plant(x: number, s: number, h: number) {
+      function plant(x: number, s: number, h: number, base?: number) {
         const y =
           height(s, i) +
           gorge(s, x, i) +
@@ -783,7 +836,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
           0.066 +
           (run.chase ? ravine(s, x) : i === 1 ? bankHeight(s, x, i) : 0)
         const tr = new T.Matrix4().makeRotationY(rnd() * tau).scale(new T.Vector3(h, h, h))
-        tr.setPosition(centre(s, i) + x, banks(s, x, i, y), -s)
+        tr.setPosition(centre(s, i) + x, base ?? banks(s, x, i, y), -s)
         treesAt[Math.floor(rnd() * 3)].push(tr)
         if (x < -15.5 || x > -8.95 || inFlight(s)) return
         const shape = new T.PlaneGeometry(1, 1, 1, 20)
@@ -804,8 +857,15 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
         for (let k = 0; k < 21; k++) {
           const x = side * ((i === 2 ? 7.83 : 10.3) + rnd() ** 1.47 * (k > 7 ? 31 : 10))
           const s = start + rnd() * 64.9
-          if (i === 1 && s > 462 && s < 486 && Math.abs(x) < 28) continue
-          if (inFlight(s) && (run.last || Math.abs(x) < (i === 0 ? 15 : 21))) continue
+          if (bridge && Math.abs(s - bridge.s) < 16 && Math.abs(x) < 28) continue
+          if (i === 1 && Math.abs(s - railStation) < 6) continue
+          if ((throughLights(s) || betweenCabins(s)) && Math.abs(x) < 18) continue
+          if (
+            inFlight(s) &&
+            ((cloud !== undefined && Math.abs(s - cloud) < 55) ||
+              Math.abs(x) < (i === 1 && s < 700 ? 21 : 15))
+          )
+            continue
           if (!run.chase && s > finish - 27 && s < finish + 48 && Math.abs(x) < 18) continue
           if (run.chase && side === 1 && s > 8 && s < 112 && Math.abs(x) < 21) continue
           if (i === 1 && Math.abs(x) < 18 && (Math.abs(s - 84) < 14 || Math.abs(s - 227) < 14)) continue
@@ -825,21 +885,10 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
             )
         }
         const s = start + (i === 2 && start === 195 ? 54 : 41)
-        if (inFlight(s) || (i === 1 && s >= 282 && s <= 484)) continue
+        if (inFlight(s) || throughLights(s) || betweenCabins(s) || (i === 1 && s >= 282 && s <= 484)) continue
         if ((side < 0 && Math.abs(start) % 2 === 0) || i === 2 || s > finish - 65 || s === 41) {
           const x = side * (i === 2 ? 11.85 + rnd() * 0.82 : 13.9 + rnd() * 4.9)
-          const house = new T.Mesh(cabin[i === 0 ? 0 : 1], paint)
-          house.position.set(centre(s, i) + x, height(s, i) + (i === 2 ? 1.13 : 2.45), -s)
-          house.rotation.y = 0.49 * side
-          house.scale.setScalar(0.85 + rnd() * 0.48)
-          group.add(house)
-          if (i === 2) {
-            house.updateMatrix()
-            for (const dx of [-2.13, 0, 2.13]) {
-              const spot = new T.Vector3(dx, 1.56, 2.65).applyMatrix4(house.matrix)
-              glow.push([spot.x, spot.y, spot.z])
-            }
-          }
+          placeCabin(s, x, 0.85 + rnd() * 0.48, 0.49 * side, height(s, i) + (i === 2 ? 1.13 : 2.45), i !== 0)
         }
       }
       if (i === 1) {
@@ -859,7 +908,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
           b.oval([centre(s, i) + x, h + 0.04, -s], [1.26, 0.45, 1.79], snow, [0.23, 0, -x * 0.09], 13)
         }
         for (const lip of sunsetJumps) {
-          if (lip.s < start || lip.s >= start + 65 || lip.s === cliff?.s) continue
+          if (!here(lip.s) || lip.radius > 12) continue
           for (const side of [-1, 1]) {
             for (let k = 0; k < 12; k++) {
               const s = lip.s - k,
@@ -940,26 +989,55 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
         pine(b, finish + 11, i)
       }
       if (i === 2 && start >= 0 && start < finish - 32) {
-        festoon(b, start + 19, i, glow)
-        if (start !== 0 && start + 38 < finish - 10) festoon(b, start + 38, i, glow)
-        if (start === 195) festoon(b, 249, i, glow)
+        for (const offset of start === 0 ? [19] : start === 195 ? [19, 38, 54] : [19, 38]) {
+          const s = start + offset
+          if (s < finish - 10 && !throughLights(s)) festoon(b, s, i, glow)
+        }
       }
-      if (i === 0 && start === 260) {
+      // The same chain of lights and pair of warm windows open the last run.
+      if (lamps !== undefined && here(lamps)) {
+        villageLights(b, lamps, i, glow)
+        for (const side of [-1, 1]) {
+          const s = lamps + 14 + side * 3
+          placeCabin(
+            s,
+            side * (run.last ? 15.1 : 12.7),
+            1.03,
+            side * 0.35,
+            height(s, i) + (run.last ? 2.27 : 1.54)
+          )
+          plant(side * 11.6, lamps - 4, 8.6)
+          plant(side * 13.6, lamps + 27, 10.1)
+        }
+      }
+      // Keep the chimney, eaves and warm windows outside the full playable width.
+      if (i === 1)
+        for (const lip of sunsetJumps) {
+          if (!betweenCabins(lip.s) || !here(lip.s)) continue
+          for (const side of [-1, 1]) {
+            const s = lip.s + 18 + side * 4
+            placeCabin(s, side * 16, 1.15, side * 0.31, height(s, i) + 3.05)
+            plant(side * 13.7, lip.s + 6, 8.2)
+            plant(side * 15.5, lip.s + 31, 10.4)
+          }
+        }
+      if (creek && here(creek.s)) {
+        const creekLevel = creek.y
         const stones = random(17)
         for (const side of [-1, 1]) {
           for (let j = 0; j < 29; j++) {
             const x = (j - 14) * 1.47 + stones() - 0.5
-            const z = -277 + creekBend(x) + side * (2.62 + stones() * 1.55)
+            const z = -creek.s + creekBend(x) + side * (2.62 + stones() * 1.55)
             const size = 0.33 + stones() * 1.02
             b.oval(
-              [x, creekLevel - 0.19, z],
+              [x + creek.x, creekLevel - 0.19, z],
               [size * 1.35, size * 0.61, size],
               0x405671,
               [0, stones(), 0.19],
               9
             )
             b.oval(
-              [x, creekLevel + size * 0.33, z + side * 0.43],
+              [x + creek.x, creekLevel + size * 0.33, z + side * 0.43],
               [size * 1.24, size * 0.32, size],
               snow,
               [0, stones(), 0.1],
@@ -969,61 +1047,94 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
           }
           for (let j = 0; j < 4; j++) {
             const x = side * (1.4 + 1.6 * j + stones() * 0.7)
-            const z = -277 + creekBend(x) - side * (0.7 + stones())
+            const z = -creek.s + creekBend(x) - side * (0.7 + stones())
             const size = 0.5 + stones()
-            b.oval([x, creekLevel - 0.04, z], [0.37 * size, 0.21, 0.28 * size], slate)
-            b.oval([x, creekLevel + 0.13, z], [0.32 * size, 0.118, 0.24 * size], snow)
+            b.oval([x + creek.x, creekLevel - 0.04, z], [0.37 * size, 0.21, 0.28 * size], slate)
+            b.oval([x + creek.x, creekLevel + 0.13, z], [0.32 * size, 0.118, 0.24 * size], snow)
           }
         }
       }
-      if (i === 1 && start === 130) footbridge(b, 147, false)
-      if (i === 1 && start === 455) {
-        footbridge(b, 477, true)
+      if (i === 1 && here(147)) footbridge(b, 147, i)
+      if (i === 1 && here(railStation)) {
         for (const side of [-1, 1]) {
-          for (const [x, s, h] of [
-            [14, 466, 7.8],
-            [21, 465, 5.6],
-            [15.5, 486, 6.2],
-            [13, 492, 7.8],
-            [11, 501, 5.2],
-            [14, 501, 7.1],
-            [17, 498, 9.1],
-            [20, 491, 9],
-            [24, 488, 10.2]
+          for (const [offset, x, h] of [
+            [-12, 23, 7],
+            [-10, 19, 5],
+            [-7, 27, 6],
+            [8, 18, 8],
+            [10, 27, 9],
+            [14, 22, 11]
+          ])
+            plant(side * x, railStation + offset, h)
+          // The four trees grow from the stone cap and drift over each portal.
+          for (const [offset, x, h, rise] of [
+            [-1.8, 25.4, 6.5, 6.25],
+            [2.5, 27.4, 9.1, 6.4],
+            [-2.1, 29.1, 8.2, 6.9],
+            [0.7, 33, 10.8, 9]
           ]) {
-            plant(side * x, s + (side > 0 ? 0 : 0.86), h)
+            const s = railStation + offset
+            plant(centre(railStation, i) + side * x - centre(s, i), s, h, railDeck + rise)
+          }
+        }
+      }
+      if (bridge && here(bridge.s)) {
+        const bridgeDeck = bridge.y
+        footbridge(b, bridge.s, i, bridgeDeck)
+        for (const side of [-1, 1]) {
+          for (const [x, offset, h] of [
+            [14, -11, 7.8],
+            [21, -12, 5.6],
+            [15.5, 9, 6.2],
+            [13, 15, 7.8],
+            [11, 24, 5.2],
+            [14, 24, 7.1],
+            [17, 21, 9.1],
+            [20, 14, 9],
+            [24, 11, 10.2]
+          ]) {
+            plant(side * x, bridge.s + offset + (side > 0 ? 0 : 0.86), h)
           }
           for (const x of [side * 6.8, side * 14.3]) {
-            const glint: XYZ = [centre(477, i) + x, bridgeDeck + 1.74, -475.28]
+            const glint: XYZ = [bridge.x + x, bridgeDeck + 1.74, -bridge.s + 1.72]
             b.box(glint, [0.35, 0.53, 0.35], amber)
             b.box([glint[0], glint[1] + 0.28, glint[2]], [0.47, 0.1, 0.47], slate)
             glow.push([glint[0], glint[1], glint[2] + 0.12])
           }
           for (let k = 0; k < 4; k++) {
-            const x = centre(477, i) + side * (16 + k * 2.8)
-            b.pole([x, bridgeDeck - 0.67, -479.04], [x, bridgeDeck + 1.42, -479.04], 0.097, wood)
+            const x = bridge.x + side * (16 + k * 2.8)
+            b.pole(
+              [x, bridgeDeck - 0.67, -bridge.s - 2.04],
+              [x, bridgeDeck + 1.42, -bridge.s - 2.04],
+              0.097,
+              wood
+            )
             if (k < 3)
-              b.pole([x, bridgeDeck + 1, -479.04], [x + side * 2.8, bridgeDeck + 1, -479.04], 0.078, wood)
+              b.pole(
+                [x, bridgeDeck + 1, -bridge.s - 2.04],
+                [x + side * 2.8, bridgeDeck + 1, -bridge.s - 2.04],
+                0.078,
+                wood
+              )
           }
         }
-        for (const [x, s, scale] of [
-          [-8.6, 469, 1.2],
-          [8.6, 483.4, 1.08],
-          [-9.65, 485, 0.98],
-          [-20, 481, 1.05],
-          [22, 473, 1.34]
-        ]) {
-          const house = new T.Mesh(cabin[1], paint)
-          house.position.set(centre(s, i) + x, banks(s, x, i, height(s, i) + gorge(s, x, i)) + 0.38, -s)
-          house.rotation.y = Math.sign(x) * -0.38
-          house.scale.setScalar(scale)
-          group.add(house)
-          house.updateMatrix()
-          for (const dx of [-2.13, 0, 2.13]) {
-            const spot = new T.Vector3(dx, 1.56, 2.65).applyMatrix4(house.matrix)
-            glow.push([spot.x, spot.y, spot.z])
+        if (i === 1)
+          for (const [x, offset, scale] of [
+            [-8.6, -8, 1.2],
+            [8.6, 6.4, 1.08],
+            [-9.65, 8, 0.98],
+            [-20, 4, 1.05],
+            [22, -4, 1.34]
+          ]) {
+            const s = bridge.s + offset
+            placeCabin(
+              s,
+              x,
+              scale,
+              Math.sign(x) * -0.38,
+              banks(s, x, i, height(s, i) + gorge(s, x, i)) + 0.38
+            )
           }
-        }
       }
       treesAt.forEach((points, n) => {
         const batch = new T.InstancedMesh(trees[n], needles, points.length)
@@ -1059,7 +1170,9 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
         k < finish - 40;
         k += i === 1 ? 143 : run.last ? 151 : 220
       ) {
-        if (inFlight(k)) continue
+        if (inFlight(k) || betweenCabins(k) || throughLights(k)) continue
+        if ((creek && Math.abs(k - creek.s) < 61) || (cloud !== undefined && Math.abs(k - cloud) < 86))
+          continue
         const x = centre(k, i),
           y = height(k, i) + 11.65
         for (const l of [-1, 1]) {
@@ -1119,9 +1232,10 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       update() {
         const t = run.time
         drifts?.update()
-        if (crossing) {
-          crossing.material.uniforms.time.value = t
-          crossing.visible = Math.abs(run.blue.s - cliff!.s) < 97
+        train?.update(t, run.blue.s)
+        for (const { mesh, s } of surfaces) {
+          mesh.material.uniforms.time.value = t
+          mesh.visible = Math.abs(run.blue.s - s) < 145
         }
         for (const { s, side, limb } of branches) {
           const pressure =
@@ -1167,7 +1281,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       },
       dispose() {
         drifts?.dispose()
-        crossing?.material.dispose()
+        train?.dispose()
+        for (const { mesh } of surfaces) mesh.material.dispose()
         bulbs?.material.dispose()
         banner?.material.map!.dispose()
         banner?.material.dispose()

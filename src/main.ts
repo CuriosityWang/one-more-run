@@ -2,6 +2,7 @@ import './style.css'
 import { gripFrames as g } from './grip'
 import { Run, paceScale, type Change } from './race'
 import { clamp, smooth, random } from './course'
+import { RaceDialogue } from './dialogue'
 import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
@@ -33,9 +34,8 @@ let run: Run,
   photo: Page = 'promise',
   photoTime = 0
 let lastFrame = 0,
-  retryTime = 0,
-  passedAt = 0,
-  calledAt = 0
+  retryTime = 0
+let dialogue: RaceDialogue
 let launchAge = -1
 let gripping = false
 // Preserve quick taps and lip releases between animation frames.
@@ -190,7 +190,7 @@ function begin(index: number, retries = 0) {
   run = new Run(index, retries)
   tuckDown = tuckUp = false
   retryTime = 0
-  passedAt = calledAt = 0
+  dialogue = new RaceDialogue()
   showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
   world.begin(run)
   if (!retries) music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
@@ -406,44 +406,28 @@ function message(id: string, text: string) {
 }
 function updateHUD() {
   const t = run.time
-  let call = '',
+  const line = dialogue.current(run)
+  let call = line?.text ?? '',
     hint = '',
-    grab = false,
-    blue = false
+    grab = false
   if (run.racing) {
-    if (run.calling && !calledAt && t >= 3 && !run.retries) calledAt = t
     if (run.retry) {
       call =
         run.index === 2 ? '再来！跟紧我！' : run.blue.tuck > 0.15 ? '你放水啊！再来！' : taunts[run.index]
     } else if (run.retries && t < 2.7) {
       if (run.assisted) hint = touch ? '按住「俯身」加速' : '按住空格俯身加速'
       else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
-      else if (run.index === 1) hint = '左边跳台，落地往右'
-    } else if (calledAt && t - calledAt < 1.22) call = '喂！人呢？'
-    else if (!run.retries && run.index === 0 && t < 4.9)
+      else if (run.index === 1) hint = '左边蓝冰，落地往右'
+    } else if (!call && !run.retries && run.index === 0 && t < 4.9)
       hint = touch ? '横向拖动转向　按住「俯身」加速' : '← → 转向　按住空格俯身加速'
-    else if (run.index === 1 && t < 2.6) call = '十三年了，这回该我赢了吧！'
-    else if (run.index === 2 && t >= 0.5 && t < 2.4) call = '老伙计，还能滑吗？'
-    else if (!run.retries && run.index === 2 && run.fraction > 0.46 && run.fraction < 0.56)
-      call = '老东西，腰还行不行啊！'
-    else if (
-      passedAt &&
-      t - passedAt >= (run.index === 0 ? 0.18 : 0) &&
-      t - passedAt < 2.11 &&
-      run.index !== 2
-    ) {
-      call = run.index === 0 ? '喂！等等我！' : '想得美！'
-      blue = run.index === 1
-    }
   }
   if (run.chase) {
     grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
     if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
   }
-  if (run.last && t < 1.32) call = '哈哈哈！来啊！'
   message('callout', call)
   message('hint', hint)
-  el('callout').classList.toggle('blue', blue)
+  el('callout').classList.toggle('blue', line?.blue ?? false)
   tuck.hidden = !touch || run.done || (run.chase && run.chasePhase !== 'approach')
   tuck.classList.toggle('held', keyHeld())
   grip.hidden = !grab
@@ -466,7 +450,6 @@ function updateHUD() {
 }
 function event(e: Change) {
   music.action(e, run)
-  if (e === 'pass' && !passedAt && !run.retries) passedAt = run.time
   if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
   if (e === 'line') cut(() => scene(chapters[run.index]))
@@ -494,7 +477,7 @@ function raceTick(dt: number) {
     released: tuckUp,
     grab: gripping || keys.has('KeyE')
   }
-  let left = run.racing && run.playing ? dt * paceScale : dt
+  let left = dt * (run.racing && run.playing ? paceScale : 1) * (reduced ? 1 : 1 - 0.4 * run.flightHold)
   while (left > 1e-7 && !run.done) {
     const part = Math.min(1 / 90, left)
     run.tick(part, input, event)
