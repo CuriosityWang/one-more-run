@@ -53,10 +53,17 @@ npm run dev
 ```
 
 - `npm test` 运行赛道、追逐分支、逆龄和故事时序测试。
-- `npm run build` 先检查 TypeScript，再用 Vite 生成单文件离线版。
+- `npm run build` 检查 TypeScript，生成在线版 `dist/web/` 和可直接双击的离线单文件 `dist/index.html`。
+- `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
 - [产品与演出规格](PRD-v2.md) 和下面的技术说明包含结局。
+
+## 在线加载
+
+封面优先下载封面图、山景和松树贴图。雪场和字体准备好后，「准备雪道…」变为「开始滑雪」。声音分批加载，不阻塞开始按钮。
+
+少年赛和青年赛各自预取赛后的对话。大师赛期间预取领奖与葬礼，葬礼期间预取追逐特写，追逐期间预取重逢与逆龄，最后一场预取终幕。图片尚未解码时保留上一帧，加载失败可原地重试。重滑复用已加载的图片和音效。
 
 ## 实现
 

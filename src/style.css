@@ -211,6 +211,12 @@ h1 {
 .mast .go {
   margin-top: clamp(27px, 5.4vh, 76px);
 }
+#start:disabled {
+  cursor: progress;
+}
+#start:disabled svg {
+  display: none;
+}
 .link {
   font: 600 clamp(14px, 1.11vw, 18px) / 1.3 var(--serif);
   letter-spacing: 0.11em;
@@ -878,6 +884,22 @@ h2 {
 }
 #curtain.dim {
   background: #101824;
+}
+#buffering,
+#retry {
+  position: absolute;
+  z-index: 6;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 94%;
+}
+#buffering {
+  padding: 0.7em 1.4em;
+  background: #102d45dc;
+  color: var(--cream);
+  border-radius: 2em;
 }
 #error {
   position: absolute;

@@ -29,65 +29,72 @@ import finish from './art/finish.webp'
 import silence from './art/silence.webp'
 
 export { skyURL, spruceURL }
-export const pictures = {
-  promise,
-  youth,
-  elder,
-  gold,
-  mourners,
-  silver,
-  breath,
-  alarm,
-  turn,
-  skis,
-  resolve,
-  witnesses,
-  grab_skis,
-  buckle,
-  push_off,
-  stunned,
-  strain,
-  eyes: resolve,
-  slip_hand,
-  sprint_blue,
-  sprint_orange,
-  again,
-  rejuv_old,
-  rejuv_youth,
-  rejuv_kid,
-  finish_wait,
-  finish,
-  silence
+// Fetch each batch during the preceding run.
+const pictures = {
+  promise: { promise },
+  youth: { youth },
+  elder: {
+    elder,
+    gold,
+    mourners,
+    silver,
+    breath,
+    witnesses,
+    alarm,
+    turn,
+    skis,
+    resolve,
+    grab_skis,
+    buckle,
+    push_off
+  },
+  chase: { strain, eyes: resolve, slip_hand },
+  stunned: { stunned, again, rejuv_old, rejuv_youth, rejuv_kid, sprint_blue, sprint_orange },
+  finish_wait: { finish_wait, finish, silence }
 }
-export type Frame = keyof typeof pictures
+export type Batch = keyof typeof pictures
+export type Frame = { [B in Batch]: keyof (typeof pictures)[B] }[Batch]
 
-// Keep the raised hand on its own layer for the final dissolve.
-export async function preload(stills: HTMLElement, inserts: HTMLElement, answer: HTMLElement) {
+export function gallery(stills: HTMLElement, inserts: HTMLElement, answer: HTMLElement) {
   const frames = {} as Record<Frame, HTMLImageElement>
-  await Promise.all(
-    (Object.keys(pictures) as Frame[]).map(async (key) => {
-      const img = new Image()
-      img.dataset.art = key
-      img.alt = ''
-      img.src = pictures[key]
-      img.hidden = key !== 'finish'
-      if (key === 'finish') {
-        answer.style.setProperty('--frame', 'url("' + img.src + '")')
-        answer.append(img)
-      } else {
-        const layer =
-          key.startsWith('rejuv_') ||
-          key.startsWith('sprint_') ||
-          key === 'eyes' ||
-          key === 'slip_hand' ||
-          key === 'strain'
-            ? inserts
-            : stills
-        layer.append(img)
-      }
-      await img.decode()
-      frames[key] = img
-    })
-  )
-  return frames
+  const loads = new Map<Batch, Promise<void> | 'ready'>()
+
+  async function decode(batch: Batch) {
+    await Promise.all(
+      Object.entries(pictures[batch]).map(async ([key, url]) => {
+        let img = frames[key as Frame]
+        if (!img) {
+          img = frames[key as Frame] = new Image()
+          img.dataset.art = key
+          img.alt = ''
+          img.hidden = key !== 'finish'
+          if (key === 'finish') {
+            answer.style.setProperty('--frame', 'url("' + url + '")')
+            answer.append(img)
+          } else {
+            const layer =
+              batch === 'chase' || key.startsWith('rejuv_') || key.startsWith('sprint_') ? inserts : stills
+            layer.append(img)
+          }
+        }
+        if (!img.naturalWidth) img.src = url
+        await img.decode()
+      })
+    )
+    loads.set(batch, 'ready')
+  }
+
+  function prepare(batch: Batch) {
+    const existing = loads.get(batch)
+    if (existing) return existing
+    const task = decode(batch)
+    loads.set(batch, task)
+    // A prefetch can fail well before the player reaches this cut.
+    void task.catch((err) => console.error('剧情图片加载失败', batch, err))
+    return task
+  }
+  function reset(batch: Batch) {
+    loads.delete(batch)
+  }
+  return { frames, prepare, reset }
 }

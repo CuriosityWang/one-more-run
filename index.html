@@ -65,8 +65,8 @@
             <path d="M32 20Q197-4 472 9M0 26Q149 3 381 8" fill="none" stroke-width="2" />
           </svg>
           <p class="english">ONE MORE RUN</p>
-          <button class="go" id="start">
-            开始滑雪<svg><use href="#arrow" /></svg>
+          <button class="go" id="start" disabled>
+            <span>准备雪道…</span><svg><use href="#arrow" /></svg>
           </button>
         </div>
       </section>
@@ -124,6 +124,8 @@
       </div>
       <div id="curtain" aria-hidden="true"></div>
       <div id="chapter" hidden><span id="year"></span><small id="category"></small></div>
+      <output id="buffering" hidden>正在加载下一幕…</output>
+      <button class="go" id="retry" hidden>下一幕加载失败，点击重试</button>
       <output id="error" hidden></output>
     </main>
     <script type="module" src="/src/main.ts"></script>

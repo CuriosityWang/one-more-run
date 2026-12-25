@@ -103,6 +103,7 @@ export class Score {
   private master!: GainNode
   private ensemble!: GainNode
   private samples = new Map<string, AudioBuffer>()
+  private requested = new Set<string>()
   private nextBeat = 0
   private nextWood = 0
   private nextRasp = 0
@@ -111,6 +112,21 @@ export class Score {
   private sobbed = false
   private get live() {
     return !!this.ac && this.enabled
+  }
+  preload(...families: string[]) {
+    for (const [path, url] of Object.entries(files)) {
+      const name = path.slice(path.lastIndexOf('/') + 1, -4)
+      if (!families.includes(name.replace(/\d+$/, '')) || this.requested.has(name)) continue
+      this.requested.add(name)
+      void fetch(url, { priority: 'low' })
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          return response.arrayBuffer()
+        })
+        .then((bytes) => this.ac!.decodeAudioData(bytes))
+        .then((buffer) => this.samples.set(name, buffer))
+        .catch((error) => console.error('声音加载或解码失败', name + '.mp3', error))
+    }
   }
   unlock() {
     if (!this.enabled) return
@@ -139,14 +155,7 @@ export class Score {
     this.song.connect(this.out)
     this.ensemble = ac.createGain()
     this.ensemble.connect(this.song)
-    for (const [path, url] of Object.entries(files)) {
-      const name = path.slice(path.lastIndexOf('/') + 1, -4)
-      void fetch(url)
-        .then((response) => response.arrayBuffer())
-        .then((bytes) => ac.decodeAudioData(bytes))
-        .then((buffer) => this.samples.set(name, buffer))
-        .catch((error) => console.warn('采样解码失败，将使用合成音', name, error))
-    }
+    this.preload('laugh_kid', 'spic', 'pluck')
     const stereo = ac.createBuffer(2, Math.floor(ac.sampleRate * 2.7), ac.sampleRate)
     for (let ch = 0; ch < 2; ch++) {
       const samples = stereo.getChannelData(ch)

@@ -8,7 +8,7 @@ import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
 import { chapters, story, taunts, timing, canAnswer, canRespond, type Page } from './story'
 import { chapterFor, chapterOpacity, meets, type Chapter } from './timeline'
-import { preload, type Frame } from './images'
+import { gallery, type Batch, type Frame } from './images'
 
 const el = (id: string) => document.getElementById(id)!
 const app = el('app'),
@@ -25,9 +25,11 @@ const button = el('continue'),
 const touch = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const music = new Score()
+const slides = gallery(still, insertLayer, answer)
+const { frames } = slides
+const startButton = el('start') as HTMLButtonElement
 const keys = new Set<string>()
 let world: Awaited<ReturnType<typeof slope>>
-let frames: Awaited<ReturnType<typeof preload>>
 let mode: 'title' | 'race' | 'story' = 'title',
   paused = false
 let run: Run,
@@ -42,7 +44,7 @@ let gripping = false
 let tuckDown = false,
   tuckUp = false
 let pressing = false,
-  starting = false
+  buffering = false
 let drag: { id: number; start: number; origin: number; target: number } | undefined
 type Effect = 'fog' | 'dim' | Chapter['effect']
 let cue: Chapter | undefined
@@ -52,24 +54,53 @@ let transition:
 let activeStill: Frame | undefined, activeInsert: Frame | undefined
 const keyHeld = () => pressing || keys.has('Space')
 
-const loading = Promise.all([
+void Promise.all([
   slope(play),
-  preload(still, insertLayer, answer),
   document.fonts.load('380 32px Pines'),
   document.fonts.load('780 150px Pines', meets.map((meet) => meet.banner).join('')),
   document.fonts.load('32px Ink')
 ]).then(
-  ([scene, images]) => {
+  ([scene]) => {
     world = scene
-    frames = images
+    startButton.querySelector('span')!.textContent = '开始滑雪'
+    startButton.disabled = false
     app.classList.add('loaded')
+    music.preload('piano', 'laugh_tease', 'timpani')
   },
   (err) => {
     el('error').hidden = false
-    el('error').textContent = '雪场加载失败。请使用支持 WebGL 2 的浏览器打开完整的离线文件。'
+    el('error').textContent = '雪场加载失败。请检查网络或离线文件，并使用支持 WebGL 2 的浏览器重新打开。'
     console.error(err)
   }
 )
+
+// A race normally gives the following cut several seconds of headroom.
+// On a slow connection hold the last frame, never start a timed shot without its art.
+function whenReady(batch: Batch, next: () => void) {
+  const task = slides.prepare(batch)
+  if (task === 'ready') return next()
+  buffering = true
+  clearInput()
+  el('buffering').hidden = false
+  void task.then(
+    () => {
+      el('buffering').hidden = true
+      buffering = false
+      next()
+    },
+    () => {
+      el('buffering').hidden = true
+      const retry = el('retry')
+      retry.hidden = false
+      retry.focus({ preventScroll: true })
+      retry.onclick = () => {
+        retry.hidden = true
+        slides.reset(batch)
+        whenReady(batch, next)
+      }
+    }
+  )
+}
 
 function useFrame(layer: HTMLElement, key: Frame | undefined) {
   const last = layer === still ? activeStill : activeInsert
@@ -178,12 +209,8 @@ function title() {
   showMode('title', 'cover')
   music.play('cover')
 }
-async function start() {
-  if (mode !== 'title' || transition || starting) return
-  starting = true
-  await loading
-  starting = false
-  if (!world) return
+function start() {
+  if (mode !== 'title' || transition || startButton.disabled) return
   enter(0)
 }
 function begin(index: number, retries = 0) {
@@ -192,6 +219,12 @@ function begin(index: number, retries = 0) {
   retryTime = 0
   dialogue = new RaceDialogue()
   showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
+  slides.prepare(chapters[index])
+  if (index === 0) music.preload('cello', 'laugh_warm')
+  if (index === 1) music.preload('bass', 'bow', 'breath')
+  if (index === 2) music.preload('trem', 'crowd_gasp')
+  if (run.chase) music.preload('horn')
+  if (run.last) music.preload('sob_quiet')
   world.begin(run)
   if (!retries) music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
   updateHUD()
@@ -210,7 +243,11 @@ function scene(page: Page) {
     message('callout', '')
     grip.hidden = tuck.hidden = true
   }
-  if (page === 'funeral') app.dataset.shot = 'gold'
+  if (page === 'funeral') {
+    slides.prepare('chase')
+    music.preload('soft', 'creak_grip', 'snap_rope')
+    app.dataset.shot = 'gold'
+  }
   still.style.setProperty('--zoom', '1')
   still.style.setProperty('--jitter', '0px')
   el('print-year').textContent =
@@ -253,7 +290,7 @@ function scene(page: Page) {
   }
 }
 function accept() {
-  if (mode !== 'story' || transition || paused) return
+  if (mode !== 'story' || transition || paused || buffering) return
   if (photo === 'silence') {
     if (!el('home-end').hidden) cut(title, 'dim', 1.05)
     return
@@ -261,9 +298,11 @@ function accept() {
   if (launchAge >= 0 || !canAnswer(photo, photoTime)) return
   if (photo === 'funeral') {
     button.hidden = true
-    launchAge = 0
-    funeralFrame()
-    music.skiDrop()
+    whenReady('chase', () => {
+      launchAge = 0
+      funeralFrame()
+      music.skiDrop()
+    })
     return
   }
   const next = story[photo].next
@@ -452,9 +491,12 @@ function event(e: Change) {
   music.action(e, run)
   if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
-  if (e === 'line') cut(() => scene(chapters[run.index]))
+  if (e === 'line') {
+    const page = chapters[run.index]
+    whenReady(page, () => cut(() => scene(page)))
+  }
   if (e === 'white') music.play('white')
-  if (e === 'memory') scene(chapters[run.index])
+  if (e === 'memory') whenReady('stunned', () => scene('stunned'))
   if (e === 'retry_taunt') music.brake()
 }
 function raceTick(dt: number) {
@@ -555,7 +597,7 @@ function dialog(open: boolean) {
   }
 }
 function togglePause() {
-  if (mode === 'race' && !transition) dialog(!paused)
+  if (mode === 'race' && !transition && !buffering) dialog(!paused)
 }
 function fullscreen() {
   if (document.fullscreenElement) void document.exitFullscreen()
@@ -564,7 +606,7 @@ function fullscreen() {
 function frame(now: number) {
   const dt = lastFrame ? clamp((now - lastFrame) / 1000, 0, 0.12) : 0
   lastFrame = now
-  if (!paused && !document.hidden) {
+  if (!paused && !buffering && !document.hidden) {
     if (transition) {
       if (transition.changed && mode === 'story' && (photo === 'finish_wait' || photo === 'youth'))
         storyTick(dt)
@@ -650,7 +692,7 @@ function snow(dt: number) {
 }
 function boot() {
   app.toggleAttribute('data-touch', touch)
-  el('start').onclick = () => void start()
+  startButton.onclick = start
   el('sound').onclick = sound
   el('pause').onclick = togglePause
   el('close').onclick = el('resume').onclick = () => dialog(false)
@@ -715,7 +757,7 @@ function boot() {
       if (!e.repeat) togglePause()
       return
     }
-    if (paused) return
+    if (paused || buffering) return
     if (k === 'KeyM') {
       if (!e.repeat) sound()
       return
@@ -730,7 +772,7 @@ function boot() {
     if (k === 'Space' && !pressing) tuckDown = true
     keys.add(k)
     if (k === 'Space' || k === 'Enter') {
-      if (mode === 'title') void start()
+      if (mode === 'title') start()
       else if (mode === 'story' && photo === 'again') {
         if (k === 'Space') respond()
       } else if (mode === 'story') accept()
@@ -740,12 +782,12 @@ function boot() {
     if (keys.delete(e.code) && e.code === 'Space' && !pressing) tuckUp = true
   })
   window.addEventListener('blur', () => {
-    if (mode === 'race' && !transition && !paused) dialog(true)
+    if (mode === 'race' && !transition && !paused && !buffering) dialog(true)
     else clearInput()
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (mode === 'race' && !transition && !paused) dialog(true)
+      if (mode === 'race' && !transition && !paused && !buffering) dialog(true)
       else music.pause(true)
     } else if (!paused) music.pause(false)
   })
