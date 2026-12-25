@@ -1340,8 +1340,8 @@ for (const drive of [follow, sprint, idle]) {
   })
 }
 
-function listen(index, drive = follow, retries = 0) {
-  const dialogue = new RaceDialogue()
+function listen(index, drive = follow, retries = 0, childhood) {
+  const dialogue = new RaceDialogue(childhood)
   const lines = []
   let previous
   play(
@@ -1371,6 +1371,98 @@ function listen(index, drive = follow, retries = 0) {
   )
   return lines
 }
+
+test('少年小满先挑杖，重逢过溪时阿川先挑，听到的两声与动作一致', () => {
+  const orange = 'salute_orange', blue = 'salute_blue'
+  for (const rate of [30, 60, 90, 120, 144]) {
+    for (const drive of [follow, keys]) {
+      for (const [index, order] of [
+        [0, [orange, blue, orange, blue]],
+        [1, [orange, blue]],
+        [2, [blue, orange]],
+        [4, [blue, orange]]
+      ]) {
+        const raised = []
+        const { events } = play(index, drive, (r) => {
+          const { orange: pal, blue: me } = r.salute
+          if (!(pal.lift || me.lift)) return
+          assert.equal(pal.side, -me.side)
+          assert.ok(me.side * (r.orange.x - r.blue.x) > 0)
+          assert.ok(!r.prank.active && !r.cutin && Math.abs(r.gap) < 5.6)
+          if (r.winter === 11 && r.playing && r.blue.s > 1) {
+            assert.ok(r.blue.airDuration && r.orange.airDuration)
+            assert.equal(r.blue.launchS, r.orange.launchS)
+          }
+          if (pal.lift > 0.99 && raised.at(-1) !== orange) raised.push(orange)
+          if (me.lift > 0.99 && raised.at(-1) !== blue) raised.push(blue)
+        }, rate)
+        assert.deepEqual(raised, order)
+        const sounds = events.filter(({ e }) => e.startsWith('salute_'))
+        assert.deepEqual(sounds.map(({ e }) => e), order)
+        for (let n = 1; n < sounds.length; n += 2) {
+          const delay = sounds[n].time - sounds[n - 1].time
+          assert.ok(delay > 0.28 && delay < 0.55)
+        }
+      }
+    }
+  }
+})
+
+test('拉开距离或末弯重滑时不隔空招手，阿川主动抓板时不抢手势', () => {
+  const salutes = (result) => result.events.filter(({ e, s }) => e.startsWith('salute_') && s > 1)
+  for (const i of [0, 1, 2, 4]) {
+    assert.deepEqual(salutes(play(i, idle)), [])
+    if (i < 3) assert.deepEqual(salutes(play(i, follow, undefined, 90, 1)), [])
+  }
+  const jumping = play(0, (r) => r.blue.s >= 465 && r.blue.s < 485 ? { ...sprint(), steer: 1 } : follow(r))
+  assert.ok(jumping.events.some(({ e, s }) => e === 'trick' && s >= 465))
+  assert.deepEqual(salutes(jumping).map(({ e }) => e), ['salute_orange'])
+})
+
+test('少年趁沉肩向外闪能躲雪，十三年后小满还记得上次有没有得手', () => {
+  for (const drive of [keys, follow]) {
+    const escape = (r) => {
+      if (r.blue.s < 155 || r.blue.s >= 186) return drive(r)
+      return drive === keys ? { ...sprint(), steer: -1 } : { ...sprint(), target: -8 }
+    }
+    for (const rate of [30, 60, 90, 120, 144]) {
+      const { r } = play(0, escape, undefined, rate)
+      assert.equal(r.prank.result, 'dodge')
+      assert.ok(r.delta > 0)
+    }
+    const heard = (child) => listen(1, drive, 0, play(0, child).r.prank.result)
+      .filter((l) => l.s > 160 && l.s < 290).map((l) => l.text)
+    assert.deepEqual(heard(drive), ['又灌我一脖子雪！', '你倒是躲啊！'])
+    assert.deepEqual(heard(escape), ['这回没躲开吧！', '你给我等着。'])
+  }
+  assert.deepEqual(listen(1, follow, 1, 'dodge'), [])
+})
+
+test('青年看穿偷瞄和贴身回敬各有接话，掉队时不会对着空气斗嘴', () => {
+  for (const [s, side, expected] of [
+    [138, 1, ['你一回头我就知道。', '我看看你还不行啊？']],
+    [141, -1, ['想得美！', '嘿！偷学我的！']]
+  ]) {
+    const drive = (r) => r.blue.s >= s && r.blue.s < 151 ? { ...sprint(), target: side * 7 } : follow(r)
+    const exchange = listen(1, drive, 0, 'hit').filter((l) => l.s > 151 && l.s < 290)
+    assert.deepEqual(exchange.map((l) => l.text), expected)
+    assert.ok(exchange[0].blue && !exchange[1].blue && exchange[1].start > exchange[0].end)
+  }
+  assert.ok(!listen(1, idle, 0, 'hit').some((l) => l.s > 150 && l.s < 290))
+})
+
+test('灯坡落地后松开俯身等他才有路灯这句，起跳松键和点按不误触', () => {
+  for (const [start, end, waits] of [[379, 390, false], [419, 430, true], [443, 454, true], [443, 445, false]]) {
+    const easeOff = (r) => ({ ...follow(r), tuck: r.blue.s < start || r.blue.s >= end })
+    const lines = listen(2, easeOff)
+    const reply = lines.find((l) => l.text === '我看路灯呢。')
+    assert.equal(!!reply, waits)
+    if (reply) {
+      assert.ok(reply.blue && reply.start > lines[2].end && reply.endS < 528)
+      assert.ok(play(2, easeOff).r.delta > 0)
+    }
+  }
+})
 
 test('白桦坡第一次起跳才喊看我，超车喊话等阿川答完再出', () => {
   const lines = listen(0)

@@ -30,7 +30,7 @@ import {
   timber
 } from './course.ts'
 import { gripFrames as g, gripShot } from './grip.ts'
-import { SnowPrank } from './friendship.ts'
+import { PoleSalute, SnowPrank } from './friendship.ts'
 import { timing } from './story.ts'
 
 // The platform changes the tempo of competitive runs as a whole so it also
@@ -72,6 +72,8 @@ export type Change =
   | 'pursue'
   | 'pass'
   | 'spray'
+  | 'salute_blue'
+  | 'salute_orange'
   | 'chuckle'
   | 'ice'
   | 'block'
@@ -263,8 +265,10 @@ export class Run {
   private lastCall = -10
   private slippedAt = -10
   private lookedAt = -10
+  waited = false
   private rejoinedAt = -10
   readonly prank = new SnowPrank()
+  readonly salute = new PoleSalute()
   private reserveUntil = 0
   private attack = 0
   private banked = 0
@@ -346,6 +350,15 @@ export class Run {
     const asBoy = this.cutin?.event === 'cutin_kid' && this.cutTime >= 0.09
     return this.insertIndex === inserts.length || asBoy ? 11 : 24
   }
+  // Keep the same steering range. Younger knees can pick up the new edge
+  // sooner, including when the skiers turn young again on the last run.
+  private get edgeResponse() {
+    const age = this.winter
+    return age === 11 ? 12.5 : age === 24 ? 13 : age === 61 ? 10.5 : 9.5
+  }
+  get steeringLimit() {
+    return halfWidth(this.blue.s, this.index) + (this.index === 2 ? 0.52 : 1.18)
+  }
   get closeup() {
     return (
       Math.abs(this.gap) < 5 &&
@@ -402,7 +415,11 @@ export class Run {
   }
   get teasing() {
     const t = this.time - this.lookedAt
-    return t > 0.3 && t < 2.45
+    return t > 0.3 && t < (this.waited ? 1.41 : 2.45)
+  }
+  get answering() {
+    const t = this.time - this.lookedAt
+    return this.waited && t >= 1.53 && t < 2.73
   }
   get waitLook() {
     const t = this.time - this.lookedAt
@@ -474,7 +491,10 @@ export class Run {
       if (before < pursuitDelay && this.time >= pursuitDelay) emit('pursue')
     } else if (before < this.startAt) {
       if (this.racing) pal.s = 0.51 * smooth(this.time / this.startAt, 0, 1)
-      if (!this.playing) return
+      if (!this.playing) {
+        if (this.index === 0) this.salute.tick(this, emit)
+        return
+      }
       emit('start')
       dt = this.elapsed
       if (dt < 1e-8) return
@@ -495,20 +515,24 @@ export class Run {
       // The grooves hold the skier on the ice after a short key press.
       steer = clamp((iceLine(me.s + 4).x - me.x) * 0.34, -0.48, 0.48) * this.ice
     }
-    me.tuck = damp(me.tuck, +input.tuck, 8, dt)
+    me.tuck = damp(me.tuck, +input.tuck, input.tuck ? 12 : 9, dt)
     if (!this.chase || this.chasePhase === 'approach') {
       // On a cliff the arrows are primarily a pose input. A short turn
       // before takeoff cannot carry the skier all the way across the landing.
       const aloft = me.airDuration > 0
       const travel = steer * (aloft ? 3.65 : 11.65 - 2 * me.tuck)
-      me.lateral = damp(me.lateral, travel, aloft ? 5.1 : 8.4, dt)
-      const limit = halfWidth(me.s, this.index) + (this.index === 2 ? 0.52 : 1.18)
+      const response = this.edgeResponse
+      me.lateral = damp(me.lateral, travel, aloft ? 5.1 : response, dt)
+      const limit = this.steeringLimit
       me.x = clamp(me.x + me.lateral * dt, -limit, limit)
+      // A bank absorbs the outward slide. Don't store a sideways impulse
+      // that the next turn has to overcome, or spray while pinned to it.
+      if (!aloft && Math.abs(me.x) === limit && me.x * me.lateral > 0) me.lateral = 0
       if (this.index === 1 && island(me.s) > 0) {
         if (!this.playerSide) this.playerSide = me.x > 0 ? 1 : -1
         me.x = onBranch(me.s, me.x, this.playerSide)
       }
-      me.lean = damp(me.lean, me.lateral / 11.65, 8.2, dt)
+      me.lean = damp(me.lean, me.lateral / 11.65, aloft ? 8.2 : response * 0.85, dt)
     }
     if (this.chase) {
       this.pursuit(dt, input, emit)
@@ -518,6 +542,7 @@ export class Run {
     this.technique(dt, input, steer, emit)
     this.race(dt, emit)
     this.prank.tick(this, emit)
+    this.salute.tick(this, emit)
     if (this.last) {
       const insert = inserts[this.insertIndex]
       const atCrest = me.launchS === memoryJumps[1].s && me.airTime > 0.3 && me.lift <= previousLift
@@ -801,12 +826,14 @@ export class Run {
           }
         }
       }
-      if (i === 0 || i === 2) {
+      // Don't announce the lane underneath a jump. Use separate entry and
+      // exit thresholds so skimming its edge only makes one contact sound.
+      if (!me.airDuration) {
         if (this.ice > 0.56 && !this.iceAnnounced) {
           this.iceAnnounced = true
           emit('ice')
         }
-        if (i === 0 && this.ice < 0.12) this.iceAnnounced = false
+        if (this.ice < 0.12) this.iceAnnounced = false
       }
       me.speed = damp(me.speed, drive, 2.33, dt)
     }
@@ -838,16 +865,14 @@ export class Run {
       Math.hypot(this.gap, me.x - pal.x) < 5
     )
       this.rejoinedAt = this.time
-    const recovery = this.time - this.slippedAt
-    if (
-      this.lookedAt < 0 &&
-      recovery >= 0.83 &&
-      recovery < 1.65 &&
-      this.gap < -0.36 &&
-      this.gap >= -5 &&
-      !me.airDuration
-    )
-      this.lookedAt = this.time
+    if (this.slippedAt >= 0 && this.gap < -0.36 && this.gap >= -5 && !me.airDuration) {
+      const recovery = this.time - this.slippedAt
+      if (this.lookedAt < 0 && recovery >= 0.83 && recovery < 1.65) this.lookedAt = this.time
+      // Allow an early response to the stumble as well as a lift during
+      // the look back. Coasting into the jump doesn't count as waiting.
+      if (recovery < 1.65 || this.waitLook > 0.15)
+        this.waited ||= this.releasedAt >= this.slippedAt && !this.held && me.tuck < 0.24
+    }
     if (this.racing && this.gap > 1.1) this.overtaken = false
     if (this.racing && !this.overtaken && this.gap < 0) {
       this.overtaken = true

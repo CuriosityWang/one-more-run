@@ -1,7 +1,70 @@
-import { jumps, smooth } from './course.ts'
+import { cliffs, jumps, smooth } from './course.ts'
 import type { Run } from './race.ts'
 
 type Result = 'hit' | 'dodge' | 'counter' | 'far'
+
+class Signal {
+  side = 0
+  look = 0
+  lift = 0
+  flick = 0
+  private previous = -1
+
+  pose(t: number, delay: number, weight: number) {
+    // Both look up before the second pole answers the first.
+    this.look = weight * smooth(t, 0, 0.15) * (1 - smooth(t, 1.01, 1.28))
+    const u = t - delay
+    this.lift = weight * smooth(u, 0.07, 0.32) * (1 - smooth(u, 0.59, 0.86))
+    this.flick = weight * smooth(u, 0.28, 0.44) * (1 - smooth(u, 0.45, 0.64))
+    const swish = this.previous < 0.23 && u >= 0.23 && this.lift > 0.5
+    this.previous = u
+    return swish
+  }
+}
+
+// A private starting signal. At the creek they do it in mid-air, with Chuan
+// getting in first on the return trip. Never move either skier to stage it.
+export class PoleSalute {
+  readonly blue = new Signal()
+  readonly orange = new Signal()
+  private started = -1
+  private chuanFirst = false
+
+  tick(run: Run, emit: (event: 'salute_blue' | 'salute_orange') => void) {
+    if (run.retries || run.chase) return
+    const { blue, orange, gap, time, index } = run
+    const dx = orange.x - blue.x
+    const opening = index === 0 && time < 1.4
+    if (opening) {
+      this.blue.side = 1
+      this.orange.side = -1
+    } else if (this.started < 0) {
+      if (Math.abs(gap) > 3.6 || Math.abs(dx) < 0.95 || Math.abs(dx) > 4.25 || run.prank.active) return
+      if (index === 0 || run.last) {
+        if (!blue.airDuration || !orange.airDuration || blue.launchS !== orange.launchS) return
+        if (!cliffs[index].some((c) => c.kind === 'creek' && blue.launchS === c.s)) return
+        if (Math.max(blue.airTime, orange.airTime) > 0.19) return
+        this.chuanFirst = run.last
+      } else {
+        // After the paired jumps, or back together after the night descent.
+        const from = index === 1 ? 735 : 548
+        if (blue.s < from || blue.s > from + 10 || blue.airDuration || orange.airDuration) return
+        this.chuanFirst = gap >= 0
+      }
+      this.started = time
+      this.blue.side = Math.sign(dx)
+      this.orange.side = -this.blue.side
+    }
+    const t = opening ? time * 1.18 : (time - this.started) * (index === 2 ? 0.86 : 1)
+    const weight =
+      (1 - smooth(Math.abs(gap), 3.8, 5.6)) *
+      (1 - smooth(Math.abs(dx), 4.4, 6)) *
+      smooth(dx * this.blue.side, 0, 0.86)
+    const free = 1 - smooth(blue.trick, 0, 0.4)
+    if (this.blue.pose(t, this.chuanFirst ? 0 : 0.4, weight * free)) emit('salute_blue')
+    if (this.orange.pose(t, this.chuanFirst ? 0.4 : 0, weight)) emit('salute_orange')
+  }
+}
 
 // All side signs here point in course space (+x right). Lock the side when
 // Xiaoman looks over, so the player can read and evade the cut.
@@ -14,6 +77,7 @@ export class SnowPrank {
   fanSide = 1
   reach = 4.2
   result?: Result
+  sprayedAt = -10
   since = -10 // Simulation seconds relative to the first spray.
   shot = 0
   look = 0
@@ -68,6 +132,7 @@ export class SnowPrank {
     this.since = t
     if (t < 0) this.behind ||= gap > 0
     else if (!this.result) {
+      this.sprayedAt = run.time
       if (!this.targeted || Math.abs(gap) > 5 || me.airDuration || pal.airDuration) this.result = 'far'
       else if (
         run.index === 1 &&
@@ -78,7 +143,15 @@ export class SnowPrank {
       ) {
         this.result = 'counter'
         this.fanSide = dx < 0 ? 1 : -1
-      } else this.result = dx * this.side > 0 && Math.abs(dx) < this.reach ? 'hit' : 'dodge'
+      } else {
+        // On Birch Slope Xiaoman shadows Chuan right up to the cut. Once
+        // the spray leaves his ski it can't keep tracking an outward turn.
+        const across = dx * this.side
+        const escape = run.index === 0
+          ? Math.min(0.18 * me.lateral * this.side, run.steeringLimit - me.x * this.side)
+          : 0
+        this.result = across > 0 && across + Math.max(0, escape) < this.reach ? 'hit' : 'dodge'
+      }
       emit('spray')
     }
 

@@ -18,6 +18,18 @@ const nightStart: Cue[] = [
   [0.5, 2.4, orange('老伙计，还能滑吗？')],
   [2.58, 4, blue('赢你够了。')]
 ]
+const snowAgain: Cue[] = [
+  [0, 1.34, blue('又灌我一脖子雪！')],
+  [1.49, 2.83, orange('你倒是躲啊！')]
+]
+const finallyHit: Cue[] = [
+  [0, 1.38, orange('这回没躲开吧！')],
+  [1.54, 2.62, blue('你给我等着。')]
+]
+const missed: Cue[] = [
+  [0, 1.45, blue('你一回头我就知道。')],
+  [1.6, 3.08, orange('我看看你还不行啊？')]
+]
 const creek: Cue[] = [
   [0, 0.61, orange('阿川！')],
   [0.72, 1.6, blue('看着呢。')]
@@ -27,12 +39,27 @@ function at(lines: Cue[], age: number) {
   return lines.find(([start, end]) => age >= start && age < end)?.[2]
 }
 
-// Each run has one exchange tied to a physical action. Its pauses belong to
-// the same clock as the skiers, so pausing or slowing a jump keeps it in sync.
+// Use the skiers' clock so pauses and slow motion also hold the conversation.
 export class RaceDialogue {
   private exchangeAt?: number
   private passedAt?: number
   private calledAt?: number
+  private readonly childhood: Run['prank']['result']
+
+  constructor(childhood?: Run['prank']['result']) {
+    this.childhood = childhood
+  }
+
+  private snowReply(run: Run) {
+    const result = run.prank.result
+    const t = run.time - run.prank.sprayedAt - 1.92
+    if (t < 0 || t > 3.08) return
+    if (result === 'counter' && t < 1.46) return orange('嘿！偷学我的！')
+    if (result === 'dodge') return at(missed, t)
+    if (result !== 'hit') return
+    if (this.childhood === 'hit') return at(snowAgain, t)
+    if (this.childhood === 'dodge') return at(finallyHit, t)
+  }
 
   current(run: Run) {
     const { time: t, blue: chuan, orange: xiaoman } = run
@@ -75,8 +102,11 @@ export class RaceDialogue {
         if (run.prank.result === 'counter' && run.prank.since >= 0.48) return blue('想得美！')
         return
       }
+      const reply = this.snowReply(run)
+      if (reply) return reply
     } else {
       if (t < 4.4) return at(nightStart, t)
+      if (run.answering) return blue('我看路灯呢。')
       if (run.teasing) return orange('看什么看，滑你的！')
       if (!xiaoman.launchS || xiaoman.airDuration) return
     }

@@ -108,6 +108,7 @@ export class Score {
   private nextBeat = 0
   private nextWood = 0
   private nextRasp = 0
+  private nextIce = 0
   private nextBreath = 0
   private breathIndex = 0
   private get live() {
@@ -341,7 +342,15 @@ export class Score {
   breath() {
     this.sound('breath', 0.071, 0.91, 0, 0, 0.56)
   }
-  private scrape(hz: number, seconds: number, peak: number, delay = 0, pan = 0) {
+  // A frequency pair sweeps the same noise through a longer, softer attack.
+  private scrape(
+    hz: number | [number, number],
+    seconds: number,
+    peak: number,
+    delay = 0,
+    pan = 0,
+    bus = this.snowContact
+  ) {
     if (!this.live) return
     const ac = this.ac!,
       s = ac.createBufferSource(),
@@ -349,18 +358,22 @@ export class Score {
       f = ac.createBiquadFilter()
     s.buffer = this.noise
     f.type = 'bandpass'
-    f.frequency.value = hz
-    f.Q.value = 0.76
     const start = ac.currentTime + delay
+    const sweep = Array.isArray(hz)
+    f.Q.value = sweep ? 1.24 : 0.76
+    if (sweep) {
+      f.frequency.setValueAtTime(hz[0], start)
+      f.frequency.exponentialRampToValueAtTime(hz[1], start + seconds * 0.52)
+    } else f.frequency.value = hz
     v.gain.setValueAtTime(0, start)
-    v.gain.linearRampToValueAtTime(peak, start + 0.012)
+    v.gain.linearRampToValueAtTime(peak, start + (sweep ? seconds * 0.24 : 0.012))
     v.gain.exponentialRampToValueAtTime(0.0001, start + seconds)
     s.connect(f).connect(v)
     if (pan) {
       const direction = ac.createStereoPanner()
       direction.pan.value = pan
-      v.connect(direction).connect(this.snowContact)
-    } else v.connect(this.snowContact)
+      v.connect(direction).connect(bus)
+    } else v.connect(bus)
     s.start(start, this.rnd())
     s.stop(start + seconds)
   }
@@ -415,6 +428,7 @@ export class Score {
     if (next === 'return') this.next = t + 0.75
     this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
     this.snowContact.gain.setValueAtTime(1, t)
+    this.edge.Q.setTargetAtTime(0.54, t, 0.05)
     this.carve.gain.setTargetAtTime(0, t, white ? 0.012 : 0.092)
     this.air.gain.setTargetAtTime(wind, t, white ? 0.028 : 0.12)
     this.rumble.frequency.setTargetAtTime(next === 'chase' ? 377 : 209, t, 0.16)
@@ -614,6 +628,14 @@ export class Score {
   action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
+      case 'salute_blue':
+      case 'salute_orange': {
+        // Two short pole swishes, on opposite sides, audible even over the creek.
+        const blue = event === 'salute_blue'
+        const side = blue ? run.salute.blue.side : run.salute.orange.side
+        this.scrape(blue ? [1620, 590] : [840, 2210], 0.27, 0.17, 0, -0.54 * side, this.out)
+        break
+      }
       case 'spray': {
         if (run.index < 2) return this.snowFan(run)
         const side = run.prank.fanSide
@@ -651,10 +673,18 @@ export class Score {
         this.note(69, 0.214, 0.275, 'bow', 0.37)
         break
       }
-      case 'ice':
-        this.scrape(2790, 0.4, 0.089)
-        this.scrape(1592, 0.54, 0.065, 0.055)
+      case 'ice': {
+        // The continuous runner sound still changes under a landing or a quick re-entry.
+        const t = this.ac!.currentTime
+        if (t < this.nextIce || run.blue.landing > 0.5) break
+        this.nextIce = t + 0.3
+        if (run.index === 2) {
+          // The lit patch in the last bend is shallow water.
+          this.scrape(480, 0.38, 0.21)
+          this.scrape([1790, 820], 0.36, 0.14, 0.023)
+        } else this.scrape([1340, 3060], 0.28, 0.153)
         break
+      }
       case 'block':
         this.scrape(676, 0.37, 0.134)
         this.scrape(1385, 0.34, 0.129, 0.044)
@@ -671,13 +701,13 @@ export class Score {
         this.flyBy(run.nearSide)
         break
       case 'carve':
-        this.scrape(2450, 0.23, 0.19)
+        this.scrape([1940, 520], 0.29, 0.205, 0, -0.36 * Math.sign(run.blue.lean))
         break
       case 'stomp':
-        this.sound('timpani', 0.39, 0.78)
+        this.sound('timpani', 0.3, 0.78)
         this.scrape(185, 0.47, 0.48)
-        this.scrape(2940, 0.29, 0.28, 0.021)
-        this.scrape(720, 0.61, 0.23, 0.064)
+        this.scrape(1880, 0.21, 0.2, 0.012)
+        this.scrape([450, 1750], 0.44, 0.24, 0.044)
         break
       case 'launch':
         this.scrape(988, 0.25, 0.19)
@@ -856,7 +886,13 @@ export class Score {
         lean = Math.abs(run.blue.lean)
       const touch = run.tension
       const air = smooth(run.blue.lift, 0.04, 0.6)
-      const fast = run.ice + run.draft
+      const airborne = run.blue.airDuration > 0
+      const surface = airborne ? 0 : run.ice
+      const ice = run.index === 2 ? 0 : surface
+      const fast = surface + run.draft
+      const tuck = run.racing && !airborne ? run.blue.tuck * smooth(force, 0.3, 0.85) : 0
+      // A clean exit and a tucked landing share a brief rush, even when both boosts overlap.
+      const rush = Math.max(smooth(run.blue.stomp, 0.96, 1.6), smooth(run.carveBoost, 0.32, 0.9))
       const beside =
         run.racing || run.last
           ? (1 - smooth(Math.abs(run.gap), 1, 4)) * (1 - smooth(Math.abs(run.orange.x - run.blue.x), 2.5, 6))
@@ -866,25 +902,34 @@ export class Score {
         t,
         0.091
       )
-      // Cut the continuous edge and short snow transients together at liftoff.
-      this.snowContact.gain.setValueAtTime(1 - air, t)
+      // Ease the edge out at takeoff. Open fast enough to hear the impact on the first ground frame.
+      this.snowContact.gain.setTargetAtTime(airborne ? 0 : 1, t, airborne ? 0.019 : 0.004)
       this.carve.gain.setTargetAtTime(
         force *
           (0.026 +
             0.056 * lean +
             touch * 0.062 +
             0.021 * fast +
+            0.034 * ice +
             0.019 * run.powder +
             0.027 * beside +
-            0.031 * run.carveLoad +
+            0.05 * run.carveLoad +
             0.026 * run.blue.stomp),
         t,
-        0.05
+        0.035
       )
+      // A loaded edge sings more narrowly. Snow stays broad and duller than hard ice.
+      this.edge.Q.setTargetAtTime(0.54 + 0.92 * ice + 0.5 * run.carveLoad, t, 0.045)
       this.edge.frequency.setTargetAtTime(
-        854 + 996 * lean + 202 * Math.sin(age * 6.27) + 1077 * fast - 326 * run.powder,
+        854 +
+          750 * lean +
+          170 * Math.sin(age * 6.27) +
+          860 * fast +
+          640 * ice +
+          470 * run.carveLoad -
+          326 * run.powder,
         t,
-        0.132
+        0.058
       )
       this.air.gain.setTargetAtTime(
         0.041 +
@@ -892,12 +937,14 @@ export class Score {
           (run.chase ? 0.093 : 0) +
           touch * 0.059 +
           0.029 * fast +
+          0.02 * tuck +
+          0.054 * rush +
           0.078 * air -
           0.117 * run.flightHold +
           0.038 * run.dive +
           0.04 * run.nearMiss,
         t,
-        0.127
+        rush ? 0.055 : 0.127
       )
       this.rumble.frequency.setTargetAtTime(
         191 +
@@ -905,6 +952,8 @@ export class Score {
           touch * 227 +
           Math.sin(age * 2.1) * 48 +
           144 * fast +
+          128 * tuck +
+          251 * rush +
           796 * air -
           724 * run.flightHold +
           149 * run.dive,

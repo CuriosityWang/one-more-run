@@ -38,6 +38,8 @@ let run: Run,
 let lastFrame = 0,
   retryTime = 0
 let dialogue: RaceDialogue
+// A last-bend retry skips the prank. Keep what happened on the full run.
+let childhood: Run['prank']['result']
 let glimpse: Run
 let launchAge = -1
 let gripping = false
@@ -46,7 +48,7 @@ let tuckDown = false,
   tuckUp = false
 let pressing = false,
   buffering = false
-let drag: { id: number; start: number; origin: number; target: number } | undefined
+let drag: { id: number; lastX: number; target: number } | undefined
 type Effect = 'fog' | 'dim' | Chapter['effect']
 let cue: Chapter | undefined
 let transition:
@@ -218,7 +220,8 @@ function begin(index: number, retries = 0, prepared?: Run) {
   run = prepared ?? new Run(index, retries)
   tuckDown = tuckUp = false
   retryTime = 0
-  dialogue = new RaceDialogue()
+  if (index === 0 && !retries) childhood = undefined
+  dialogue = new RaceDialogue(childhood)
   showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
   slides.prepare(chapters[index])
   if (index === 0) music.preload('cello', 'laugh_warm')
@@ -484,11 +487,14 @@ function updateHUD() {
       call =
         run.index === 2 ? '再来！跟紧我！' : run.blue.tuck > 0.15 ? '你放水啊！再来！' : taunts[run.index]
     } else if (run.retries && t < 2.7) {
-      if (run.assisted) hint = touch ? '按住「俯身」加速' : '按住空格俯身加速'
+      if (run.assisted) hint = touch ? '转向辅助已开启　按住「俯身」' : '转向辅助已开启　按住空格加速'
       else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
       else if (run.index === 1) hint = '左边蓝冰，落地往右'
-    } else if (!call && !run.retries && run.index === 0 && t < 4.9)
-      hint = touch ? '横向拖动转向　按住「俯身」加速' : '← → 转向　按住空格俯身加速'
+      else hint = '穿过中间的浅水加速'
+    } else if (!call && !run.retries && run.index === 0 && t < 4.9) {
+      if (t < 2.9) hint = touch ? '蓝衣 36 号　横拖转向　按住「俯身」加速' : '蓝衣 36 号　← → 转向　按住空格加速'
+      else hint = '沿蓝冰压弯　雪痕变金后回正加速'
+    }
   }
   if (run.chase) {
     grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
@@ -518,6 +524,7 @@ function updateHUD() {
   }
 }
 function event(e: Change) {
+  if (e === 'spray' && run.index === 0) childhood = run.prank.result
   music.action(e, run)
   if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
@@ -770,15 +777,16 @@ function boot() {
   play.onpointerdown = (e) => {
     if (mode !== 'race' || paused || drag || e.button !== 0) return
     play.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, start: e.clientX, origin: run.blue.x, target: run.blue.x }
+    drag = { id: e.pointerId, lastX: e.clientX, target: run.blue.x }
   }
   play.onpointermove = (e) => {
     if (drag?.id !== e.pointerId) return
-    drag.target = clamp(
-      drag.origin + ((e.clientX - drag.start) * 24) / Math.min(innerWidth, 730),
-      -8.75,
-      8.75
-    )
+    // Discard excess drag at the snowbank so reversing a finger immediately
+    // moves the target back onto the piste, including the narrow night run.
+    const delta = ((e.clientX - drag.lastX) * 24) / Math.min(innerWidth, 730)
+    const limit = run.steeringLimit
+    drag.target = clamp(clamp(drag.target, -limit, limit) + delta, -limit, limit)
+    drag.lastX = e.clientX
   }
   play.onlostpointercapture = () => {
     drag = undefined

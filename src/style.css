@@ -368,15 +368,16 @@ h1 {
   letter-spacing: 0.12em;
   background: #102f4cc9;
   box-shadow: 0 4px 18px #13284648;
+  transition: transform 80ms, background-color 80ms, box-shadow 100ms;
 }
 #tuck svg {
   width: 31px;
   height: 29px;
 }
 #tuck.held {
-  background: #da4819eb;
-  box-shadow: 0 0 0 6px #ff713335;
-  transform: scale(0.955);
+  background: #056595f2;
+  box-shadow: 0 0 0 5px #74ddff78, inset 0 0 12px #91e8ff52;
+  transform: scale(0.93);
 }
 #grip {
   position: absolute;
