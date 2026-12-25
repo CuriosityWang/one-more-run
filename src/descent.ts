@@ -4,7 +4,7 @@ import { gripFrames as g } from './grip'
 import { handleCloseup } from './handle'
 import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
-import { pairFraming } from './framing'
+import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
 import { snowFan } from './snowFan'
 import type { Run, Skier } from './race'
 import {
@@ -684,7 +684,7 @@ export async function slope(canvas: HTMLCanvasElement) {
     // A clean exit can put Chuan several metres ahead during a single jump.
     // Keep enough room behind the trailing skis to see the landing.
     const lead = -run.gap
-    const nearby = 1 - smooth(Math.abs(run.gap), 11, 22)
+    const nearby = pairWeight(run.gap)
     const pass = i < 2 ? smooth(lead, 0, 2.5) * (1 - divided) : 0
     const rearRoom = mix(
       pass * nearby * Math.max(0, lead - 0.75),
@@ -763,8 +763,14 @@ export async function slope(canvas: HTMLCanvasElement) {
         const mid = mix(player.root.position.x, companion.position.x, 0.39 * (1 - close))
         const recover = smooth(s - lanternS, 3, 17)
         const d = 4.9 - 1.25 * recover + 3.23 * narrow + 0.63 * Math.max(0, -run.gap)
+        // Rise out of the low side view before the landing boost swaps their order.
+        const rise = i === 2 ? smooth(s - lanternS, 14, 32) : 0
         camera.position.lerp(
-          new T.Vector3(mid + 3.52 + 0.7 * recover - narrow, groundY + height(s - d, i) - y + 1.86, -s + d),
+          new T.Vector3(
+            mid + (3.52 + 0.7 * recover - narrow) * (1 - rise),
+            groundY + height(s - d, i) - y + 1.86 + 1.4 * rise,
+            -s + d
+          ),
           lantern
         )
         target.lerp(new T.Vector3(mid, groundY + 1.01, -s - 0.32 * run.gap * (1 - close)), lantern)
@@ -813,7 +819,6 @@ export async function slope(canvas: HTMLCanvasElement) {
         new T.Vector3(centre(mid, i) + mix(blue.x, orange.x, 0.4), height(mid, i) + 1.09, -mid),
         peek
       )
-      camera.position.y = Math.max(camera.position.y, height(-camera.position.z, i) + 1.8)
     }
     // Move to a rear quarter when Xiaoman rises and turns a shoulder.
     if ((run.racing || run.last) && !low) {
@@ -834,6 +839,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       }
     }
     if (i === 2 && !run.retry) {
+      nightPass(camera, target, run, narrow, peek, low)
       const cam = -camera.position.z
       const middle = centre(cam, i)
       for (const lamp of nightPosts) {
@@ -1061,8 +1067,9 @@ export async function slope(canvas: HTMLCanvasElement) {
     }
     const shared = run.last ? 1 : run.racing && !run.retry ? nearby * (1 - divided) : 0
     // Once the camera starts moving past Xiaoman, fitting him would pull it back down.
-    const solo = (distant === 1 && !showWinner) || (i < 2 && run.gap < 0 && nearby < 1)
+    const solo = (distant === 1 && !showWinner) || (run.racing && run.gap < 0 && nearby < 1)
     fit(camera, showWinner ? pal : player, solo ? player : pal, dt, shared)
+    if (i === 2 && !run.retry) clearNightSnow(camera)
     camera.updateProjectionMatrix()
     cast(run, camera, canvas.height)
     world.sky.position.copy(camera.position)

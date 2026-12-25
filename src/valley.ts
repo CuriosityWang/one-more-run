@@ -871,7 +871,11 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
           if (i === 1 && Math.abs(x) < 18 && (Math.abs(s - 84) < 14 || Math.abs(s - 227) < 14)) continue
           if (i === 1 && Math.abs(x) < 16 && s > 282 && s < 479) continue
           if (i === 1 && Math.abs(s - 147) < 6 && Math.abs(x) < 17) continue
-          plant(x, s, 4.7 + rnd() * 9.4)
+          const h = 4.7 + rnd() * 9.4
+          // Keep the widest spruce (440 pixels from its axis) outside the
+          // steering limit as the night run widens into the finish straight.
+          const clearance = i === 2 ? halfWidth(s, i) + 0.52 + h * (440 / 930) : 0
+          plant(side * Math.max(Math.abs(x), clearance), s, h)
         }
         if (run.chase || (run.last && start < 130)) continue
         for (let k = 0; k < 20; k++) {
