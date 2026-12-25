@@ -6,7 +6,7 @@ import { RaceDialogue } from './dialogue'
 import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
-import { chapters, story, taunts, timing, canAnswer, canRespond, type Page } from './story'
+import { chapters, story, taunts, timing, shotAt, canAnswer, canRespond, type Page } from './story'
 import { chapterFor, chapterOpacity, meets, type Chapter } from './timeline'
 import { gallery, type Batch, type Frame } from './images'
 
@@ -38,6 +38,7 @@ let run: Run,
 let lastFrame = 0,
   retryTime = 0
 let dialogue: RaceDialogue
+let glimpse: Run
 let launchAge = -1
 let gripping = false
 // Preserve quick taps and lip releases between animation frames.
@@ -201,8 +202,8 @@ function clearInput() {
 }
 function respond() {
   if (mode !== 'story' || transition || !canRespond(photo, photoTime)) return
-  begin(story.again.next)
-  music.taunt()
+  begin(story.again.next, 0, glimpse)
+  music.kickOff()
 }
 function title() {
   clearInput()
@@ -213,8 +214,8 @@ function start() {
   if (mode !== 'title' || transition || startButton.disabled) return
   enter(0)
 }
-function begin(index: number, retries = 0) {
-  run = new Run(index, retries)
+function begin(index: number, retries = 0, prepared?: Run) {
+  run = prepared ?? new Run(index, retries)
   tuckDown = tuckUp = false
   retryTime = 0
   dialogue = new RaceDialogue()
@@ -224,29 +225,39 @@ function begin(index: number, retries = 0) {
   if (index === 1) music.preload('bass', 'bow', 'breath')
   if (index === 2) music.preload('trem', 'crowd_gasp')
   if (run.chase) music.preload('horn')
-  if (run.last) music.preload('sob_quiet')
-  world.begin(run)
-  if (!retries) music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
+  if (!prepared) world.begin(run)
+  if (!retries) {
+    music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
+    if (index === 0) music.nudge()
+  }
   updateHUD()
   world.draw(run, 0, false)
 }
+function dialogueFrame(page: 'promise' | 'youth' | 'elder' | 'again' | 'finish_wait') {
+  const shot = shotAt(page, photoTime)
+  if (activeStill === shot.art) return
+  app.dataset.shot = shot.art
+  useFrame(still, shot.art)
+  words.textContent = 'text' in shot ? shot.text : ''
+  if (shot.art === 'finish_wait') music.smile()
+}
+
+function glimpseFrame() {
+  app.dataset.shot = 'glimpse'
+  world.reunion(glimpse, photoTime)
+  curtain.className = 'white-cut'
+  curtain.style.opacity = String(1 - smooth(photoTime, 0, 0.36))
+}
+
 function scene(page: Page) {
   showMode('story', page)
   photo = page
   photoTime = 0
   launchAge = -1
-  // Hold the raised hand in place while the scene changes underneath it.
-  if (page !== 'finish') useFrame(still, page === 'funeral' ? 'gold' : page)
-  if (page === 'stunned') resetCurtain()
   if (page === 'again') {
     message('hint', '')
     message('callout', '')
     grip.hidden = tuck.hidden = true
-  }
-  if (page === 'funeral') {
-    slides.prepare('chase')
-    music.preload('soft', 'creak_grip', 'snap_rope')
-    app.dataset.shot = 'gold'
   }
   still.style.setProperty('--zoom', '1')
   still.style.setProperty('--jitter', '0px')
@@ -259,6 +270,7 @@ function scene(page: Page) {
   button.hidden = true
   el('home-end').hidden = true
   if (page === 'silence') {
+    useFrame(still, 'silence_before')
     el('story').style.setProperty('--winter', '0')
     music.hardCut()
     for (const letter of beat.line) {
@@ -267,32 +279,38 @@ function scene(page: Page) {
       part.textContent = letter
       words.append(part)
     }
-  } else {
+  } else if (page === 'finish') {
     words.textContent = beat.line
-    if (page === 'finish') {
-      answer.hidden = false
-      answer.style.opacity = words.style.opacity = '0'
-      music.burst()
-    } else {
-      music.play(
-        page === 'funeral'
-          ? 'snow'
-          : page === 'stunned'
-            ? 'stunned'
-            : page === 'again'
-              ? 'vision'
-              : page === 'finish_wait'
-                ? 'victory'
-                : 'win',
-        run.index
-      )
-    }
+    answer.hidden = false
+    answer.style.opacity = words.style.opacity = '0'
+    music.burst()
+  } else if (page === 'funeral') {
+    slides.prepare('chase')
+    music.preload('soft', 'creak_grip', 'snap_rope')
+    music.play('snow')
+    funeralFrame()
+  } else if (page === 'stunned') {
+    useFrame(still, undefined)
+    glimpse = new Run(4)
+    world.begin(glimpse)
+    glimpseFrame()
+  } else {
+    music.play(page === 'again' ? 'vision' : page === 'finish_wait' ? 'victory' : 'win', run.index)
+    dialogueFrame(page)
   }
 }
 function accept() {
   if (mode !== 'story' || transition || paused || buffering) return
   if (photo === 'silence') {
-    if (!el('home-end').hidden) cut(title, 'dim', 1.05)
+    if (!el('home-end').hidden)
+      cut(
+        () => {
+          frames.silence.hidden = true
+          title()
+        },
+        'dim',
+        1.05
+      )
     return
   }
   if (launchAge >= 0 || !canAnswer(photo, photoTime)) return
@@ -308,6 +326,7 @@ function accept() {
   const next = story[photo].next
   if (typeof next === 'number' || next === 'funeral') {
     button.hidden = true
+    if (next === 'funeral') music.promise()
     enter(next)
   } else if (next) scene(next)
 }
@@ -315,22 +334,20 @@ function funeralFrame() {
   const t = photoTime
   const shot = launchAge >= 0 ? departureShot(launchAge) : funeralShot(t)
   app.dataset.shot = shot
+  // One plate holds the chairs and the crowd. Only Chuan's side changes.
+  const seated = shot === 'mourners' || shot === 'empty_seat' || shot === 'breath'
+  frames.mourners.hidden = shot !== 'mourners'
+  frames.breath.hidden = shot !== 'breath'
   if (shot === 'tow' || shot === 'split' || shot === 'hitch') {
     useFrame(still, shot === 'hitch' ? undefined : 'witnesses')
     world.memorial(t)
     return
   }
-  useFrame(still, shot)
+  useFrame(still, seated ? 'empty_seat' : shot)
   if (reduced) return
   let zoom = 1,
     pan = 0
   switch (shot) {
-    case 'mourners':
-      zoom = 1 + 0.035 * smooth(t, funeral.mourners, 2.48)
-      break
-    case 'breath':
-      zoom = 1.036
-      break
     case 'silver':
       if (t < funeral.tow) zoom = 1 + 0.051 * smooth(t, 2.48, 3.94)
       else {
@@ -403,10 +420,20 @@ function storyTick(dt: number) {
       if (reduced) answer.style.opacity = String(1 - winter)
       answer.hidden = winter === 1
     }
+    // Hold the winter landscape still. The eyes fill, the lips part, then settle.
+    if (old < timing.sob && photoTime >= timing.sob) music.breath()
+    const tear = smooth(photoTime, timing.sob, timing.sob + 0.42)
+    const whisper =
+      smooth(photoTime, timing.caption, timing.caption + 0.21) *
+      (1 - smooth(photoTime, timing.coda - 0.4, timing.coda + 0.02))
+    frames.silence.hidden = tear === 0
+    frames.silence.style.opacity = String(tear)
+    frames.silence_speak.hidden = whisper === 0
+    frames.silence_speak.style.opacity = String(whisper)
     for (let j = 0; j < words.children.length; j++) {
       const letter = words.children[j] as HTMLElement
       letter.style.opacity = String(
-        smooth(photoTime - timing.letter * j, timing.caption, timing.caption + 0.97)
+        smooth(photoTime - timing.letter * j, timing.caption, timing.caption + 0.32)
       )
     }
     if (photoTime >= timing.home) el('home-end').hidden = false
@@ -416,9 +443,17 @@ function storyTick(dt: number) {
     memorialTick(old, dt)
     return
   } else if (photo === 'stunned') {
+    if (photoTime + 1e-8 < timing.glimpse) glimpseFrame()
+    else if (old < timing.glimpse - 1e-8) {
+      resetCurtain()
+      app.dataset.shot = 'stunned'
+      useFrame(still, 'stunned')
+      music.play('stunned')
+    }
     if (photoTime + 1e-8 >= story.stunned.offerAt) scene(story.stunned.next)
     return
   } else if (photo === 'again') {
+    dialogueFrame(photo)
     if (canRespond(photo, photoTime)) {
       message(
         'hint',
@@ -427,15 +462,10 @@ function storyTick(dt: number) {
       tuck.hidden = !touch
     }
     return
-  } else if (photo === 'youth') {
-    if (old + 1e-8 < timing.retort && photoTime + 1e-8 >= timing.retort) {
-      words.textContent = story.youth.reply
-      music.retort()
-    }
-    if (!reduced) still.style.setProperty('--zoom', String(1 + 0.023 * smooth(photoTime, 0, 2.02)))
-  } else if (photo === 'finish_wait') {
-    if (old < timing.laugh && photoTime >= timing.laugh) words.textContent = ''
-  } else if (!reduced) still.style.setProperty('--zoom', String(1 + 0.032 * smooth(photoTime, 0, 4.6)))
+  }
+  dialogueFrame(photo)
+  if (!reduced && photo !== 'finish_wait')
+    still.style.setProperty('--zoom', String(1 + 0.021 * smooth(photoTime, 0, story[photo].offerAt)))
   if (canAnswer(photo, photoTime)) button.hidden = false
 }
 function message(id: string, text: string) {
@@ -561,15 +591,8 @@ function raceTick(dt: number) {
     if (run.whiteout < 1) world.draw(run, dt, false)
     return
   }
-  const flash = run.sprintShot
-  if (flash) {
-    if (activeInsert !== flash) music.sprint(flash)
-    useFrame(insertLayer, flash)
-    insertLayer.style.setProperty('--zoom', String(reduced ? 1 : 1 + 0.052 * run.sprintProgress))
-    return
-  }
   const shot = run.cutin
-  if (shot) {
+  if (shot && run.closeup) {
     const entry = run.cutTime,
       exit = shot.duration - entry
     if (entry >= 0.09 && exit > 0.09) {
@@ -614,7 +637,10 @@ function frame(now: number) {
     } else if (mode === 'race') raceTick(dt)
     else if (mode === 'story') storyTick(dt)
     updateChapter()
-    music.tick(mode === 'race' && !transition ? run : undefined)
+    music.tick(
+      mode === 'race' && !transition ? run : undefined,
+      mode === 'story' && photo === 'silence' ? photoTime : 0
+    )
     snow(dt)
   }
   requestAnimationFrame(frame)
@@ -635,12 +661,19 @@ function resize() {
     world.resize()
     if (mode === 'race') world.draw(run, 0, keys.has('KeyR'))
     if (mode === 'story' && photo === 'funeral') funeralFrame()
+    if (app.dataset.shot === 'glimpse') glimpseFrame()
   }
 }
 let snowT = 0
 function snow(dt: number) {
   ctx.clearRect(0, 0, innerWidth, innerHeight)
-  if (reduced || (mode === 'race' && run.shot === 'white') || (mode === 'story' && photo === 'again')) return
+  if (
+    reduced ||
+    app.dataset.shot === 'glimpse' ||
+    (mode === 'race' && run.shot === 'white') ||
+    (mode === 'story' && photo === 'again')
+  )
+    return
   const quiet = mode === 'story' && photo === 'funeral' && launchAge < 0
   const returning = mode === 'story' && photo === 'silence'
   const blizzard = returning || (mode === 'race' && run.chase)

@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { Paint } from './paint'
-import { mix, smooth } from './course'
+import { Paint } from './paint.ts'
+import { mix, smooth } from './course.ts'
 
 // Both sleds wear the same knot. The tow model faces +Z, the downhill model -Z.
 export function silkRibbon(material: T.Material, aft: 1 | -1) {

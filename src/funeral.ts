@@ -2,9 +2,13 @@
 // one trajectory, including the short interval when only the hitch is in view.
 export const funeral = {
   mourners: 0.89,
+  empty: 1.55,
   tow: 4.45,
+  bump: 5.12,
+  impact: 6.21,
   close: 6.38,
   pin: 6.68,
+  release: 6.84,
   drop: 7.38,
   wide: 7.62,
   crowd: 11.65,
@@ -19,7 +23,8 @@ export const departure = { buckle: 0.48, push: 0.88, chase: 1.6 } as const
 
 export function funeralShot(time: number) {
   if (time < funeral.mourners) return 'gold'
-  if (time < 2.48) return 'mourners'
+  if (time < funeral.empty) return 'mourners'
+  if (time < 2.48) return 'empty_seat'
   if (time < 3.94) return 'silver'
   if (time < funeral.tow) return 'breath'
   if (time < funeral.close) return 'tow'

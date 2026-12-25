@@ -1,0 +1,140 @@
+import * as T from 'three'
+import { centre, clamp, mix, random, smooth, surface } from './course.ts'
+import type { Run } from './race.ts'
+import type { skier } from './skier.ts'
+
+type Rider = ReturnType<typeof skier>
+
+// A curling sheet of powder with a fringe of individual ice grains. Each
+// sample has its own departure time and a short, gravity-curved flight.
+export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
+  const rand = random(33635)
+  const seeds = Array.from({ length: 1250 }, (_, i) => ({
+    release: rand(),
+    depth: rand() - 0.5,
+    angle: rand(),
+    drift: rand() - 0.5,
+    speed: rand(),
+    radius: i % 3 === 0 ? 0.235 + 0.29 * rand() : 0.018 + 0.062 * rand() ** 2
+  }))
+  const geometry = new T.BufferGeometry()
+  const positions = new T.BufferAttribute(new Float32Array(seeds.length * 3), 3)
+  const sizes = new T.BufferAttribute(new Float32Array(seeds.length * 2), 2)
+  geometry.setAttribute('position', positions)
+  geometry.setAttribute('shape', sizes)
+  const cloud = new T.Points(
+    geometry,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { pixels: { value: 0 } },
+      vertexShader: `
+      attribute vec2 shape;
+      uniform float pixels;
+      varying float alpha, ice;
+      void main(){
+        vec4 eye=modelViewMatrix*vec4(position,1.);
+        alpha=shape.y*smoothstep(.5,1.4,-eye.z);
+        ice=1.-step(.14,shape.x);
+        gl_PointSize=clamp(shape.x*pixels/max(.2,-eye.z),1.,125.);
+        gl_Position=projectionMatrix*eye;
+      }`,
+      fragmentShader: `
+      varying float alpha, ice;
+      void main(){
+        vec2 p=gl_PointCoord-.5;
+        float r=length(p)*(1.+.13*sin(p.y*15.)*sin(p.x*17.));
+        float a=1.-smoothstep(mix(.04,.23,ice),.50,r);
+        vec3 snow=mix(vec3(.18,.47,.79),vec3(.995,.998,1.),clamp(.72+ice-.94*r-1.24*p.y,0.,1.));
+        gl_FragColor=vec4(snow,a*alpha*mix(.41,.963,ice));
+      }`
+    })
+  )
+  cloud.name = 'snow-fan'
+  cloud.frustumCulled = false
+  stage.add(cloud)
+  const origin = new T.Vector3(),
+    shoulder = new T.Vector3(),
+    feet = new T.Vector3()
+  let missRun: Run | undefined,
+    lane = 0,
+    departure = 0,
+    velocity = 0,
+    emptyWidth = 0
+  return (run: Run, camera: T.PerspectiveCamera, frameHeight: number) => {
+    const { prank: p } = run
+    const elapsed = p.since
+    const missed = p.result === 'dodge'
+    cloud.visible =
+      run.index < 2 && !!p.result && p.result !== 'far' && elapsed >= 0 && elapsed < (missed ? 0.6 : 1.04)
+    if (!cloud.visible) return
+    const counter = p.result === 'counter'
+    const from = counter ? blue : orange
+    const to = counter ? orange : blue
+    const side = p.fanSide
+    from.skis.localToWorld(origin.set(side * 0.275, 0.067, run.index === 0 ? 0.7 : 0.34))
+    if (!missed) {
+      to.head.getWorldPosition(shoulder)
+      shoulder.y = Math.max(
+        shoulder.y - 0.12,
+        to.root.getWorldPosition(feet).y + (run.index === 0 ? 0.82 : 1.18)
+      )
+      shoulder.x -= side * 0.14
+      shoulder.z += 0.18
+    } else if (missRun !== run) {
+      // Remember the empty lane at the instant of the cut, even if the
+      // player steers back before the last ice grains have settled.
+      missRun = run
+      velocity = run.orange.speed
+      departure = -origin.z - velocity * elapsed
+      lane = origin.x - centre(-origin.z, run.index)
+      emptyWidth = clamp(side * (run.blue.x - run.orange.x) - 1.36, 1.44, 2.15)
+    }
+    const wide = run.index === 0 ? 0.93 : 1
+    const drag = 3.25 * smooth(elapsed, 0.14, 0.4)
+    let count = 0
+    for (const seed of seeds) {
+      const age = elapsed - seed.release * (missed ? 0.12 : 0.48)
+      const flight = missed ? 0.265 + seed.speed * 0.095 : 0.31 + seed.speed * 0.116
+      if (age < 0 || age > flight + (missed ? 0 : 0.12)) continue
+      const u = Math.min(1, age / flight)
+      const f = 4 * u * (1 - u)
+      const dust = seed.radius < 0.14
+      let x: number, y: number, z: number
+      if (missed) {
+        const s = departure + velocity * (elapsed - 0.075 * age) - 1.65 * u * u - drag
+        const xLane = lane + side * emptyWidth * (0.78 + 0.22 * seed.angle) * (1 - (1 - u) ** 2.6)
+        x = centre(s, run.index) + xLane
+        z = -s + seed.depth * 0.63 * u
+        y = surface(s, xLane, run.index) + 0.045 + f * (0.18 + seed.speed * 0.49)
+      } else {
+        // The blade feeds a continuous fan. Its upper rim reaches the
+        // shielding arm, while the lower part strikes the coat and falls.
+        const high = seed.angle ** 0.64
+        const t = (1 - (1 - u) ** 1.29) * (0.77 + 0.23 * high)
+        x = mix(origin.x, shoulder.x, t) + u * seed.drift * (dust ? 1.32 : 0.69)
+        z = mix(origin.z, shoulder.z, t) + u * seed.depth * (dust ? 1.34 : 0.75) + u * u * 0.12
+        y =
+          mix(origin.y, shoulder.y, t) +
+          wide * (f * (high - 0.4) * 0.94 + u * (high - 0.71) * (dust ? 1.65 : 1.36))
+        if (age > flight) {
+          const drift = age - flight
+          z += drift * 8
+          y -= drift * 1.7
+        }
+      }
+      const fade = 1 - smooth(age, flight * 0.79, flight + (missed ? 0 : 0.12))
+      const alpha =
+        fade *
+        smooth(seed.release, 0, 0.08) *
+        (1 - smooth(seed.release, 0.82, 1)) *
+        (1 - 0.5 * smooth(elapsed, 0.44, 0.69))
+      positions.setXYZ(count, x, y, z)
+      sizes.setXY(count, seed.radius * (0.63 + 0.6 * u), alpha)
+      count++
+    }
+    geometry.setDrawRange(0, count)
+    cloud.material.uniforms.pixels.value = frameHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    positions.needsUpdate = sizes.needsUpdate = true
+  }
+}

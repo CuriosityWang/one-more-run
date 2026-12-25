@@ -191,6 +191,7 @@ export function vignette() {
     era: { value: -1 },
     speed: { value: 0 },
     rush: { value: 0 },
+    powder: { value: 0 },
     glow: { value: 0 },
     travel: { value: 0 },
     flow: { value: new T.Vector2() }
@@ -205,9 +206,16 @@ export function vignette() {
       varying vec2 p;
       uniform sampler2D image;
       uniform vec2 pixel;
-      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel,glow;
+      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel,glow,powder;
       uniform vec2 flow;
       ${noise}
+      float sprayGrain(vec2 at, float scale){
+        vec2 cell=at*scale;
+        vec2 tile=floor(cell);
+        vec2 origin=.22+.56*vec2(hash(tile),hash(tile+27.1));
+        float r=length(fract(cell)-origin);
+        return smoothstep(.52,.91,hash(tile-22.8))*(1.-smoothstep(.008,.21,r));
+      }
       void main(){
         vec2 q=gl_FragCoord.xy;
         float sparkle=hash(q);
@@ -261,6 +269,23 @@ export function vignette() {
         if(speed>.01){
           float streak=pow(hash(vec2(floor(atan(p.y-.5,p.x-.5)*230.))),12.);
           c+=speed*(.231-.152*rush)*smoothstep(.24,.59,radius)*streak;
+        }
+        if(abs(powder)>.001 && p.y<.33){
+          vec2 gust=vec2(p.x+.042*travel*sign(powder),p.y-.013*travel);
+          float wash=brush(gust*vec2(12.,25.));
+          float dust=brush(gust*vec2(150.,88.));
+          float rise=1.-smoothstep(.02,.14+.066*wash,p.y);
+          float flecks=smoothstep(.69,.89,dust);
+          float foam=rise*(.42*wash+.74*flecks);
+          if(era==0.||era==1.){
+            float side=powder<0.?1.-p.x:p.x;
+            vec2 flow=vec2(p.x*pixel.y/pixel.x,p.y);
+            float edge=1.-smoothstep(.04,.16+.12*side+.04*wash,p.y);
+            float large=sprayGrain(flow+vec2(-.022*sign(powder),.014)*travel,14.);
+            float fine=sprayGrain(flow+vec2(-.015*sign(powder),.022)*travel,41.);
+            foam=(.56+.74*side)*edge*(.16+.52*wash+.87*large+.83*fine);
+          }
+          c=mix(c,vec3(.92,.97,1.),min(.98,abs(powder)*foam));
         }
         if(fog>.001){
           float snowCloud=brush(uv*vec2(6.,5.)+vec2(fog*.38,.3));

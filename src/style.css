@@ -557,6 +557,9 @@ h1 {
 #app[data-scene='youth'] #still {
   filter: saturate(1.09) contrast(1.04);
 }
+#app[data-shot='glimpse'] #story {
+  display: none;
+}
 #app[data-scene='funeral'] #story,
 #app[data-scene='funeral'] #still {
   background: transparent;
@@ -572,7 +575,10 @@ h1 {
   display: block;
   background: linear-gradient(to top, #10233380, transparent 26%);
 }
-#app:is([data-shot='mourners'], [data-shot='breath']) #still {
+#still img:is([data-art='mourners'], [data-art='breath']) {
+  mask-image: linear-gradient(to right, transparent 55%, #000 63%);
+}
+#app:is([data-shot='mourners'], [data-shot='empty_seat'], [data-shot='breath']) #still {
   --origin: 71% 42%;
 }
 #app[data-shot='resolve'] #still {
@@ -668,8 +674,7 @@ h1 {
 #app[data-scene='again'] #words {
   color: #ffed9f;
   font:
-    900 clamp(26px, 3.8vw, 60px) / 1.15 system-ui,
-    'PingFang SC',
+    900 clamp(26px, 3.8vw, 60px) / 1.15 Pines,
     var(--serif);
   letter-spacing: 0.035em;
   -webkit-text-stroke: 0.13em #38271e;
@@ -697,10 +702,6 @@ h1 {
 #cutin img[data-art='slip_hand'] {
   object-position: 63% center;
   transform-origin: 62% 45%;
-}
-#cutin img[data-art^='sprint_'] {
-  object-position: 59% 48%;
-  transform-origin: 61% 45%;
 }
 #cutin img[data-art='eyes'] {
   object-position: 40% 40%;
@@ -918,8 +919,8 @@ h2 {
     object-position: 50% 34%;
   }
 }
-#app[data-scene='funeral'] #still img:is([data-art='mourners'], [data-art='breath']) {
-  object-position: 74% 38%;
+#app[data-scene='funeral'] #still img:is([data-art='mourners'], [data-art='empty_seat'], [data-art='breath']) {
+  object-position: 68% 38%;
 }
 @media (max-aspect-ratio: 1.32/1) {
   #chapter {
@@ -990,8 +991,11 @@ h2 {
     top: 49%;
   }
   #app[data-scene='funeral'] #still img:is([data-art='mourners'], [data-art='breath']) {
-    height: min(89vw, 97%);
-    top: 47%;
+    height: min(83vw, 93%);
+    object-position: 68% center;
+    mask-image: linear-gradient(to right, transparent 48%, #000 59%),
+      linear-gradient(transparent, #000 9% 86%, transparent);
+    mask-composite: intersect;
   }
 
   #app[data-scene='funeral'] #dialogue {
@@ -1003,10 +1007,6 @@ h2 {
     top: 47%;
     object-position: 66% center;
   }
-  #cutin img[data-art^='sprint_'] {
-    height: min(145vw, 97%);
-    top: 48%;
-  }
   #app[data-scene='stunned'] #still img,
   #cutin img[data-art='eyes'] {
     height: min(130vw, 97%);
@@ -1017,6 +1017,14 @@ h2 {
     height: min(96vw, 95%);
     top: 44%;
     object-position: 51% center;
+  }
+  #app[data-shot='recognition'] #still img {
+    height: min(77vw, 95%);
+    object-position: 43% center;
+  }
+  #app[data-scene='funeral'] #still img[data-art='empty_seat'] {
+    height: min(83vw, 93%);
+    object-position: 68% center;
   }
   #app[data-scene='again'] #dialogue {
     left: 46%;

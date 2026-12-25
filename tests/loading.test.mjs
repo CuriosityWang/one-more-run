@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
-import { chapters } from '../src/story.ts'
+import { chapters, dialogueShots } from '../src/story.ts'
 import { inserts } from '../src/race.ts'
 
 test('封面不取剧情图，重滑复用进行中的解码，分批备齐各幕和叠化图层', async (t) => {
@@ -35,26 +35,23 @@ test('封面不取剧情图，重滑复用进行中的解码，分批备齐各�
     await task
     assert.equal(slides.prepare(page), 'ready')
     if (page === 'promise') {
-      assert.deepEqual(still, ['promise'])
-      assert.equal(urls.length, 1)
+      assert.deepEqual(still, ['promise_pout', 'promise'])
+      assert.equal(urls.length, 2)
     }
     if (page === 'elder') await slides.prepare('chase')
     if (page === 'stunned') {
-      assert.deepEqual(cutin, [
-        'strain',
-        'eyes',
-        'slip_hand',
-        ...inserts.map((shot) => shot.art),
-        'sprint_blue',
-        'sprint_orange'
-      ])
+      assert.deepEqual(cutin, ['strain', 'eyes', 'slip_hand', ...inserts.map((shot) => shot.art)])
       assert.equal(answer.length, 0)
     }
-    assert.ok(still.includes(page), page)
+    for (const { art } of dialogueShots[page === 'stunned' ? 'again' : page])
+      assert.ok(still.includes(art), art)
   }
   assert.deepEqual(answer, ['finish'])
-  assert.deepEqual(still.slice(-2), ['finish_wait', 'silence'])
-  assert.ok(still.includes('again'))
+  assert.deepEqual(still.slice(-3), ['silence_before', 'silence', 'silence_speak'])
+  assert.deepEqual(
+    still.filter((key) => ['empty_seat', 'mourners', 'breath'].includes(key)),
+    ['empty_seat', 'mourners', 'breath']
+  )
   assert.ok(urls.every((url) => url.endsWith('.webp')))
   assert.equal(slides.frames.eyes.src, slides.frames.resolve.src)
 })

@@ -1,8 +1,18 @@
 import skyURL from './art/alps.webp'
 import spruceURL from './art/spruce.webp'
 import promise from './art/promise.webp'
-import youth from './art/youth.webp'
-import elder from './art/elder.webp'
+import promise_pout from './art/promise_pout.webp'
+import youth_ready from './art/youth_ready.webp'
+import youth_steal from './art/youth_steal.webp'
+import youth_reply from './art/youth_reply.webp'
+import elder_breath from './art/elder_breath.webp'
+import elder_medal from './art/elder_medal.webp'
+import empty_seat from './art/empty_seat.webp'
+import recognition from './art/recognition.webp'
+import finish_turn from './art/finish_turn.webp'
+import finish_realize from './art/finish_realize.webp'
+import silence_before from './art/silence_before.webp'
+import silence_speak from './art/silence_speak.webp'
 import gold from './art/gold.webp'
 import mourners from './art/mourners.webp'
 import silver from './art/silver.webp'
@@ -19,8 +29,6 @@ import stunned from './art/stunned.webp'
 import strain from './art/strain.webp'
 import again from './art/again.webp'
 import slip_hand from './art/slip_hand.webp'
-import sprint_blue from './art/sprint_blue.webp'
-import sprint_orange from './art/sprint_orange.webp'
 import rejuv_old from './art/rejuv_old.webp'
 import rejuv_youth from './art/rejuv_youth.webp'
 import rejuv_kid from './art/rejuv_kid.webp'
@@ -29,13 +37,15 @@ import finish from './art/finish.webp'
 import silence from './art/silence.webp'
 
 export { skyURL, spruceURL }
-// Fetch each batch during the preceding run.
+// Each batch is fetched during the preceding run. Keep overlapping plates in paint order.
 const pictures = {
-  promise: { promise },
-  youth: { youth },
+  promise: { promise_pout, promise },
+  youth: { youth_ready, youth_steal, youth_reply },
   elder: {
-    elder,
+    elder_breath,
+    elder_medal,
     gold,
+    empty_seat,
     mourners,
     silver,
     breath,
@@ -49,8 +59,8 @@ const pictures = {
     push_off
   },
   chase: { strain, eyes: resolve, slip_hand },
-  stunned: { stunned, again, rejuv_old, rejuv_youth, rejuv_kid, sprint_blue, sprint_orange },
-  finish_wait: { finish_wait, finish, silence }
+  stunned: { stunned, again, recognition, rejuv_old, rejuv_youth, rejuv_kid },
+  finish_wait: { finish_turn, finish_realize, finish_wait, finish, silence_before, silence, silence_speak }
 }
 export type Batch = keyof typeof pictures
 export type Frame = { [B in Batch]: keyof (typeof pictures)[B] }[Batch]
@@ -72,8 +82,7 @@ export function gallery(stills: HTMLElement, inserts: HTMLElement, answer: HTMLE
             answer.style.setProperty('--frame', 'url("' + url + '")')
             answer.append(img)
           } else {
-            const layer =
-              batch === 'chase' || key.startsWith('rejuv_') || key.startsWith('sprint_') ? inserts : stills
+            const layer = batch === 'chase' || key.startsWith('rejuv_') ? inserts : stills
             layer.append(img)
           }
         }

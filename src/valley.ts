@@ -913,7 +913,10 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
             for (let k = 0; k < 12; k++) {
               const s = lip.s - k,
                 x = lip.x + side * (lip.radius - 0.31)
-              const y = height(s, i) + lip.height * (1 - k / lip.runup) ** 2
+              // The exit from the prank crosses this edge. Seat the snow on
+              // the actual falloff so it can't hide a skier taking the side line.
+              const rise = lip === sunsetJumps[1] ? kicker(s, x, i) : lip.height * (1 - k / lip.runup) ** 2
+              const y = height(s, i) + rise
               const r = 1 - k / 14
               b.oval(
                 [centre(s, i) + x, y - 0.62 * r, -s],
@@ -1197,7 +1200,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
     }
     const pennants = new Paint()
     if (!run.chase) {
-      for (const s of run.last ? [finish - 17] : [22, finish - 17]) {
+      // Keep the pennants beyond the gate when the camera rises for the last pass.
+      for (const s of run.last ? [finish + 21] : [22, finish - 17]) {
         const x = centre(s, i),
           y = height(s, i) + 5.26
         for (let k = -1; k < 2; k += 2)

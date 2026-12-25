@@ -1,4 +1,8 @@
-# 《再来一次》V2.1 美术记录
+# 《再来一次》美术记录
+
+[V3.0 老朋友](#v30-老朋友)的十二张关键帧记录在文末。
+
+## V2.1 及此前版本
 
 以下包含结局。每幅画都由内置 ImageGen 生成，原始 PNG 保存在本目录，离线版使用 `src/art` 下的 WebP。以下先列本轮调整的十四幅，再列和 V2 一致的十一幅。
 
@@ -265,3 +269,24 @@ Edit this original game still into the next single, full-bleed, 16:9 cinema fram
 ```text
 Make the companion shot to the uploaded game illustration, a NEW full-bleed 16:9 horizontal animated movie still of the OTHER child in this race. His closest friend is a freckled boy of 11 with orange clothing, a broader nose and flushed round cheeks. Same angle, close size, high speed, lighting, and screen direction as reference 1. Only the 11-year-old ORANGE skier. Do not include a blue skier. Side profile charging towards the RIGHT. An extreme close-up of his slightly rounder, flushed freckled face blazing with determination, gritting his teeth in a fierce last push, jaw clenched, his brow furrowed and his eye wide and intensely fixed on the finish. A tiny bead of sweat. NO smile or laughter. Tawny chestnut tousled hair, bright orange and cream striped pom-pom wool cap, vintage gold framed ski goggles pushed up on forehead, thick flying brilliant ORANGE scarf, orange jacket and small corner of ivory cloth bib with navy number 35. Rich vermilion red race flags streaking past him from right to left behind him, diagonal windblown ice spray glowing in golden sunlight against an icy blue snow mountain. The exact same hand drawn animated drama as the reference, gouache textured close brushwork and pencil lines. No text except 35 on the bib, no UI or borders. Keep the face and eye in the central 50% of width.
 ```
+
+## V3.0 老朋友
+
+十二张追加关键帧用 ImageGen 以本项目 V2.7 的原画作为参考绘制。统一保持 16∶9 构图、纸上干笔、局部水粉、人物五官与号码、服装和光线。用眉眼、呼吸、手和嘴角推进表演。画面内不绘字幕。制作源 PNG 留在 originals，游戏使用 WebP，终幕两帧保留原分辨率便于叠化。
+
+| 游戏文件 | 图像参考 | 关键动作 |
+| --- | --- | --- |
+| `promise_pout.webp` | promise | 小满压眉鼓腮，阿川忍笑 |
+| `youth_ready.webp` | youth_steal | 小满握杖准备开口 |
+| `youth_steal.webp` | youth | 阿川抢先举指，小满愣住 |
+| `youth_reply.webp` | youth_steal 与第一版反击构图 | 小满举指还嘴 |
+| `elder_breath.webp` | elder、gold | 两人扶膝喘气，金银牌入画 |
+| `elder_medal.webp` | elder、gold | 小满举指，阿川胸前佩着红绶带金牌 |
+| `empty_seat.webp` | mourners | 阿川侧望身边的空椅。三次亲友席镜头固定用这张图保留人群与椅子，只在右侧切换阿川的表情 |
+| `recognition.webp` | stunned、again | 阿川眼含泪光，松开嘴角，等玩家应战 |
+| `finish_turn.webp` | finish_wait | 两人扶膝回看 |
+| `finish_realize.webp` | finish_wait | 小满愣住，手仍在膝上 |
+| `silence_before.webp` | silence | 老人含泪，右侧留着雪橇和橙帽 |
+| `silence_speak.webp` | silence | 老人努力一笑，低声重复邀请 |
+
+青年赛以阿川先举手的中间帧锁定雪杖，再向前后补画。小满的左手在画面右侧始终握杖。大师赛的红绶带金牌与黑手套中的金牌呼应。重逢背影、间距较大的逆龄停顿和最后压弯由实景渲染，省去旧版冲刺插画。少年举指和老人手指沿用同一构图，落泪与低声开口由相邻帧叠化。
