@@ -79,8 +79,8 @@ void Promise.all([
 function whenReady(batch: Batch, next: () => void) {
   const task = slides.prepare(batch)
   if (task === 'ready') return next()
+  // Keep a held tuck across the wait for the chase. Keyup still runs while buffering.
   buffering = true
-  clearInput()
   el('buffering').hidden = false
   void task.then(
     () => {
