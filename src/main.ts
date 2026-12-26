@@ -13,6 +13,9 @@ import { gallery, type Batch, type Frame } from './images'
 const el = (id: string) => document.getElementById(id)!
 const app = el('app'),
   play = el('slope') as HTMLCanvasElement
+const settings = el('settings') as HTMLDetailsElement
+const audioSwitch = el('sound') as HTMLInputElement
+const screenSwitch = el('fullscreen') as HTMLInputElement
 const still = el('still'),
   answer = el('answer'),
   insertLayer = el('cutin'),
@@ -120,6 +123,7 @@ function useFrame(layer: HTMLElement, key: Frame | undefined) {
   }
 }
 function showMode(next: typeof mode, scene: string) {
+  settings.open = false
   app.dataset.mode = mode = next
   app.dataset.scene = scene
   delete app.dataset.shot
@@ -185,10 +189,8 @@ function dissolve(dt: number) {
 }
 
 function refreshAudio() {
-  const button = el('sound')
-  button.setAttribute('aria-label', music.enabled ? '关闭声音' : '开启声音')
-  button.setAttribute('aria-pressed', String(music.enabled))
-  button.querySelector('use')!.setAttribute('href', music.enabled ? '#volume' : '#muted')
+  audioSwitch.checked = music.enabled
+  el('audio-icon').setAttribute('href', music.enabled ? '#volume' : '#muted')
 }
 function sound() {
   music.mute()
@@ -616,6 +618,7 @@ function raceTick(dt: number) {
   world.draw(run, dt, keys.has('KeyR'))
 }
 function dialog(open: boolean) {
+  settings.open = false
   paused = open
   clearInput()
   el('veil').hidden = !open
@@ -629,9 +632,25 @@ function dialog(open: boolean) {
 function togglePause() {
   if (mode === 'race' && !transition && !buffering) dialog(!paused)
 }
-function fullscreen() {
-  if (document.fullscreenElement) void document.exitFullscreen()
-  else if (document.fullscreenEnabled) void app.requestFullscreen()
+function refreshFullscreen(error = '') {
+  // Browser controls and Esc can change this independently of the switch.
+  const active = document.fullscreenElement === app
+  screenSwitch.checked = active
+  screenSwitch.disabled = !active && !document.fullscreenEnabled
+  const note = el('screen-note')
+  note.textContent = screenSwitch.disabled ? '当前浏览器不支持全屏' : error
+  note.hidden = !note.textContent
+}
+async function fullscreen() {
+  if (screenSwitch.disabled) return
+  screenSwitch.disabled = true
+  try {
+    if (document.fullscreenElement === app) await document.exitFullscreen()
+    else await app.requestFullscreen()
+    refreshFullscreen()
+  } catch {
+    refreshFullscreen('浏览器未允许切换全屏')
+  }
 }
 function frame(now: number) {
   const dt = lastFrame ? clamp((now - lastFrame) / 1000, 0, 0.12) : 0
@@ -733,7 +752,16 @@ function snow(dt: number) {
 function boot() {
   app.toggleAttribute('data-touch', touch)
   startButton.onclick = start
-  el('sound').onclick = sound
+  audioSwitch.onchange = sound
+  screenSwitch.onchange = fullscreen
+  document.addEventListener('fullscreenchange', () => refreshFullscreen())
+  // A mouse click on the summary should leave Space available for skiing.
+  settings.querySelector('summary')!.onmousedown = (e) => e.preventDefault()
+  function dismissSettings(e: Event) {
+    if (settings.open && !settings.contains(e.target as Node)) settings.open = false
+  }
+  document.addEventListener('pointerdown', dismissSettings)
+  document.addEventListener('focusin', dismissSettings)
   el('pause').onclick = togglePause
   el('close').onclick = el('resume').onclick = () => dialog(false)
   el('restart').onclick = () => {
@@ -795,7 +823,15 @@ function boot() {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const k = e.code
     if (k === 'Escape' || k === 'KeyP') {
-      if (!e.repeat) togglePause()
+      if (e.repeat) return
+      if (k === 'Escape' && (document.fullscreenElement === app || settings.open)) {
+        settings.open = false
+        if (document.fullscreenElement === app) void fullscreen()
+      } else togglePause()
+      return
+    }
+    if (k === 'KeyF') {
+      if (!e.repeat) void fullscreen()
       return
     }
     if (paused || buffering) return
@@ -803,10 +839,7 @@ function boot() {
       if (!e.repeat) sound()
       return
     }
-    if (k === 'KeyF') {
-      if (!e.repeat) fullscreen()
-      return
-    }
+    if ((k === 'Enter' || k === 'Space') && settings.contains(document.activeElement)) return
     if (k === 'Enter' && document.activeElement instanceof HTMLButtonElement) return
     if (k === 'Space' || k === 'Enter' || k.startsWith('Arrow')) e.preventDefault()
     if (e.repeat || keys.has(k)) return
@@ -846,6 +879,7 @@ function boot() {
   resize()
   title()
   refreshAudio()
+  refreshFullscreen()
   // Some browsers keep the title music suspended until the first gesture.
   music.unlock()
   if (document.hidden) music.pause(true)

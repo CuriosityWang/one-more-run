@@ -30,6 +30,11 @@
           <path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14" />
         </symbol>
         <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6" /></symbol>
+        <symbol id="sliders" viewBox="0 0 24 24">
+          <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+          <circle cx="8.5" cy="7" r="2.5" /><circle cx="15.5" cy="17" r="2.5" />
+        </symbol>
+        <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V5h5m6 0h5v5m0 4v5h-5m-6 0H4v-5" /></symbol>
         <symbol id="hold" viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="3.6" /></symbol>
         <symbol id="arrow" viewBox="0 0 32 24"><path d="M3 12h25m-8-8 8 8-8 8" stroke-width="2.1" /></symbol>
         <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m-12 0L18 6" /></symbol>
@@ -97,10 +102,23 @@
         </button>
       </section>
       <canvas id="snow" aria-hidden="true"></canvas>
-      <nav id="tools">
-        <button id="sound" class="orb" aria-label="关闭声音" aria-pressed="true" title="音乐与音效（M）">
-          <svg><use href="#volume" /></svg>
-        </button>
+      <nav id="tools" aria-label="游戏控制">
+        <details id="settings">
+          <summary class="orb" aria-label="游戏设置" title="游戏设置">
+            <svg aria-hidden="true"><use href="#sliders" /></svg>
+          </summary>
+          <div id="options">
+            <label>
+              <svg aria-hidden="true"><use id="audio-icon" href="#volume" /></svg>音乐与音效
+              <input id="sound" type="checkbox" role="switch" aria-keyshortcuts="M" checked />
+            </label>
+            <label>
+              <svg aria-hidden="true"><use href="#expand" /></svg>全屏显示
+              <input id="fullscreen" type="checkbox" role="switch" aria-keyshortcuts="F" />
+            </label>
+            <output id="screen-note" hidden></output>
+          </div>
+        </details>
         <button id="pause" class="orb" aria-label="暂停" title="暂停（Esc）">
           <svg><use href="#hold" /></svg>
         </button>

@@ -69,7 +69,8 @@ button {
     color 0.22s,
     filter 0.25s;
 }
-button:focus-visible {
+button:focus-visible,
+#settings :focus-visible {
   outline: 3px solid #e88232;
   outline-offset: 5px;
 }
@@ -252,6 +253,86 @@ h1 {
 .orb svg {
   width: 21px;
   height: 21px;
+}
+#app #tools:has(#settings[open]) {
+  z-index: 5;
+  opacity: 1;
+}
+#settings summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#settings summary::-webkit-details-marker {
+  display: none;
+}
+#settings[open] summary {
+  color: var(--orange);
+  background: var(--cream);
+}
+#options {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 202px;
+  padding: 3px 15px;
+  background: #fff9eaf5;
+  color: var(--deep);
+  border-radius: 16px;
+  box-shadow: 0 5px 22px #0c263d36;
+  backdrop-filter: blur(10px);
+  font-size: 15px;
+}
+#options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  cursor: pointer;
+}
+#options label + label {
+  border-top: 1px solid #18395521;
+}
+#options input {
+  appearance: none;
+  margin: 0 0 0 auto;
+  width: 37px;
+  height: 22px;
+  border-radius: 20px;
+  background: #72818a;
+  cursor: inherit;
+}
+#options input::before {
+  content: '';
+  display: block;
+  margin: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cream);
+  transition: transform 0.15s;
+}
+#options input:checked {
+  background: var(--navy);
+}
+#options input:checked::before {
+  transform: translateX(15px);
+}
+#options label:has(:disabled) {
+  opacity: 0.56;
+  cursor: default;
+}
+#screen-note {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  #tools:has(#settings[open]) ~ #chapter {
+    visibility: hidden;
+  }
 }
 @media (hover: hover) {
   .orb:hover,
