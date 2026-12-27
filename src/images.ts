@@ -12,7 +12,6 @@ import recognition from './art/recognition.webp'
 import finish_turn from './art/finish_turn.webp'
 import finish_realize from './art/finish_realize.webp'
 import silence_before from './art/silence_before.webp'
-import silence_speak from './art/silence_speak.webp'
 import gold from './art/gold.webp'
 import mourners from './art/mourners.webp'
 import silver from './art/silver.webp'
@@ -60,7 +59,7 @@ const pictures = {
   },
   chase: { strain, eyes: resolve, slip_hand },
   stunned: { stunned, again, recognition, rejuv_old, rejuv_youth, rejuv_kid },
-  finish_wait: { finish_turn, finish_realize, finish_wait, finish, silence_before, silence, silence_speak }
+  finish_wait: { finish_turn, finish_realize, finish_wait, finish, silence_before, silence }
 }
 export type Batch = keyof typeof pictures
 export type Frame = { [B in Batch]: keyof (typeof pictures)[B] }[Batch]

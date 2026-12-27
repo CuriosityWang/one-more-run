@@ -47,7 +47,8 @@ test('封面不取剧情图，重滑复用进行中的解码，分批备齐各�
       assert.ok(still.includes(art), art)
   }
   assert.deepEqual(answer, ['finish'])
-  assert.deepEqual(still.slice(-3), ['silence_before', 'silence', 'silence_speak'])
+  assert.deepEqual(still.slice(-2), ['silence_before', 'silence'])
+  assert.ok(!still.includes('silence_speak'))
   assert.deepEqual(
     still.filter((key) => ['empty_seat', 'mourners', 'breath'].includes(key)),
     ['empty_seat', 'mourners', 'breath']

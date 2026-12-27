@@ -80,7 +80,6 @@ const IMAGE_KEYS = [
   'finish_turn',
   'finish_realize',
   'silence_before',
-  'silence_speak',
   'gold',
   'mourners',
   'silver',
@@ -399,7 +398,6 @@ function buildReadme(artFiles, audioFiles) {
 | \`finish_turn.webp\` | \`finish_turn\` | 两人扶膝回看 |
 | \`finish_realize.webp\` | \`finish_realize\` | 小满愣住，手仍在膝上 |
 | \`silence_before.webp\` | \`silence_before\` | 老人含泪，右侧留着雪橇和橙帽 |
-| \`silence_speak.webp\` | \`silence_speak\` | 老人努力一笑，邀请随字幕逐字浮现 |
 | \`rejuv_old.webp\` | \`rejuv_old\` | 终局逆龄插切①（25%）：74 岁黑衣咬牙狂追 vs 小满挑衅坏笑 |
 | \`rejuv_youth.webp\` | \`rejuv_youth\` | 终局逆龄插切②（云海飞跃最高点）：24 岁黑发双人腾空对视大笑 |
 | \`rejuv_kid.webp\` | \`rejuv_kid\` | 终局逆龄插切③（73%）：11 岁正面阳光冲刺大笑 |

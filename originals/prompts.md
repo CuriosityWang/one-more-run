@@ -287,6 +287,6 @@ Make the companion shot to the uploaded game illustration, a NEW full-bleed 16:9
 | `finish_turn.webp` | finish_wait | 两人扶膝回看 |
 | `finish_realize.webp` | finish_wait | 小满愣住，手仍在膝上 |
 | `silence_before.webp` | silence | 老人含泪，右侧留着雪橇和橙帽 |
-| `silence_speak.webp` | silence | 老人努力一笑，低声重复邀请 |
+| `silence_speak.webp` | silence | 早期口型试稿，未载入游戏 |
 
-青年赛以阿川先举手的中间帧锁定雪杖，再向前后补画。小满的左手在画面右侧始终握杖。大师赛的红绶带金牌与黑手套中的金牌呼应。重逢背影、间距较大的逆龄停顿和最后压弯由实景渲染，省去旧版冲刺插画。少年举指和老人手指沿用同一构图，落泪与低声开口由相邻帧叠化。
+青年赛以阿川先举手的中间帧锁定雪杖，再向前后补画。小满的左手在画面右侧始终握杖。大师赛的红绶带金牌与黑手套中的金牌呼应。重逢背影、间距较大的逆龄停顿和最后压弯由实景渲染，省去旧版冲刺插画。少年举指和老人手指沿用同一构图，以 silence 固定脸型和雪景。silence_before 只提供眼睑和泪痕区域。嘴角和嘴唇始终沿用 silence 原画，最后一句不做口型动画。

@@ -1,4 +1,5 @@
 import './style.css'
+import { winterFace } from './ending'
 import { gripFrames as g } from './grip'
 import { Run, paceScale, type Change } from './race'
 import { clamp, smooth, random } from './course'
@@ -31,6 +32,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const music = new Score()
 const slides = gallery(still, insertLayer, answer)
 const { frames } = slides
+let drawFace: ReturnType<typeof winterFace>
 const startButton = el('start') as HTMLButtonElement
 const keys = new Set<string>()
 let world: Awaited<ReturnType<typeof slope>>
@@ -282,9 +284,11 @@ function scene(page: Page) {
   button.hidden = true
   el('home-end').hidden = true
   if (page === 'silence') {
-    useFrame(still, 'silence_before')
-    el('story').style.setProperty('--winter', '0')
     music.hardCut()
+    useFrame(still, 'silence')
+    drawFace ??= winterFace(still, frames)
+    drawFace(0)
+    el('story').style.setProperty('--winter', '0')
     for (const letter of beat.line) {
       const part = document.createElement('span')
       part.style.opacity = '0'
@@ -318,7 +322,7 @@ function accept() {
     if (!el('home-end').hidden)
       cut(
         () => {
-          frames.silence.hidden = true
+          useFrame(still, undefined)
           title()
         },
         'dim',
@@ -433,17 +437,10 @@ function storyTick(dt: number) {
       if (reduced) answer.style.opacity = String(1 - winter)
       answer.hidden = winter === 1
     }
-    // Hold the winter landscape still. The eyes fill, the lips part, then settle.
+    // Let the tear settle before the final line.
     if (old < timing.sob && photoTime >= timing.sob) music.breath()
     if (old < timing.caption && photoTime >= timing.caption) music.speak('ac74_silence')
-    const tear = smooth(photoTime, timing.sob, timing.sob + 0.42)
-    const whisper =
-      smooth(photoTime, timing.caption, timing.caption + 0.21) *
-      (1 - smooth(photoTime, timing.coda - 0.4, timing.coda + 0.02))
-    frames.silence.hidden = tear === 0
-    frames.silence.style.opacity = String(tear)
-    frames.silence_speak.hidden = whisper === 0
-    frames.silence_speak.style.opacity = String(whisper)
+    drawFace(photoTime)
     for (let j = 0; j < words.children.length; j++) {
       const letter = words.children[j] as HTMLElement
       letter.style.opacity = String(

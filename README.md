@@ -124,6 +124,6 @@ npm run dev
 
 ## 素材
 
-灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 38 张 WebP 和 71 个 MP3。12 张新表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
+灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 37 张 WebP 和 71 个 MP3。新增表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
 
 Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。两个字体文件为子集，新增台词时需要补充字形。

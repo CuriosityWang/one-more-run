@@ -622,7 +622,7 @@ h1 {
   background: #223248;
   isolation: isolate;
 }
-.frame img {
+.frame :is(img, canvas) {
   position: absolute;
   width: 100%;
   height: 100%;
@@ -994,7 +994,7 @@ h2 {
 }
 
 @media (min-aspect-ratio: 2/1) {
-  .frame img {
+  .frame :is(img, canvas) {
     object-position: 50% 30%;
   }
   #app[data-scene='funeral'] #still img {
@@ -1024,14 +1024,14 @@ h2 {
     filter: blur(26px);
     opacity: 0.63;
   }
-  .frame img {
+  .frame :is(img, canvas) {
     height: min(78vw, 97%);
     top: 42%;
     inset-block-end: auto;
     translate: 0 -50%;
     mask-image: linear-gradient(transparent, #000 9% 86%, transparent);
   }
-  #app:is([data-scene='finish_wait'], [data-scene='finish'], [data-scene='silence']) .frame img {
+  #app:is([data-scene='finish_wait'], [data-scene='finish'], [data-scene='silence']) .frame :is(img, canvas) {
     object-position: 57.8% center;
   }
   #app[data-scene='funeral'] #still {
@@ -1221,7 +1221,7 @@ h2 {
     animation: none !important;
     transition: none !important;
   }
-  .frame img {
+  .frame :is(img, canvas) {
     transform: none;
   }
   #app[data-scene='silence'] #answer {
