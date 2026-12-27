@@ -21,7 +21,7 @@ const GAME_CONFIG = {
   gameDescription: {
     gameName: '再来一次',
     gameIntro:
-      '约三分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、雪丘连跳、飞越木桥和峡谷列车、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手举指邀请他「再来一次」。',
+      '约三分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。主动扬雪、雪丘连跳、双人借风飞越峡谷列车、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手举指邀请他「再来一次」。通关后打开老友相册，穿上 35 号挑战自己的雪迹。',
     orientation: 'landscape',
     thirdPartyLibraries: ['three'],
     visualTheme:
@@ -319,7 +319,9 @@ async function buildCss() {
 }
 
 function buildReadme(artFiles, audioFiles) {
-  return `# 《再来一次 · One More Run》V3.0「老朋友」平台复刻与编辑包
+  return `# 《再来一次 · One More Run》V4.0「换你先滑」平台复刻与编辑包
+
+通关后选择「回到那一年」，在相册挑战自己的雪迹或去雪原玩。主线贴近小满按 Q 或点「扬雪」，落日岭交换领滑可飞越列车，重逢后云桥下方按 G 进入自由雪原。雪原里按 C 保存合影。挑战链接使用 URL 片段，离线可在封面设置里导入 .snow 雪迹。主线胜负规则不适用于相册内的换位赛。
 
 本目录是完全去 Vite 化、可直接运行并直接编辑 JS 的标准静态游戏包（对齐 \`index.html\` + \`style.css\` + \`game.js\` + \`game.config.json\` 结构）。
 

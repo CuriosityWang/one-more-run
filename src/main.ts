@@ -1,4 +1,6 @@
 import './style.css'
+import { album, Film, printCard } from './album'
+import { newMemories, Recorder, type GhostTape } from './memories'
 import { winterFace } from './ending'
 import { gripFrames as g } from './grip'
 import { Run, paceScale, type Change } from './race'
@@ -26,6 +28,8 @@ const still = el('still'),
 const button = el('continue'),
   tuck = el('tuck'),
   grip = el('grip'),
+  flurry = el('flurry-action') as HTMLButtonElement,
+  exit = el('field-action'),
   words = el('words')
 const touch = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -36,7 +40,7 @@ let drawFace: ReturnType<typeof winterFace>
 const startButton = el('start') as HTMLButtonElement
 const keys = new Set<string>()
 let world: Awaited<ReturnType<typeof slope>>
-let mode: 'title' | 'race' | 'story' = 'title',
+let mode: 'title' | 'race' | 'story' | 'album' = 'title',
   paused = false
 let run: Run,
   photo: Page = 'promise',
@@ -45,8 +49,14 @@ let lastFrame = 0,
   retryTime = 0
 let dialogue: RaceDialogue
 const spoken = new Set<Vocal>()
-// A last-bend retry skips the prank. Keep what happened on the full run.
-let childhood: Run['prank']['result']
+let memories = newMemories()
+let recorder: Recorder
+let film: Film
+let playSnow = false
+let field: ReturnType<Awaited<ReturnType<typeof slope>>['clearing']> | undefined
+let freePlay = false
+let leftMeadow = false
+const book = album(playAsFriend, showAlbum)
 let glimpse: Run
 let launchAge = -1
 let gripping = false
@@ -59,8 +69,7 @@ let drag: { id: number; lastX: number; target: number } | undefined
 type Effect = 'fog' | 'dim' | Chapter['effect']
 let cue: Chapter | undefined
 let transition:
-  | { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void }
-  | undefined
+  { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void } | undefined
 let activeStill: Frame | undefined, activeInsert: Frame | undefined
 const keyHeld = () => pressing || keys.has('Space')
 
@@ -76,6 +85,11 @@ void Promise.all([
     startButton.disabled = false
     app.classList.add('loaded')
     music.preload('piano', 'laugh_tease', 'timpani')
+    const incoming = () => {
+      if (mode === 'title' && location.hash.startsWith('#ski=')) book.invitation(location.hash.slice(5))
+    }
+    incoming()
+    window.addEventListener('hashchange', incoming)
   },
   (err) => {
     el('error').hidden = false
@@ -205,7 +219,7 @@ function clearInput() {
   drag = undefined
   pressing = false
   tuckDown = tuckUp = false
-  gripping = false
+  gripping = playSnow = false
   tuck.classList.remove('held')
 }
 function respond() {
@@ -220,17 +234,124 @@ function title() {
 }
 function start() {
   if (mode !== 'title' || transition || startButton.disabled) return
+  memories = newMemories()
   enter(0)
 }
+
+function showAlbum() {
+  clearInput()
+  useFrame(still, undefined)
+  showMode('album', 'album')
+  music.stopSpeech()
+  music.play('cover')
+  el('album').scrollTop = 0
+  el('post-race').focus({ preventScroll: true })
+}
+function playAsFriend(tape: GhostTape) {
+  if (transition) return
+  clearInput()
+  cut(
+    () => {
+      music.preload(
+        'piano',
+        'ski_landing',
+        'ski_air',
+        'snow_fan',
+        'snow_edge',
+        'cello',
+        'bow',
+        'bass',
+        'laugh_warm'
+      )
+      begin(tape.stage, 0, new Run(tape.stage, 0, newMemories(), tape))
+    },
+    'dim',
+    0.48
+  )
+}
+
+function enterField(standalone: boolean) {
+  if (transition || paused || field) return
+  freePlay = standalone
+  cut(
+    () => {
+      clearInput()
+      field = world.clearing((e, r) => music.action(e, r))
+      showMode('race', 'meadow')
+      music.preload(
+        'bow',
+        'horn',
+        'cello',
+        'ski_air',
+        'ski_landing',
+        'snow_fan',
+        'snow_glove',
+        'laugh_warm',
+        'laugh_kid'
+      )
+      music.stopSpeech()
+      music.play('return')
+      drawField(0)
+    },
+    'sunset',
+    0.6
+  )
+}
+
+function leaveField() {
+  if (!field || paused || transition) return
+  cut(
+    () => {
+      field!.dispose()
+      field = undefined
+      if (freePlay) book.page()
+      else {
+        leftMeadow = true
+        clearInput()
+        showMode('race', 'memories')
+        updateHUD()
+        world.draw(run, 0, false)
+      }
+    },
+    'sunset',
+    0.6
+  )
+}
+
+function takePhoto() {
+  if (!field || paused || transition) return
+  field.draw(play.width / play.height, reduced)
+  printCard(play, '无尽雪原')
+  if (!reduced) el('field-photo').animate([{ opacity: 0.3 }, { opacity: 1 }], 350)
+}
+
+function drawField(dt: number) {
+  field!.draw(play.width / play.height, reduced)
+  message('hint', field!.hint)
+  message('callout', '')
+  grip.hidden = true
+  flurry.hidden = exit.hidden = false
+  flurry.disabled = !field!.canSpray
+  const label = freePlay ? '返回相册' : '继续比赛'
+  if (exit.textContent !== label) exit.textContent = label
+  tuck.hidden = !touch
+  tuck.classList.toggle('held', keyHeld())
+}
 function begin(index: number, retries = 0, prepared?: Run) {
-  run = prepared ?? new Run(index, retries)
+  if (index < 3 && !retries) {
+    recorder = new Recorder()
+    film = new Film(play.width < play.height)
+  }
+  if (index === 4) leftMeadow = false
+  run = prepared ?? new Run(index, retries, memories)
+  if (retries) recorder.rewind(run.finalBend)
   tuckDown = tuckUp = false
   retryTime = 0
-  if (index === 0 && !retries) childhood = undefined
-  dialogue = new RaceDialogue(childhood)
+  if (index === 0 && !retries && !run.mirror) memories.childhood = undefined
+  dialogue = new RaceDialogue(memories.childhood)
   spoken.clear()
-  showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
-  slides.prepare(chapters[index])
+  showMode('race', run.mirror ? 'challenge' : run.chase ? 'chase' : run.last ? 'memories' : 'sport')
+  if (!run.mirror) slides.prepare(chapters[index])
   if (index === 0) {
     music.preload('ski_air', 'ski_landing', 'snow_edge', 'snow_fan', 'snow_glove')
     music.preload('en_youth', 'cello', 'laugh_warm')
@@ -238,7 +359,8 @@ function begin(index: number, retries = 0, prepared?: Run) {
   if (index === 1) music.preload('en_older', 'bass', 'bow', 'breath')
   if (index === 2) music.preload('en_final', 'trem', 'crowd_gasp', 'hitch_jolt', 'hitch_pin')
   if (run.chase) music.preload('horn')
-  if (!prepared) world.begin(run)
+  // Only the whiteout preview is already drawn on this same track.
+  if (run !== glimpse) world.begin(run)
   if (!retries) {
     music.play(run.chase ? 'chase' : run.last ? 'return' : 'slope', index)
     if (index === 0) music.nudge()
@@ -265,6 +387,7 @@ function glimpseFrame() {
 
 function scene(page: Page) {
   showMode('story', page)
+  flurry.hidden = exit.hidden = true
   photo = page
   photoTime = 0
   launchAge = -1
@@ -308,7 +431,7 @@ function scene(page: Page) {
     funeralFrame()
   } else if (page === 'stunned') {
     useFrame(still, undefined)
-    glimpse = new Run(4)
+    glimpse = new Run(4, 0, memories)
     world.begin(glimpse)
     glimpseFrame()
   } else {
@@ -319,15 +442,7 @@ function scene(page: Page) {
 function accept() {
   if (mode !== 'story' || transition || paused || buffering) return
   if (photo === 'silence') {
-    if (!el('home-end').hidden)
-      cut(
-        () => {
-          useFrame(still, undefined)
-          title()
-        },
-        'dim',
-        1.05
-      )
+    if (!el('home-end').hidden) cut(() => book.page(), 'dim', 1.05)
     return
   }
   if (launchAge >= 0 || !canAnswer(photo, photoTime)) return
@@ -447,7 +562,10 @@ function storyTick(dt: number) {
         smooth(photoTime - timing.letter * j, timing.caption, timing.caption + 0.32)
       )
     }
-    if (photoTime >= timing.home) el('home-end').hidden = false
+    if (old < timing.home && photoTime >= timing.home) {
+      book.save()
+      el('home-end').hidden = false
+    }
     return
   }
   if (photo === 'funeral') {
@@ -486,26 +604,38 @@ function message(id: string, text: string) {
 }
 function updateHUD() {
   const t = run.time
-  const line = run.retry ? retryLine(run) : dialogue.current(run)
+  const lamps = run.last && memories.waited && run.blue.s > 99 && run.blue.s < 147
+  const line = run.mirror
+    ? undefined
+    : lamps
+      ? { text: '“我看路灯呢。”', blue: true, voice: 'ac61_lamps' as const }
+      : run.retry
+        ? retryLine(run)
+        : dialogue.current(run)
   const call = line?.text ?? ''
   // Let the spoken button reply finish during the year change. A call can
   // briefly disappear behind a jump or a cut-in without being a new utterance.
-  const reaction = line ? undefined : flightCall(run)
+  const reaction = line || run.mirror ? undefined : flightCall(run)
   const voice = line?.voice ?? reaction?.voice
   if (voice && !transition && !spoken.has(voice)) {
     spoken.add(voice)
-    music.speak(voice, reaction?.pan)
+    music.speak(voice, lamps ? -0.42 : reaction?.pan)
   }
   let hint = '',
     grab = false
-  if (run.racing && !run.retry) {
+  if (run.mirror) {
+    if (t < 3.5) hint = touch ? '你是橙衣 35 号　横拖转向，按住俯身' : '你是橙衣 35 号　← → 转向，空格俯身'
+    else if (run.slingshot > 0.1) hint = '借风超车！'
+    else if (t < 6.5) hint = '跟住蓝色雪痕，俯身借风'
+  } else if (run.racing && !run.retry) {
     if (run.retries && t < 2.7) {
       if (run.assisted) hint = touch ? '转向辅助已开启　按住「俯身」' : '转向辅助已开启　按住空格加速'
       else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
       else if (run.index === 1) hint = '左边蓝冰，落地往右'
       else hint = '穿过中间的浅水加速'
     } else if (!call && !run.retries && run.index === 0 && t < 4.9) {
-      if (t < 2.9) hint = touch ? '蓝衣 36 号　横拖转向　按住「俯身」加速' : '蓝衣 36 号　← → 转向　按住空格加速'
+      if (t < 2.9)
+        hint = touch ? '蓝衣 36 号　横拖转向　按住「俯身」加速' : '蓝衣 36 号　← → 转向　按住空格加速'
       else hint = '沿蓝冰压弯　雪痕变金后回正加速'
     }
   }
@@ -513,8 +643,28 @@ function updateHUD() {
     grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
     if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
   }
+  if (!run.mirror && !run.chase && !run.retry) {
+    const move = memories.signature
+    const echoed = run.last && run.blue.s >= 659 && run.blue.s < 705 && Math.abs(run.gap) < 8
+    if (!call && !run.prank.manual && move && (t - run.learnedAt < 1.42 || echoed)) {
+      const name = { carve: '压弯', jump: '弹射', draft: '跟滑' }[move]
+      hint = run.last ? '小满用上了你的' + name + '！' : '小满记住了你的' + name
+    }
+    if (run.index === 2 && run.stumble > 0.1 && !call && !run.waited) hint = '松开俯身，等等他'
+    if (!call && !hint) hint = (run.prank.manual ? '' : run.relay.hint) || run.prank.hint(run)
+  }
+  if (run.chase && run.chasePhase === 'grabbing' && run.grabTime > 0.38 && run.grabTime < 2.2)
+    hint = touch ? '横拖雪板，试着刹住' : '按住方向键，试着刹住'
+  flurry.disabled = false
+  flurry.hidden = !run.prank.available(run)
+  exit.hidden = leftMeadow || !run.snowfieldExit
+  if (!exit.hidden) {
+    if (!call && run.blue.x < -4.2) hint = '穿过彩旗时松开俯身，去雪原玩'
+    const label = touch ? '去雪原玩 ↖' : '去雪原玩 · G'
+    if (exit.textContent !== label) exit.textContent = label
+  }
   message('callout', call)
-  message('hint', hint)
+  message('hint', call || run.cutin ? '' : hint)
   el('callout').classList.toggle('blue', line?.blue ?? false)
   tuck.hidden = !touch || run.done || (run.chase && run.chasePhase !== 'approach')
   tuck.classList.toggle('held', keyHeld())
@@ -537,11 +687,19 @@ function updateHUD() {
   }
 }
 function event(e: Change) {
-  if (e === 'spray' && run.index === 0) childhood = run.prank.result
+  if (e === 'spray' && run.index === 0 && !run.prank.manual && !run.mirror)
+    memories.childhood = run.prank.result
   music.action(e, run)
   if (e === 'grabbing') music.reach()
   if (e.startsWith('cutin_')) music.insert(e)
   if (e === 'line') {
+    if (run.racing) {
+      book.record(recorder.finish(run), run, film.jpeg())
+      if (run.mirror) {
+        cut(() => book.finish(run), 'dim', 0.44)
+        return
+      }
+    }
     const page = chapters[run.index]
     whenReady(page, () => cut(() => scene(page)))
   }
@@ -550,7 +708,7 @@ function event(e: Change) {
   if (e === 'retry_taunt') music.brake()
 }
 function raceTick(dt: number) {
-  if (run.retry) {
+  if (!field && run.retry) {
     run.brake(dt)
     world.draw(run, dt, false)
     retryTime += dt
@@ -567,13 +725,37 @@ function raceTick(dt: number) {
     tuck: keyHeld(),
     pressed: tuckDown,
     released: tuckUp,
-    grab: gripping || keys.has('KeyE')
+    grab: gripping || keys.has('KeyE'),
+    prank: playSnow
   }
-  let left = dt * (run.racing && run.playing ? paceScale : 1) * (reduced ? 1 : 1 - 0.4 * run.flightHold)
+  playSnow = false
+  if (
+    !field &&
+    !leftMeadow &&
+    run.snowfieldExit &&
+    input.released &&
+    run.blue.x < -4.9 &&
+    [472, 514].some((gate) => Math.abs(gate - run.blue.s) < 10)
+  ) {
+    enterField(false)
+    return
+  }
+  if (field) {
+    field.tick(dt, input)
+    tuckDown = tuckUp = false
+    drawField(dt)
+    return
+  }
+  let left =
+    dt *
+    (1 - 0.48 * run.lampPause) *
+    (run.racing && run.playing ? paceScale : 1) *
+    (reduced ? 1 : 1 - 0.4 * run.flightHold)
   while (left > 1e-7 && !run.done) {
     const part = Math.min(1 / 90, left)
     run.tick(part, input, event)
-    input.pressed = input.released = tuckDown = tuckUp = false
+    if (run.racing && !run.done) recorder.record(run)
+    input.prank = input.pressed = input.released = tuckDown = tuckUp = false
     left -= part
   }
   if (run.chase) {
@@ -627,6 +809,7 @@ function raceTick(dt: number) {
   }
   updateHUD()
   world.draw(run, dt, keys.has('KeyR'))
+  if (run.racing && !run.retries) film.expose(play, run)
 }
 function dialog(open: boolean) {
   settings.open = false
@@ -636,7 +819,8 @@ function dialog(open: boolean) {
   el('tools').inert = el('hud').inert = open
   music.pause(open)
   if (open) {
-    el('info').textContent = run.last ? '白桦坡' : run.stage.name
+    el('info').textContent = field ? '雪原' : run.mirror ? run.stage.name + ' · 35 号' : run.stage.name
+    el('restart').hidden = !!field
     el('resume').focus({ preventScroll: true })
   }
 }
@@ -675,7 +859,7 @@ function frame(now: number) {
     else if (mode === 'story') storyTick(dt)
     updateChapter()
     music.tick(
-      mode === 'race' && !transition ? run : undefined,
+      mode === 'race' && !transition ? (field?.run ?? run) : undefined,
       mode === 'story' && photo === 'silence' ? photoTime : 0
     )
     snow(dt)
@@ -696,7 +880,8 @@ function resize() {
   particles.height = innerHeight
   if (world) {
     world.resize()
-    if (mode === 'race') world.draw(run, 0, keys.has('KeyR'))
+    if (field) drawField(0)
+    else if (mode === 'race') world.draw(run, 0, keys.has('KeyR'))
     if (mode === 'story' && photo === 'funeral') funeralFrame()
     if (app.dataset.shot === 'glimpse') glimpseFrame()
   }
@@ -706,6 +891,8 @@ function snow(dt: number) {
   ctx.clearRect(0, 0, innerWidth, innerHeight)
   if (
     reduced ||
+    field ||
+    mode === 'album' ||
     app.dataset.shot === 'glimpse' ||
     (mode === 'race' && run.shot === 'white') ||
     (mode === 'story' && photo === 'again')
@@ -763,6 +950,19 @@ function snow(dt: number) {
 function boot() {
   app.toggleAttribute('data-touch', touch)
   startButton.onclick = start
+  el('field-photo').onclick = takePhoto
+  el('post-back').onclick = () => cut(title, 'dim', 0.42)
+  el('post-plain').onclick = () => enterField(true)
+  exit.onclick = () => (field ? leaveField() : enterField(false))
+  flurry.onpointerdown = (e) => {
+    if (e.button === 0) {
+      e.preventDefault()
+      playSnow = true
+    }
+  }
+  flurry.onclick = (e) => {
+    if (!e.detail) playSnow = true
+  }
   audioSwitch.onchange = sound
   screenSwitch.onchange = fullscreen
   document.addEventListener('fullscreenchange', () => refreshFullscreen())
@@ -778,12 +978,21 @@ function boot() {
   el('restart').onclick = () => {
     music.stopSpeech()
     dialog(false)
-    enter(run.index, true)
+    if (run.recording) playAsFriend(run.recording)
+    else enter(run.index, true)
   }
   el('menu').onclick = () => {
     music.stopSpeech()
     dialog(false)
-    cut(title, 'dim', 0.61)
+    cut(
+      () => {
+        field?.dispose()
+        field = undefined
+        title()
+      },
+      'dim',
+      0.61
+    )
   }
   // Pointer down is the decisive gesture, never a later synthesized click.
   button.onpointerdown = (e) => {
@@ -816,16 +1025,16 @@ function boot() {
     pressing = false
   }
   play.onpointerdown = (e) => {
-    if (mode !== 'race' || paused || drag || e.button !== 0) return
+    if (mode !== 'race' || paused || transition || drag || e.button !== 0) return
     play.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, lastX: e.clientX, target: run.blue.x }
+    drag = { id: e.pointerId, lastX: e.clientX, target: field ? 0 : run.blue.x }
   }
   play.onpointermove = (e) => {
     if (drag?.id !== e.pointerId) return
     // Discard excess drag at the snowbank so reversing a finger immediately
     // moves the target back onto the piste, including the narrow night run.
     const delta = ((e.clientX - drag.lastX) * 24) / Math.min(innerWidth, 730)
-    const limit = run.steeringLimit
+    const limit = field ? 6 : run.steeringLimit
     drag.target = clamp(clamp(drag.target, -limit, limit) + delta, -limit, limit)
     drag.lastX = e.clientX
   }
@@ -835,6 +1044,10 @@ function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const k = e.code
+    if (mode === 'album' && k !== 'KeyM' && k !== 'KeyF') {
+      if (k === 'Escape' && !transition) title()
+      return
+    }
     if (k === 'Escape' || k === 'KeyP') {
       if (e.repeat) return
       if (k === 'Escape' && (document.fullscreenElement === app || settings.open)) {
@@ -848,12 +1061,25 @@ function boot() {
       return
     }
     if (paused || buffering) return
+    if (mode === 'race' && !e.repeat && !transition) {
+      if (k === 'KeyQ') playSnow = true
+      if (k === 'KeyC') takePhoto()
+      if (k === 'KeyG') {
+        if (field) leaveField()
+        else if (!leftMeadow && run.snowfieldExit) enterField(false)
+      }
+    }
     if (k === 'KeyM') {
       if (!e.repeat) sound()
       return
     }
     if ((k === 'Enter' || k === 'Space') && settings.contains(document.activeElement)) return
-    if (k === 'Enter' && document.activeElement instanceof HTMLButtonElement) return
+    if (
+      k === 'Enter' &&
+      document.activeElement instanceof HTMLButtonElement &&
+      document.activeElement.offsetParent
+    )
+      return
     if (k === 'Space' || k === 'Enter' || k.startsWith('Arrow')) e.preventDefault()
     if (e.repeat || keys.has(k)) return
     if (k === 'Space' && !pressing) tuckDown = true

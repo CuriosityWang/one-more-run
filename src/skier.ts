@@ -483,9 +483,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     effort: number,
     stumble = 0,
     plow = 0,
-    sledRoot?: T.Group
+    sledRoot?: T.Group,
+    activeBlue = run.mirror ? !blue : blue
   ) {
-    const rider = blue ? run.blue : run.orange
+    const rider = activeBlue ? run.blue : run.orange
     const { lean: turn, speed, trick, landing } = rider
     const { winter: age, prank, tension: strain, contact: grip, loosen: loose, releaseTime: release } = run
     const linked = rider.linked ? airborne : 0
@@ -495,40 +496,40 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       young = age === 24,
       master = age === 61
     const counter = prank.result === 'counter'
-    const feature = run.index < 2
-    const reply = counter ? smooth(prank.since, 0, 0.105) : 0
-    const dipping = blue ? reply * prank.cut : prank.dip * (1 - reply)
-    const cut = prank.cut * (blue ? prank.fanSide * reply : prank.side * (1 - reply))
-    const hit = blue ? prank.result === 'hit' : counter
+    const feature = run.index < 2 || prank.manual
+    const reply = prank.throwing ? 1 : counter ? smooth(prank.since, 0, 0.105) : 0
+    const dipping = activeBlue ? reply * (prank.throwing ? prank.dip : prank.cut) : prank.dip * (1 - reply)
+    const cut = prank.cut * (activeBlue ? prank.fanSide * reply : prank.side * (1 - reply))
+    const hit = activeBlue ? prank.result === 'hit' : counter
     const duck = hit ? prank.flinch : 0
     const shield = feature ? duck : 0
-    const prankster = feature && (blue ? counter : prank.result === 'hit')
+    const prankster = feature && (activeBlue ? counter : prank.result === 'hit')
     const laugh = prankster ? prank.laugh : 0
     // He checks whether the spray connected before he breaks into laughter.
-    const turnBack = prankster && prank.since < 1.08 ? smooth(prank.since, 0.73, 1.08) : laugh
-    const startled = blue ? 0 : prank.surprise
-    const plant = blue ? 0 : prank.push
+    const turnBack = prankster && !prank.manual && prank.since < 1.08 ? smooth(prank.since, 0.73, 1.08) : laugh
+    const startled = activeBlue ? 0 : prank.surprise
+    const plant = activeBlue ? 0 : prank.push
     const stroke = smooth(prank.since, 1.28, 1.61)
     const chuckle = laugh * Math.sin(prank.since * 25)
-    const peek = !blue && feature ? prank.look * (1 - prank.dip) : 0
+    const peek = activeBlue ? 0 : Math.max(run.salute.watch, feature ? prank.look * (1 - prank.dip) : 0)
     const check = Math.max(peek, turnBack * (1 - plant * stroke), startled)
     const followLook = look * (1 - peek)
-    const side = counter ? -prank.fanSide : prank.side
-    const sign = blue ? -side : side
-    const wavePole = blue ? 0 : run.wave
-    const watching = blue ? run.waitLook : wavePole
-    const carve = blue ? 0 : run.finalCarve
+    const side = counter || prank.throwing ? -prank.fanSide : prank.side
+    const sign = activeBlue ? -side : run.salute.watch ? run.salute.orange.side : side
+    const wavePole = activeBlue ? 0 : run.wave
+    const watching = activeBlue ? run.waitLook : wavePole
+    const carve = activeBlue ? 0 : run.finalCarve
     const sweep = cut * (feature ? 0.932 : 0.64) + stumble * 0.59 + carve * 0.25
-    const tuck = rider.tuck * (1 - 0.71 * watching) * (blue ? 1 : 1 - 0.62 * prank.look)
+    const tuck = rider.tuck * (1 - 0.71 * watching) * (activeBlue ? 1 : 1 - 0.62 * prank.look)
     const bodyH = mix(blue ? 1.087 : 1.052, blue ? 0.795 : 0.755, kid)
-    const signal = blue ? run.salute.blue : run.salute.orange
+    const signal = activeBlue ? run.salute.blue : run.salute.orange
     // Xiaoman trades his automatic grab for the salute. Chuan's own trick
     // always takes priority over his answering gesture.
-    const grab = smooth(trick, 0.04, 0.8) * (blue ? 1 : 1 - smooth(signal.look, 0, 0.75))
+    const grab = smooth(trick, 0.04, 0.8) * (activeBlue ? 1 : 1 - smooth(signal.look, 0, 0.75))
     const glance = signal.look * (1 - grab)
     const salute = signal.lift * (1 - grab)
     const flick = signal.flick * salute
-    const behind = smooth(blue ? -run.gap : run.gap, -3, 3)
+    const behind = smooth(activeBlue ? -run.gap : run.gap, -3, 3)
     const toward = -signal.side * (0.94 + 1.36 * behind - 0.3 * airborne)
     skis.rotation.set(0.46 * grab, sweep - grabSide * 0.36 * grab, grabSide * 0.49 * grab, 'YXZ')
     skis.position.set(grabSide * 0.06 * grab, 0.116 * grab, -0.13 * grab)
@@ -581,7 +582,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     // The bindings stay planted. The knees lead the weight transfer, and the
     // hips follow the turn while the shoulders stay closer to the fall line.
     const stance =
-      blue && !mourning
+      activeBlue && !mourning
         ? glide * (1 - Math.max(airborne, grab, prank.shot, dipping, duck, check, watching, run.rejoin))
         : 0
     const edging = stance * mix(turn, clamp(rider.lateral / 10, -1, 1), 0.36)
@@ -623,7 +624,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     upper.rotation.x = mix(upper.rotation.x, -0.97, grab)
     upper.rotation.y =
       grip * 0.41 +
-      (blue ? 0.74 * watching : 0.26 + 0.28 * prank.look) * followLook +
+      (activeBlue ? 0.74 * watching : 0.26 + 0.28 * prank.look) * followLook +
       0.21 * grabSide * grab +
       0.29 * cut +
       0.19 * edging
@@ -687,7 +688,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       laugh + 0.75 * startled + 0.18 * chuckle + grin,
       1
     )
-    const frost = hit && feature ? smooth(prank.since, 0.41, 0.55) * (1 - smooth(prank.since, 0.96, 1.46)) : 0
+    const frost = hit && feature && prank.surface !== 'water'
+      ? smooth(prank.since, 0.41, 0.55) * (1 - smooth(prank.since, 0.96, 1.46)) : 0
     hatSnow.visible = shoulderSnow.visible = mittenSnow.visible = frost > 0
     if (frost) {
       hatSnow.position.set(sign * 0.063, 0.245, 0.21)

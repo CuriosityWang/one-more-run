@@ -659,6 +659,31 @@ export class Score {
   action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
+      case 'relay_blue':
+      case 'relay_orange': {
+        const side = event === 'relay_blue' ? -0.66 : 0.66
+        this.scrape([560, 2120], 0.47, 0.26, 0, side, this.out)
+        this.scrape([2020, 590], 0.32, 0.17, 0.14, -side, this.out)
+        break
+      }
+      case 'relay_flight': {
+        // A passing steam whistle ahead of the existing midair shout.
+        const ac = this.ac!
+        const start = ac.currentTime
+        for (const tone of [352, 444, 527]) {
+          const pipe = ac.createOscillator(), volume = ac.createGain()
+          pipe.frequency.setValueAtTime(tone, start)
+          pipe.frequency.exponentialRampToValueAtTime(tone * 0.85, start + 0.74)
+          volume.gain.setValueAtTime(0, start)
+          volume.gain.linearRampToValueAtTime(0.044, start + 0.1)
+          volume.gain.exponentialRampToValueAtTime(0.0002, start + 0.89)
+          pipe.connect(volume).connect(this.out)
+          pipe.start(start)
+          pipe.stop(start + 0.9)
+        }
+        this.scrape(1730, 0.85, 0.26)
+        break
+      }
       case 'salute_blue':
       case 'salute_orange': {
         // Two short pole swishes, on opposite sides, audible even over the creek.
@@ -671,7 +696,7 @@ export class Score {
         this.sound('snow_edge', 0.57, run.index === 0 ? 1 : 0.94, 0, 0, undefined, -0.55 * run.prank.side)
         break
       case 'spray': {
-        if (run.index < 2) return this.snowFan(run)
+        if (run.index < 2 || run.prank.manual) return this.snowFan(run)
         const side = run.prank.fanSide
         const weight = run.index === 2 ? 0.64 : 1
         this.scrape(950, 0.29, 0.18 * weight, 0, -0.54 * side)
@@ -929,7 +954,7 @@ export class Score {
     if (run) {
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
-      const touch = run.tension
+      const touch = run.tension + run.brace * 0.95
       const air = smooth(run.blue.lift, 0.04, 0.6)
       const airborne = run.blue.airDuration > 0
       const surface = airborne ? 0 : run.ice

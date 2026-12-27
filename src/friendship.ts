@@ -1,7 +1,18 @@
-import { cliffs, jumps, smooth } from './course.ts'
+import {
+  bendSurface,
+  cliffs,
+  deepSnow,
+  island,
+  jumps,
+  nightJump,
+  nightWater,
+  smooth,
+  sunsetLine
+} from './course.ts'
 import type { Run } from './race.ts'
 
 type Result = 'hit' | 'dodge' | 'counter' | 'far'
+type SnowSound = (event: 'snow_edge' | 'spray' | 'chuckle') => void
 
 class Signal {
   side = 0
@@ -29,11 +40,28 @@ export class PoleSalute {
   readonly orange = new Signal()
   private started = -1
   private chuanFirst = false
+  private lastEcho = 0
+  private lookedAt = -10
+  watch = 0
 
   tick(run: Run, emit: (event: 'salute_blue' | 'salute_orange') => void) {
     if (run.retries || run.chase) return
     const { blue, orange, gap, time, index } = run
     const dx = orange.x - blue.x
+    if (run.mirror) {
+      // The recorded skier occupies the orange physics slot. Restore the
+      // gesture once on its leading sample, even across several tape frames.
+      if (run.echo !== this.lastEcho) {
+        if (run.echo === 2) this.lookedAt = time
+        if (run.echo === 3) this.started = time
+        if (run.echo) this.orange.side = dx < 0 ? 1 : -1
+        this.lastEcho = run.echo
+      }
+      const age = time - this.lookedAt
+      this.watch = smooth(age, 0, 0.17) * (1 - smooth(age, 0.76, 1.1))
+      if (this.started >= 0 && this.orange.pose(time - this.started, 0, 1)) emit('salute_orange')
+      return
+    }
     const opening = index === 0 && time < 1.4
     if (opening) {
       this.blue.side = 1
@@ -73,6 +101,16 @@ export class SnowPrank {
   private behind = false
   private targeted = false
   private complete = false
+  // Keep the childhood incident distinct from each new volley on the same run.
+  storyResult?: Result
+  storyAt = -10
+  private volley?: 'throw' | 'return'
+  private aim = 0
+  private replyDue = false
+  private nextThrow = 0
+  private turns = 0
+  private turnUntil = 0
+  surface: 'snow' | 'powder' | 'ice' | 'water' = 'snow'
   side = 1
   fanSide = 1
   reach = 4.2
@@ -90,7 +128,131 @@ export class SnowPrank {
   push = 0
 
   get active() {
-    return this.started >= 0 && !this.complete
+    return this.manual || (this.started >= 0 && !this.complete)
+  }
+
+  get manual() {
+    return !!this.volley
+  }
+
+  get throwing() {
+    return this.volley === 'throw'
+  }
+
+  // A blade needs snow under it, a clear line across the piste and room to
+  // finish the cut. Leave the original ambush and the stumble to play out.
+  private room(run: Run, seconds: number) {
+    const { blue, orange, index } = run
+    if (
+      blue.airDuration ||
+      orange.airDuration ||
+      Math.abs(run.gap) > 5.6 ||
+      Math.abs(blue.x - orange.x) > 5.2
+    )
+      return false
+    if (index === 1 && island(blue.s) && blue.x * orange.x < 0) return false
+    if (run.salute.blue.look || run.salute.orange.look || run.cutin || run.stumble) return false
+    if (!this.complete && (index < 2 || (index === 2 && blue.s >= nightJump.s))) return false
+    const lead = Math.max(blue.s, orange.s)
+    const until = lead + Math.max(blue.speed, orange.speed) * seconds
+    if (blue.s < 40 || until >= run.stage.length) return false
+    if (index === 1 && ((lead < 295 && until > 295) || (lead < 745 && until > 735))) return false
+    if (run.last) {
+      const firstPortrait = 0.25 * run.stage.length
+      if (blue.s < firstPortrait && until >= firstPortrait) return false
+      // Let the final childhood prank lead straight into the creek salute.
+      if (blue.s < cliffs[4][1].s && until >= 0.73 * run.stage.length) return false
+    }
+    return !jumps(index).some((lip) => lip.s >= Math.min(blue.s, orange.s) && lip.s <= until)
+  }
+
+  available(run: Run) {
+    return (
+      !run.mirror &&
+      !run.chase &&
+      !run.retries &&
+      !run.done &&
+      !this.active &&
+      run.time >= this.nextThrow &&
+      this.room(run, 1.18)
+    )
+  }
+
+  hint(run: Run) {
+    if (this.throwing) {
+      if (this.since < 0.12) return ''
+      if (this.surface === 'water') return '溅了他一身水！'
+      return run.memories.prankCount === 1 ? '小满记住了！' : '正中帽子！'
+    }
+    if (this.manual) {
+      if (this.since < 0) return '他要还手，横移躲开！'
+      return this.result === 'dodge' ? '躲开了！' : '被他逮到了！'
+    }
+    return this.available(run) && !run.memories.prankCount ? '贴近了，试试扬雪' : ''
+  }
+
+  // A quick left-right-left or its mirror is the same invitation as Q.
+  // Count actual changes of edge, not repeated key or pointer events.
+  private wiggle(run: Run) {
+    if (run.time > this.turnUntil) this.turns = 0
+    const edge = run.blue.lateral
+    if (Math.abs(edge) < 5.6 || edge * this.turns > 0) return false
+    this.turns = Math.sign(edge) * (Math.abs(this.turns) + 1)
+    this.turnUntil = run.time + 0.35
+    return Math.abs(this.turns) === 3
+  }
+
+  private underBlade(run: Run) {
+    const { s, x } = this.throwing ? run.blue : run.orange
+    if (run.index === 2 && nightWater(s, x) > 0.2) return 'water'
+    if (run.index === 0) {
+      const { powder, ice } = bendSurface(s, x)
+      if (powder > 0.35) return 'powder'
+      if (ice > 0.35) return 'ice'
+    }
+    if (run.index === 1) {
+      if (deepSnow(s, x) > 0.35) return 'powder'
+      if (sunsetLine(s, x) > 0.35) return 'ice'
+    }
+    return 'snow'
+  }
+
+  private playVolley(run: Run, emit: SnowSound) {
+    const { blue, orange, memories } = run
+    const previous = this.since
+    const t = (this.since = run.time - this.sprayedAt)
+    if (previous < -0.16 && t >= -0.16) emit('snow_edge')
+    if (t >= 0 && !this.result) {
+      this.surface = this.underBlade(run)
+      if (this.throwing) {
+        this.fanSide = orange.x < blue.x ? -1 : 1
+        this.result = 'counter'
+        memories.prankCount++
+        this.replyDue = true
+      } else {
+        // Xiaoman commits to the lane he saw, not the player's new position.
+        const escaped = Math.abs(blue.x - this.aim) > 1.8 || (blue.x - orange.x) * this.side < -0.45
+        this.result = escaped || Math.abs(run.gap) > 6 ? 'dodge' : 'hit'
+      }
+      emit('spray')
+    }
+    const missed = this.result === 'dodge'
+    this.look = this.throwing ? 0 : smooth(t, -0.84, -0.51) * (1 - smooth(t, -0.27, 0.14))
+    this.dip = smooth(t, this.throwing ? -0.17 : -0.38, 0) * (1 - smooth(t, 0.14, 0.34))
+    this.cut = smooth(t, -0.16, 0.06) * (1 - smooth(t, 0.21, 0.42))
+    this.fan = smooth(t, 0, 0.05) * (1 - smooth(t, 0.28, 0.45))
+    this.shot = 0.57 * smooth(t, -0.17, 0.29) * (1 - smooth(t, 0.62, 1.09))
+    this.flinch = missed ? 0 : smooth(t, 0.24, 0.4) * (1 - smooth(t, 0.59, 0.84))
+    this.surprise = missed ? smooth(t, 0.24, 0.5) * (1 - smooth(t, 0.75, 1)) : 0
+    this.laugh = missed ? 0 : smooth(t, 0.52, 0.71) * (1 - smooth(t, 0.82, 1.09))
+    if (!missed && previous < 0.63 && t >= 0.63) emit('chuckle')
+    if (t >= 1.1) {
+      this.volley = undefined
+      this.surface = 'snow'
+      this.result = this.storyResult
+      this.sprayedAt = this.storyAt
+      this.since = run.time - this.storyAt
+    }
   }
 
   private ready(run: Run, close: boolean) {
@@ -113,10 +275,33 @@ export class SnowPrank {
     return false
   }
 
-  tick(run: Run, emit: (event: 'snow_edge' | 'spray' | 'chuckle') => void) {
-    if (run.retries || this.complete) return
+  tick(run: Run, emit: SnowSound, pressed = false) {
+    if (run.retries || run.mirror || run.chase) return
+    if (this.manual) return this.playVolley(run, emit)
     const { blue: me, orange: pal, gap } = run
     const dx = me.x - pal.x
+    if (!this.active) {
+      const warning = run.memories.prankCount === 1 ? 1.08 : 0.84
+      // He can carry a grudge around a fork or over a jump. Only answer
+      // when together on snow again; never launch across the trees.
+      // Leave the splash through the shallow water up to the player.
+      const atWater = run.index === 2 && this.complete && me.s < 558
+      const retaliation = this.replyDue && !atWater && this.room(run, warning + 0.68)
+      if (retaliation || (this.available(run) && (pressed || this.wiggle(run)))) {
+        this.volley = retaliation ? 'return' : 'throw'
+        this.turns = 0
+        this.replyDue = false
+        this.aim = me.x
+        this.side = dx < 0 ? -1 : 1
+        this.fanSide = retaliation ? this.side : -this.side
+        this.result = undefined
+        this.sprayedAt = run.time + (retaliation ? warning : 0.17)
+        this.since = -1.1
+        this.nextThrow = this.sprayedAt + (retaliation ? 1.5 : 2.5)
+        return this.playVolley(run, emit)
+      }
+    }
+    if (this.complete) return
     if (this.started < 0) {
       const close = Math.abs(gap) <= 5 && Math.abs(dx) <= 5
       if (!this.ready(run, close)) return
@@ -147,11 +332,12 @@ export class SnowPrank {
         // On Birch Slope Xiaoman shadows Chuan right up to the cut. Once
         // the spray leaves his ski it can't keep tracking an outward turn.
         const across = dx * this.side
-        const escape = run.index === 0
-          ? Math.min(0.18 * me.lateral * this.side, run.steeringLimit - me.x * this.side)
-          : 0
+        const escape =
+          run.index === 0 ? Math.min(0.18 * me.lateral * this.side, run.steeringLimit - me.x * this.side) : 0
         this.result = across > 0 && across + Math.max(0, escape) < this.reach ? 'hit' : 'dodge'
       }
+      this.storyAt = this.sprayedAt
+      this.storyResult = this.result
       emit('spray')
     }
 

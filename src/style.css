@@ -449,7 +449,10 @@ h1 {
   letter-spacing: 0.12em;
   background: #102f4cc9;
   box-shadow: 0 4px 18px #13284648;
-  transition: transform 80ms, background-color 80ms, box-shadow 100ms;
+  transition:
+    transform 80ms,
+    background-color 80ms,
+    box-shadow 100ms;
 }
 #tuck svg {
   width: 31px;
@@ -457,7 +460,9 @@ h1 {
 }
 #tuck.held {
   background: #056595f2;
-  box-shadow: 0 0 0 5px #74ddff78, inset 0 0 12px #91e8ff52;
+  box-shadow:
+    0 0 0 5px #74ddff78,
+    inset 0 0 12px #91e8ff52;
   transform: scale(0.93);
 }
 #grip {
@@ -928,7 +933,9 @@ h2 {
   text-align: center;
   color: #fffaf1;
   font-size: clamp(24px, min(3.1vw, 5.3vh), 56px);
-  text-shadow: 0 1px 4px #162d49a8, 0 0 14px #162d4994;
+  text-shadow:
+    0 1px 4px #162d49a8,
+    0 0 14px #162d4994;
 }
 #category {
   display: block;
@@ -940,7 +947,9 @@ h2 {
 }
 #chapter.sunset {
   color: #502d25;
-  text-shadow: 0 1px 4px #fff6e2ca, 0 0 16px #fff1d5;
+  text-shadow:
+    0 1px 4px #fff6e2ca,
+    0 0 16px #fff1d5;
 }
 #chapter.mourning {
   left: 6%;
@@ -1001,7 +1010,9 @@ h2 {
     object-position: 50% 34%;
   }
 }
-#app[data-scene='funeral'] #still img:is([data-art='mourners'], [data-art='empty_seat'], [data-art='breath']) {
+#app[data-scene='funeral']
+  #still
+  img:is([data-art='mourners'], [data-art='empty_seat'], [data-art='breath']) {
   object-position: 68% 38%;
 }
 @media (max-aspect-ratio: 1.32/1) {
@@ -1075,7 +1086,8 @@ h2 {
   #app[data-scene='funeral'] #still img:is([data-art='mourners'], [data-art='breath']) {
     height: min(83vw, 93%);
     object-position: 68% center;
-    mask-image: linear-gradient(to right, transparent 48%, #000 59%),
+    mask-image:
+      linear-gradient(to right, transparent 48%, #000 59%),
       linear-gradient(transparent, #000 9% 86%, transparent);
     mask-composite: intersect;
   }
@@ -1227,5 +1239,442 @@ h2 {
   #app[data-scene='silence'] #answer {
     mask-image: none;
     filter: none;
+  }
+}
+
+/* A photograph from this run, slipped into a winter travel diary. */
+#app:not(.loaded) :is(#book, #open-letter),
+#app:not([data-mode='album']) #album,
+#app:not([data-mode='title']) #open-letter,
+#app[data-mode='album'] #tools {
+  display: none;
+}
+#book {
+  position: absolute;
+  z-index: 2;
+  left: var(--pad);
+  bottom: max(4vh, env(safe-area-inset-bottom));
+  border-radius: 3em;
+  background: #fff9eaeb;
+  box-shadow: 0 4px 14px #152a411c;
+  padding: 0.8em 1.25em;
+  font-size: 15px;
+}
+#open-letter {
+  cursor: pointer;
+  position: relative;
+}
+#open-letter input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#mail-error {
+  font-size: 13px;
+  display: block;
+  max-width: 210px;
+  padding: 7px 0;
+}
+#album {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    linear-gradient(113deg, #d4deda88, #f3d8ad91),
+    url(./art/alps.webp) center/cover;
+  padding: 5.6vmin;
+  overflow: auto;
+  touch-action: pan-y;
+}
+#album:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #162b4699, transparent 44%), #1a426431;
+  backdrop-filter: blur(6px);
+}
+.paper {
+  width: min(1110px, 100%);
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.27fr 1fr;
+  background:
+    repeating-linear-gradient(0deg, #56391206 0 1px, transparent 1px 4px),
+    linear-gradient(110deg, #efe2ca, #fffaf0 51%, #faecd5);
+  padding: clamp(18px, 4vw, 60px);
+  gap: clamp(22px, 5vw, 76px);
+  align-items: center;
+  box-shadow:
+    0 23px 55px #0f243944,
+    0 2px 4px #3924053b;
+  margin: auto;
+  border-radius: 5px 14px 9px 6px;
+}
+#postcard {
+  min-width: 0;
+  margin: 0;
+  transform: rotate(-3deg);
+  position: relative;
+  padding: clamp(8px, 1.3vw, 18px);
+  background: #fffdf6;
+  box-shadow:
+    0 2px 4px #4336261f,
+    0 12px 25px #3f2b1429;
+}
+#postcard:after {
+  position: absolute;
+  content: '';
+  width: 34%;
+  height: 9%;
+  top: -4%;
+  left: 34%;
+  transform: rotate(6deg);
+  background: repeating-linear-gradient(45deg, #d6ac6a75 0 3px, #ecd29691 3px 6px);
+}
+#photo-window {
+  background: #ede0c7 url(./art/cover.webp) 80% center/cover;
+  aspect-ratio: 1.52;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+#post-photo {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+#postcard figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 1em;
+  font-size: clamp(12px, 1.2vw, 16px);
+  color: #364755;
+}
+#post-year {
+  font: 700 1.3em var(--type);
+  color: #b44222;
+  border: 2px solid;
+  padding: 0.12em 0.44em;
+  transform: rotate(-6deg);
+}
+#post-invite {
+  min-width: 0;
+}
+.post-mark {
+  font: 700 11px var(--type);
+  letter-spacing: 0.18em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #42647a;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #20395535;
+}
+.post-mark svg {
+  height: 18px;
+  width: 48px;
+}
+.post-mark span {
+  margin-left: auto;
+  color: #b34a28;
+}
+#post-years,
+.post-extras,
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+#post-years {
+  margin: 18px 0 0;
+}
+#post-years button {
+  font: 700 15px var(--type);
+  padding: 7px 12px;
+  border-bottom: 2px solid transparent;
+  opacity: 0.66;
+}
+#post-years button[aria-pressed='true'] {
+  opacity: 1;
+  border-color: currentColor;
+  color: #b3461e;
+}
+#post-name {
+  font: 750 clamp(34px, 4.25vw, 56px)/1.2 var(--serif);
+  letter-spacing: 0.06em;
+  margin: 20px 0 8px;
+}
+#post-title {
+  font-size: clamp(17px, 1.8vw, 24px);
+  color: #aa4221;
+  margin: 0;
+}
+#post-story,
+#post-status {
+  text-wrap: pretty;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #43586a;
+}
+.post-actions .go {
+  font-size: 16px;
+  min-height: 44px;
+}
+.post-extras {
+  margin-top: 19px;
+  gap: 15px;
+  border-top: 1px solid #20395529;
+  padding-top: 8px;
+}
+.post-extras button {
+  font-size: 13px;
+  min-height: 36px;
+  letter-spacing: 0.02em;
+}
+#post-back {
+  position: absolute;
+  top: 1.5vh;
+  left: 2vw;
+  color: white;
+  text-shadow: 0 1px 6px #19334b;
+}
+#post-copy {
+  max-width: 100%;
+  padding: 8px;
+}
+#flurry-action,
+#field-action {
+  pointer-events: auto;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fffbee;
+  background: #163654ea;
+  border: 1px solid #fff6d1db;
+  box-shadow: 0 3px 11px #15385435;
+  min-height: 44px;
+  padding: 9px 17px;
+  border-radius: 40px;
+  animation: rise 0.26s ease-out both;
+  font: 600 15px var(--serif);
+}
+#flurry-action {
+  bottom: 6%;
+  right: var(--pad);
+  background: #ba4314ed;
+}
+#flurry-action svg {
+  width: 27px;
+  height: 24px;
+}
+#flurry-action kbd {
+  color: #21374c;
+  background: var(--cream);
+  border-radius: 4px;
+  padding: 3px 5px;
+  font: 700 14px var(--type);
+}
+#field-action {
+  top: max(5vh, env(safe-area-inset-top));
+  left: var(--pad);
+}
+#app[data-touch] #flurry-action {
+  right: auto;
+  left: var(--pad);
+  min-height: 60px;
+  bottom: max(6vh, env(safe-area-inset-bottom));
+}
+#app[data-touch] #flurry-action kbd {
+  display: none;
+}
+#app[data-scene='meadow'] #hint {
+  bottom: max(17%, 110px);
+}
+#app[data-scene='meadow']:not([data-touch]) #hint {
+  bottom: 8.5%;
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  #album {
+    padding: max(56px, 7vh) 6vw 3vh;
+  }
+  .paper {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    margin: auto;
+    max-width: 452px;
+    padding: 5vw;
+  }
+  #postcard {
+    transform: rotate(-2deg);
+  }
+  #photo-window {
+    aspect-ratio: auto;
+    height: clamp(115px, 26vh, 290px);
+  }
+  .post-mark {
+    display: none;
+  }
+  #post-name {
+    margin: 9px 0;
+  }
+  #post-years {
+    margin: 0;
+  }
+  #post-story {
+    margin: 5px 0 10px;
+    font-size: 13px;
+  }
+  .post-extras {
+    gap: 12px;
+    margin-top: 13px;
+  }
+  #postcard figcaption {
+    padding-top: 8px;
+  }
+  #post-back {
+    top: 7px;
+  }
+  #book {
+    font-size: 13px;
+    bottom: max(1.2vh, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+@media (max-height: 580px) and (orientation: landscape) {
+  #album {
+    padding: 6px 4vw;
+  }
+  .paper {
+    grid-template-columns: 1fr 1.24fr;
+    padding: 16px;
+    gap: 4vw;
+    width: min(95vw, 900px);
+  }
+  #post-back {
+    top: 8px;
+    left: 5vw;
+    background: #133652e6;
+    border-radius: 30px;
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .post-mark {
+    display: none;
+  }
+  #post-name {
+    margin: 6px 0;
+    font-size: 32px;
+  }
+  #post-story {
+    margin: 6px 0 9px;
+    font-size: 13px;
+  }
+  #post-years {
+    margin: 0;
+  }
+  #post-years button {
+    font-size: 13px;
+    padding: 5px 12px;
+  }
+  .post-actions .go {
+    min-height: 36px;
+    font-size: 14px;
+  }
+  .post-extras {
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 1px;
+  }
+  .post-extras button {
+    font-size: 12px;
+  }
+  #photo-window {
+    max-height: 49vh;
+  }
+  #app[data-touch] #hint,
+  #app[data-scene='meadow'] #hint {
+    max-width: 62%;
+    bottom: 8%;
+  }
+}
+#flurry-action:disabled {
+  opacity: 0.46;
+  filter: saturate(0.35);
+  cursor: default;
+}
+
+#app:not([data-scene='meadow']) #field-photo {
+  display: none;
+}
+#field-photo {
+  position: absolute;
+  pointer-events: auto;
+  right: calc(var(--pad) + 116px);
+  top: max(env(safe-area-inset-top), 4.45vh);
+}
+#app:not([data-touch]) #hud:has(#grip.latched:not([hidden])) #hint {
+  bottom: calc(7vh + 60px);
+}
+#post-print:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 520px) {
+  #field-photo {
+    right: calc(var(--pad) + 105px);
+    width: 39px;
+    height: 39px;
+  }
+  #field-action {
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+}
+
+@media (max-height: 690px) and (orientation: portrait) {
+  #app:has(#book:not([hidden])) .mast {
+    top: 68%;
+    font-size: min(16vw, 10vh);
+  }
+  #post-story,
+  #post-status {
+    font-size: 12px;
+  }
+  #post-title {
+    font-size: 15px;
+  }
+  #post-name {
+    margin: 4px 0;
+    font-size: 26px;
+  }
+  .paper {
+    gap: 12px;
+    padding: 4vw;
+  }
+  #photo-window {
+    height: 23vh;
+  }
+  #post-years button {
+    padding: 4px 10px;
+  }
+  .post-extras {
+    margin-top: 9px;
+    padding-top: 4px;
+  }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  #book {
+    font-size: 12px;
+    bottom: 2.4vh;
   }
 }

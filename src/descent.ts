@@ -5,6 +5,9 @@ import { handleCloseup } from './handle'
 import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
+import { relayScene } from './relayScene'
+import { meadow } from './meadow'
+import type { Change } from './race'
 import { snowFan } from './snowFan'
 import type { Run, Skier } from './race'
 import {
@@ -30,7 +33,8 @@ import { skier, sled } from './skier'
 import { courseBuilder, landscape } from './valley'
 
 function tracks(stage: T.Object3D) {
-  const rows = 119, stride = 5
+  const rows = 119,
+    stride = 5
   const g = new T.PlaneGeometry(1, 1, 1, rows - 1)
   const positions = g.getAttribute('position')
   const accent = new T.BufferAttribute(new Float32Array(positions.count * 2), 2)
@@ -117,10 +121,10 @@ function wakeRibbon(stage: T.Object3D) {
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
-      uniforms: { signal },
+      uniforms: { signal, mirror: { value: 0 } },
       vertexShader: `varying vec2 path;
       void main(){path=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 path;uniform float signal;
+      fragmentShader: `varying vec2 path;uniform float signal,mirror;
       void main(){
         float x=abs(path.x-.5)*2., life=path.y;
         float rim=1.-smoothstep(.50,.99,x);
@@ -129,7 +133,7 @@ function wakeRibbon(stage: T.Object3D) {
         float streak=.79+.21*sin(241.*x+sin(life*36.)+.68*sin(life*89.));
         float alpha=(.247*rim+.51*line+.16*gleam*rim)*smoothstep(.0,.67,life)*(.78+.26*signal)*streak;
         vec3 c=mix(vec3(1.,.405,.067),vec3(1.,.78,.29),gleam*.39+.22*signal);
-        gl_FragColor=vec4(c,alpha);
+        gl_FragColor=vec4(mix(c,vec3(.055,.49,.99),mirror),alpha);
       }`
     })
   )
@@ -140,10 +144,11 @@ function wakeRibbon(stage: T.Object3D) {
   return (r: Run) => {
     const pal = r.orange
     if (pal.airDuration) start = pal.s
-    else if (pal.s < start || !r.last) start = 0
-    ribbon.visible = (r.last && !pal.airDuration) || r.index === 2
+    else if (pal.s < start || (!r.last && !r.mirror)) start = 0
+    ribbon.material.uniforms.mirror.value = +r.mirror
+    ribbon.visible = ((r.last || r.mirror) && !pal.airDuration) || (!r.mirror && r.index === 2)
     if (!ribbon.visible) return
-    signal.value = r.draft
+    signal.value = r.mirror ? 1 : r.draft
     const head = Math.min(r.stage.length, pal.s - 0.7)
     let rows = 0
     for (let k = 0; k <= steps; k++) {
@@ -161,7 +166,7 @@ function wakeRibbon(stage: T.Object3D) {
   }
 }
 
-function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => number) {
+function effects(stage: T.Object3D, rnd: () => number) {
   const left = tracks(stage),
     right = tracks(stage)
   const n = 720
@@ -226,8 +231,9 @@ function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => numb
     bucket = 0,
     previousStomp = 0,
     oldRun: Run
-  const leftTail = new T.Vector3(), rightTail = new T.Vector3()
-  return function update(run: Run, f: Skier, dt: number, pixels: number) {
+  const leftTail = new T.Vector3(),
+    rightTail = new T.Vector3()
+  return function update(run: Run, f: Skier, dt: number, pixels: number, body: T.Group, skis: T.Mesh) {
     if (oldRun !== run) {
       oldRun = run
       bucket = previousStomp = 0
@@ -241,7 +247,8 @@ function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => numb
     // The outside edge catches the light first. Two bright scratches mark
     // the actual release or powered landing, even with motion effects off.
     const load = contact * smooth(run.carveLoad, 0.62, 1)
-    const push = contact * Math.max(smooth(run.carveBoost, 0.3, 0.83), smooth(f.stomp, 0.9, 1.45))
+    const push =
+      contact * Math.max(run.slingshot, smooth(run.carveBoost, 0.3, 0.83), smooth(f.stomp, 0.9, 1.45))
     left(run, f, -1, ice, f.lean > 0 ? Math.max(load, push) : push)
     right(run, f, 1, ice, f.lean < 0 ? Math.max(load, push) : push)
     const spray = player ? run.impact + run.powder * 0.63 + run.splash * (1 - play) + run.blocked * 0.57 : 0
@@ -262,7 +269,8 @@ function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => numb
     snow.material.uniforms.racing.value = Number(!run.chase)
     snow.material.uniforms.scale.value = run.chase ? 1 : clamp(pixels / 720, 0.5, 1.7)
     const crash = player && run.shot === 'fork' && run.forkTime < 0.39
-    const burst = (braking ? 1.34 : 0) + f.landing + spray + (crash ? (run.torn ? 1.5 : 1.04) : 0)
+    const burst =
+      (braking ? 1.34 + run.brace * 3.8 : 0) + f.landing + spray + (crash ? (run.torn ? 1.5 : 1.04) : 0)
     disk.position.copy(body.position)
     disk.position.y += 0.043 - flight
     disk.rotation.copy(body.rotation)
@@ -304,8 +312,8 @@ function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => numb
         p.z = body.position.z + z
         p.x = body.position.x + side * (0.31 - z * 0.127)
         p.y = surface(f.s - z, f.x, run.index) + 0.069
-        p.dx = side * (0.38 + rnd() * 0.81)
-        p.dy = 0.12 + rnd() * 0.92
+        p.dx = side * (0.38 + rnd() * (0.81 + run.brace * 3))
+        p.dy = 0.12 + rnd() * (0.92 + run.brace * 2.8)
         p.dz = -f.speed * (0.43 + 0.36 * rnd())
         p.r = 0.034 + rnd() ** 3 * 0.241
       } else if (stomp > 0.01 || carving > 0.1) {
@@ -338,7 +346,7 @@ function effects(stage: T.Object3D, body: T.Group, skis: T.Mesh, rnd: () => numb
     // to follow a skier who went around it.
     const { prank } = run
     if (
-      (run.index >= 2 || prank.result === 'far') &&
+      ((run.index >= 2 && !prank.manual) || prank.result === 'far') &&
       prank.fan > 0 &&
       player === (prank.result === 'counter')
     ) {
@@ -472,15 +480,17 @@ export async function slope(canvas: HTMLCanvasElement) {
     convoy(time, camera.aspect, low)
     project()
   }
-  const player = skier(true, fabric),
-    pal = skier(false, fabric),
-    { base: sledge, fly } = sled(paint)
+  let player = skier(true, fabric),
+    pal = skier(false, fabric)
+  let swapped = false
+  const { base: sledge, fly } = sled(paint)
   const companion = new T.Group()
   companion.add(pal.root, sledge)
   scene.add(player.root, companion)
-  const otherFx = effects(scene, companion, pal.skis, random(201))
-  const playerFx = effects(scene, player.root, player.skis, random(411))
+  const otherFx = effects(scene, random(201))
+  const playerFx = effects(scene, random(411))
   const cast = snowFan(scene, player, pal)
+  const drawRelay = relayScene(scene, player.root, companion)
   const snow = flakes(scene),
     wake = wakeRibbon(scene)
   let track: ReturnType<typeof course>
@@ -505,6 +515,16 @@ export async function slope(canvas: HTMLCanvasElement) {
   }
   resize()
   function begin(run: Run) {
+    if (run.mirror !== swapped) {
+      swapped = run.mirror
+      const previous = player
+      player = pal
+      pal = previous
+      scene.add(player.root)
+      companion.add(pal.root)
+      pal.root.position.set(0, 0, 0)
+      pal.root.rotation.set(0, 0, 0)
+    }
     if (track) {
       scene.remove(track.stage)
       track.dispose()
@@ -562,6 +582,11 @@ export async function slope(canvas: HTMLCanvasElement) {
     }
     steer(blue, player.root)
     steer(orange, companion)
+    if (run.mirror) {
+      const separation = companion.position.x - player.root.position.x
+      const room = (1 - smooth(Math.abs(run.gap), 0.48, 2.6)) * (1 - smooth(Math.abs(separation), 0.05, 1.12))
+      companion.position.x += room * (blue.x > 3 ? -1.26 : 1.26)
+    }
     sledge.visible = run.chase && run.shot !== 'wedge' && run.shot !== 'skis'
     const grip = run.contact
     const plow =
@@ -584,6 +609,9 @@ export async function slope(canvas: HTMLCanvasElement) {
     const jumpSide = i === 1 && blue.launchS > 172 && !divided ? -1 : 1
     player.root.rotation.y += launch * (side ? -0.39 * side : -0.38 * jumpSide) + (low ? 0 : blue.spin)
     companion.rotation.y += palLaunch * (side ? 0.61 * side : 0.29)
+    if (!low && run.last && run.memories.signature === 'jump' && orange.launchS === memoryJumps[2].s)
+      companion.rotation.y +=
+        Math.PI * 2 * smooth(orange.airTime, 0.08, orange.airDuration - 0.25) * Number(!!orange.airDuration)
     // Choose a consistent camera side at the lip. Never move either skier
     // off their racing line to achieve a two-shot.
     const acrossGap = companion.position.x - player.root.position.x
@@ -594,7 +622,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       fly(t, 0.8 + 0.2 * smooth(orange.speed, 8, 20), smooth(run.releaseTime, 0, 0.44), narrow)
       companion.position.y += 0.017 * Math.sin(t * 29) + 0.014 * Math.cos(t * 17)
       companion.rotation.z = 0.025 * Math.sin(t * 12) + 0.015 * Math.sin(t * 29)
-      if (plow) player.root.rotation.y = 0
+      if (plow) player.root.rotation.y = -blue.lean * 0.48
       else player.root.rotation.y -= grip * 0.17
     }
     const { prank } = run
@@ -602,7 +630,7 @@ export async function slope(canvas: HTMLCanvasElement) {
     const startLook = run.retries ? 0 : 0.69 * (1 - smooth(t, 0.11, 1.35))
     const passing = i < 2 ? run.splash * (1 - prank.shot) : 0
     const passingLook = (startLook + 0.86 * passing + 0.53 * run.blocked) * (1 - divided)
-    const sharedLook = Math.max(run.rejoin, run.last ? run.glance : 0)
+    const sharedLook = Math.max(run.rejoin, run.lanterns, run.last ? run.glance : 0)
     const glance = direction * Math.max(back ? 0.97 : passingLook, sharedLook, run.waitLook * 1.28)
     const orangeLook = mix(
       -direction * Math.max(run.wave, sharedLook, passingLook),
@@ -633,8 +661,9 @@ export async function slope(canvas: HTMLCanvasElement) {
         Math.max(run.charge, passing),
         stumble
       )
-    otherFx(run, orange, dt, canvas.height)
-    playerFx(run, blue, dt, canvas.height)
+    otherFx(run, orange, dt, canvas.height, companion, pal.skis)
+    playerFx(run, blue, dt, canvas.height, player.root, player.skis)
+    drawRelay(run, dt, low)
     wake(run)
     snow(run)
     track.update()
@@ -664,6 +693,7 @@ export async function slope(canvas: HTMLCanvasElement) {
     const onIce = !low && !run.retry && !blue.airDuration ? run.ice : 0
     iceGlide = damp(iceGlide, onIce, onIce > iceGlide ? 10 : 5, dt)
     const force =
+      (1 - 0.64 * run.lanterns) *
       (1 - lantern * 0.61) *
       Math.min(1, 0.82 * zoom + 0.62 * run.dive + 0.62 * run.draft + 0.3 * iceGlide + 0.55 * run.carveLoad)
     pressure = damp(pressure, low || run.chase || run.retry ? 0 : force, 6.7, dt)
@@ -1070,6 +1100,17 @@ export async function slope(canvas: HTMLCanvasElement) {
     const solo = (distant === 1 && !showWinner) || (run.racing && run.gap < 0 && nearby < 1)
     fit(camera, showWinner ? pal : player, solo ? player : pal, dt, shared)
     if (i === 2 && !run.retry) clearNightSnow(camera)
+    // A replay can be many board lengths behind. The pair fit then pulls
+    // the camera back across the lip while the lead skier is already over it.
+    if (run.mirror && crossing) {
+      const eye = camera.position
+      const d = -eye.z - crossing.s
+      const crest = surface(crossing.s, 0, i) + 1.85 - 0.22 * d - crossing.drop * smooth(d, 0, crossing.span)
+      if (eye.y < crest) {
+        eye.y = crest
+        camera.lookAt(target)
+      }
+    }
     camera.updateProjectionMatrix()
     cast(run, camera, canvas.height)
     world.sky.position.copy(camera.position)
@@ -1078,6 +1119,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       i === 1 ? 1 : run.last ? 0.8 * smooth(p, 0.23, 0.43) * (1 - smooth(p, 0.59, 0.76)) : 0
     post.u.night.value = i === 2 ? 0.81 : 0.78 * lamps
     post.u.glow.value = Math.max(
+      0.6 * run.lanterns,
       memoryHold,
       low ? 0 : Math.max(0.5 * creekView, (railway ? 1 : 0.45) * run.flightHold)
     )
@@ -1114,5 +1156,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     project()
   }
-  return { resize, begin, draw, memorial, reunion }
+  function clearing(action: (e: Change, r: Run) => void) {
+    return meadow(renderer, sky, evergreen, action)
+  }
+  return { resize, begin, draw, memorial, reunion, clearing }
 }

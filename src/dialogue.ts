@@ -73,6 +73,7 @@ export class RaceDialogue {
   private exchangeAt?: number
   private passedAt?: number
   private calledAt?: number
+  private retortAt?: number
   private readonly childhood: Run['prank']['result']
 
   constructor(childhood?: Run['prank']['result']) {
@@ -80,8 +81,8 @@ export class RaceDialogue {
   }
 
   private snowReply(run: Run) {
-    const result = run.prank.result
-    const t = run.time - run.prank.sprayedAt - 1.92
+    const result = run.prank.storyResult
+    const t = run.time - run.prank.storyAt - 1.92
     if (t < 0 || t > 3.08) return
     if (result === 'counter' && t < 1.46) return orange('嘿！偷学我的！', 'xm24_move')
     if (result === 'dodge') return at(missed, t)
@@ -104,11 +105,11 @@ export class RaceDialogue {
       if (xiaoman.launchS === jumps(0)[0].s) this.exchangeAt ??= t
       if (this.exchangeAt === undefined) return
       const age = t - this.exchangeAt
-      if (run.prank.active) return
+      if (run.prank.active && !run.prank.manual) return
       if (age < 1.47) return at(firstJump, age)
       // Save the call for the first actual pass after the prank. No text
       // should compete with the snow, the raised glove or the laugh.
-      if (!run.prank.result) return
+      if (!run.prank.storyResult) return
       if (run.overtaken) this.passedAt ??= t
       if (this.passedAt !== undefined) {
         const start = this.passedAt + 0.18
@@ -127,12 +128,18 @@ export class RaceDialogue {
         }
         return at(train, t - this.exchangeAt)
       }
-      if (run.prank.active) {
+      if (run.prank.active && !run.prank.manual) {
         if (run.prank.result === 'counter' && run.prank.since >= 0.48) return blue('想得美！', 'ac24_counter')
         return
       }
+      // Give the first deliberate counter its own voice, without cutting
+      // off the childhood exchange or repeating Xiaoman's line.
+      if (run.prank.throwing && run.prank.result && run.prank.storyResult !== 'counter' && chuan.s < rail - 75)
+        this.retortAt ??= Math.max(t + 0.4, run.prank.storyAt + 5.1)
       const reply = this.snowReply(run)
       if (reply) return reply
+      if (this.retortAt !== undefined && t >= this.retortAt && t < this.retortAt + 1.4)
+        return orange('嘿！偷学我的！', 'xm24_move')
     } else {
       if (t < 4.4) return at(nightStart, t)
       if (run.answering) return blue('我看路灯呢。', 'ac61_lamps')
