@@ -339,7 +339,7 @@ function buildReadme(artFiles, audioFiles) {
 │   └── three.min.js    # 完整 Three.js + RoundedBoxGeometry（686 KB，已挂到 window.THREE）
 └── assets/
     ├── art/            # ${artFiles.length} 张 WebP 美术素材（不含字体文件）
-    └── audio/          # ${audioFiles.length} 个 MP3 采样（48 个乐器采样 + 8 个动作和非语言人声采样）
+    └── audio/          # ${audioFiles.length} 个 MP3 采样（48 个乐器采样 + 18 个动作和非语言人声采样 + 5 个英文配音和欢呼文件）
 \`\`\`
 
 ---
@@ -410,7 +410,8 @@ function buildReadme(artFiles, audioFiles) {
 > **关于字体**：\`Ink\`（马善政毛笔体）与 \`Pines\`（思源宋体）均为仅包含游戏用字的子集字体，已直接 base64 内联在 \`style.css\` 中，无需上传 \`.ttf\` 文件。若后续修改或新增中文文案，请注意未收录的汉字会自动回退到系统宋体。
 
 ### 3.2 音频采样（\`assets/audio/\`）
-- 对白仅以字幕呈现。首跳落地后小满回头扬雪。青年赛躲开时只有扫空声，回敬成功才出现「想得美！」和阿川的笑声。
+- 保留中文字幕，英文配音含 39 条对白和 4 声腾空欢呼。首跳落地后小满回头扬雪。青年赛躲开时只有扫空声，回敬成功才出现「想得美！」和阿川的笑声。
+- **10 个 Sound 动作音效**。snow_edge、snow_fan、snow_glove 用于扬雪，ski_air、ski_landing 用于飞跃和触地，hitch_jolt、hitch_pin 用于脱钩，brass_grab、wood_flex1、wood_flex2 用于抓握。
 - **8 个关键事件/人声采样**：\`breath.mp3\`（抓握时的喘息）、\`snap_rope.mp3\`（断绳/脱手）、\`creak_grip.mp3\`（抓握木头咯吱）、\`crowd_gasp.mp3\`（葬礼人群惊呼）、\`laugh_kid.mp3\`（少年大笑）、\`laugh_tease.mp3\`（挑衅笑）、\`laugh_warm.mp3\`（老友爽朗笑）、\`sob_quiet.mp3\`（留存采样，新版结尾不与老人声线重叠）。
 - **48 个真实乐器采样（VSCO 2 CE，CC0）**：\`piano37~93\`（14）、\`soft53~77\`（5）、\`cello36~64\`（5）、\`bow55~83\`（5）、\`pluck55~83\`（5）、低音提琴（3）、大提琴短弓（4）和颤弓（3）、圆号（3）、定音鼓（1）。由 \`Score\` 引擎按 MIDI 音高实时变调编排；若任一采样加载失败会自动回退到内置 Web Audio 合成音，不会阻塞游戏。
 
@@ -439,7 +440,7 @@ function buildReadme(artFiles, audioFiles) {
   3. 葬礼 13 镜含履带越过积雪、车尾回弹、插销脱出、牵引环分离与插销翻落雪地的 3D 演出，按「追上去！」播放 3 镜换板出发；
   4. 第 4 关绕雪堆追近雪橇，按住 E（触屏按住「抓住」）抓握约 5.9 秒，巨树从雪橇上方清晰逼近，两条分支都要让金色丝带随雪橇走树左侧，阿川撑双杖走右侧。过白后是橙衣背影、阿川怔住、小满举指、阿川含泪笑。重新按住空格或「俯身」才出发。
   5. 第 5 关依距离选择双人插画或实景远景。三次逆龄停顿冻结双方，最后压弯和冲线一镜到底。
-  6. \`finish_wait\` 静等 3.4s 出现「再来一次！」，按下空格举手 1.05 秒后用 0.8 秒叠化到暴风雪 \`silence\`，声音彻底归零 0.8s 后再起冷风、吸气、逐字字幕与钢琴。
+  6. \`finish_wait\` 静等 3.4s 出现「再来一次！」，按下空格举手 1.05 秒后用 0.8 秒叠化到暴风雪 \`silence\`，声音彻底归零 0.8s 后再起冷风、吸气、老年阿川的低语、逐字字幕与钢琴。
 `
 }
 

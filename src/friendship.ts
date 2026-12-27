@@ -113,7 +113,7 @@ export class SnowPrank {
     return false
   }
 
-  tick(run: Run, emit: (event: 'spray' | 'chuckle') => void) {
+  tick(run: Run, emit: (event: 'snow_edge' | 'spray' | 'chuckle') => void) {
     if (run.retries || this.complete) return
     const { blue: me, orange: pal, gap } = run
     const dx = me.x - pal.x
@@ -162,7 +162,9 @@ export class SnowPrank {
       this.shot = this.targeted ? smooth(age, 0, 0.4) * (1 - smooth(t, 1.25, 1.79)) : 0
       this.look = smooth(age, 0, 0.18) * (1 - smooth(t, -0.26, 0.19))
       this.dip = smooth(t, run.index === 0 ? -0.4 : -0.28, 0) * (1 - smooth(t, 0.22, 0.55))
-      this.cut = smooth(t, -0.2, 0.04) * (1 - smooth(t, 0.32, 0.61))
+      const edgeAt = -0.2
+      if (this.targeted && previous < edgeAt && t >= edgeAt) emit('snow_edge')
+      this.cut = smooth(t, edgeAt, 0.04) * (1 - smooth(t, 0.32, 0.61))
       this.fan = smooth(t, 0, 0.07) * (1 - smooth(t, 0.38, 0.5))
       if (connected) {
         this.flinch = smooth(t, 0.34, 0.51) * (1 - smooth(t, 0.94, 1.14))

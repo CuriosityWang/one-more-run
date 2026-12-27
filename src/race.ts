@@ -71,6 +71,7 @@ export type Change =
   | 'start'
   | 'pursue'
   | 'pass'
+  | 'snow_edge'
   | 'spray'
   | 'salute_blue'
   | 'salute_orange'

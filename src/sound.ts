@@ -1,8 +1,9 @@
-import { clamp, random, smooth } from './course'
+import { clamp, cliffs, random, smooth } from './course'
 import type { Change, Run } from './race'
 
 import { gripFrames as g } from './grip'
 import { timing } from './story'
+import { vocals, type Vocal } from './voices'
 import { funeral } from './funeral'
 type Cue =
   | 'cover'
@@ -84,6 +85,8 @@ export class Score {
   private ac?: AudioContext
   private out!: GainNode
   private backing!: GainNode
+  private underSpeech!: GainNode
+  private speaking?: AudioBufferSourceNode
   private song!: GainNode
   private hall!: ConvolverNode
   private noise!: AudioBuffer
@@ -107,6 +110,7 @@ export class Score {
   private requested = new Set<string>()
   private nextBeat = 0
   private nextWood = 0
+  private woodIndex = 0
   private nextRasp = 0
   private nextIce = 0
   private nextBreath = 0
@@ -154,13 +158,14 @@ export class Score {
     this.out.connect(body).connect(compressor).connect(makeUp).connect(this.master).connect(ac.destination)
     // Give the two early pranks space without turning down the snow fan or laugh.
     this.backing = ac.createGain()
-    this.backing.connect(this.out)
+    this.underSpeech = ac.createGain()
+    this.backing.connect(this.underSpeech).connect(this.out)
     this.song = ac.createGain()
     this.song.connect(this.backing)
     this.ensemble = ac.createGain()
     this.ensemble.connect(this.song)
     // The launch laugh and strings can fire immediately on the first click.
-    this.preload('laugh_kid', 'spic', 'pluck')
+    this.preload('en_kids', 'en_air', 'laugh_kid', 'spic', 'pluck')
     const stereo = ac.createBuffer(2, Math.floor(ac.sampleRate * 2.7), ac.sampleRate)
     for (let ch = 0; ch < 2; ch++) {
       const samples = stereo.getChannelData(ch)
@@ -311,7 +316,7 @@ export class Score {
     delay = 0,
     offset = 0,
     duration?: number,
-    pan?: number
+    pan?: number | { from: number; to: number; seconds: number }
   ) {
     if (!this.live) return
     const sample = this.samples.get(name)
@@ -325,16 +330,52 @@ export class Score {
     source.connect(g)
     if (pan !== undefined) {
       const placement = ac.createStereoPanner()
-      placement.pan.value = pan
+      const start = ac.currentTime + delay
+      if (typeof pan === 'number') placement.pan.value = pan
+      else {
+        placement.pan.setValueAtTime(pan.from, start)
+        placement.pan.linearRampToValueAtTime(pan.to, start + pan.seconds)
+      }
       // The short close-up laugh starts in the middle of a longer take.
-      g.gain.setValueAtTime(0, ac.currentTime + delay)
-      g.gain.linearRampToValueAtTime(volume, ac.currentTime + delay + 0.012)
+      g.gain.setValueAtTime(0, start)
+      g.gain.linearRampToValueAtTime(volume, start + 0.012)
       g.connect(placement).connect(this.out)
     } else g.connect(name === 'timpani' ? this.song : this.out)
     source.start(ac.currentTime + delay, offset, duration)
   }
-  promise() {
-    this.sound('laugh_warm', 0.145, 0.94, 0, 0.1, 0.35)
+  stopSpeech() {
+    if (!this.speaking) return
+    const t = this.ac!.currentTime
+    this.speaking.stop(t)
+    this.speaking = undefined
+    this.underSpeech.gain.cancelScheduledValues(t)
+    this.underSpeech.gain.setTargetAtTime(1, t, 0.03)
+  }
+  speak(id: Vocal, pan?: number) {
+    if (!this.live) return
+    const [bank, offset, length] = vocals[id]
+    const buffer = this.samples.get(bank)
+    if (!buffer) return
+    this.stopSpeech()
+    const ac = this.ac!
+    const t = ac.currentTime
+    const source = ac.createBufferSource()
+    source.buffer = buffer
+    this.speaking = source
+    source.onended = () => {
+      if (this.speaking === source) this.speaking = undefined
+    }
+    const bed = this.underSpeech.gain
+    bed.cancelScheduledValues(t)
+    bed.setTargetAtTime(pan === undefined ? 0.36 : 0.60, t, 0.022)
+    bed.setTargetAtTime(1, t + length, 0.12)
+    if (pan === undefined) source.connect(this.out)
+    else {
+      const position = ac.createStereoPanner()
+      position.pan.value = pan
+      source.connect(position).connect(this.out)
+    }
+    source.start(t, offset, length)
   }
   smile() {
     this.sound('laugh_kid', 0.147, 1.05, 0, 0, 1.02)
@@ -378,6 +419,7 @@ export class Score {
     s.stop(start + seconds)
   }
   mute() {
+    this.stopSpeech()
     this.enabled = !this.enabled
     if (this.enabled) this.unlock()
     this.fade()
@@ -477,10 +519,9 @@ export class Score {
     body.connect(level).connect(this.out)
     body.start(t)
     body.stop(t + 0.35)
-    this.scrape(235, 0.39, 0.79 * weight)
-    this.scrape(1670, 0.31, 0.21 * weight, 0.012)
-    this.scrape(186, 0.29, 0.49 * weight, 0.143)
-    this.clink(236, 0.079 * weight, 0.155)
+    this.sound('hitch_jolt', 0.64 * weight, weight < 1 ? 1.1 : 0.92)
+    this.scrape(235, 0.39, 0.44 * weight)
+    this.scrape(186, 0.29, 0.28 * weight, 0.143)
   }
   // All cues use the same clock as the picture, including the metal insert.
   procession(before: number, now: number) {
@@ -521,16 +562,15 @@ export class Score {
       if (hit(funeral.bump)) this.trackImpact(0.49)
       if (hit(funeral.impact)) this.trackImpact(1)
       if (hit(funeral.pin)) {
-        this.clink(678, 0.19)
-        this.clink(2341, 0.087, 0.006)
-        this.clink(1219, 0.063, 0.049)
-        this.scrape(5190, 0.12, 0.265)
+        this.sound('hitch_pin', 0.77)
+        this.clink(678, 0.074)
       }
       if (hit(funeral.release)) {
         this.scrape(1926, 0.23, 0.224)
         this.clink(537, 0.081, 0.014)
       }
       if (hit(funeral.drop)) {
+        this.sound('snow_glove', 0.27, 1.26, 0, 0.155)
         this.scrape(328, 0.3, 0.47)
         this.scrape(1780, 0.48, 0.198, 0.009)
         this.scrape(4230, 0.39, 0.057, 0.062)
@@ -596,34 +636,25 @@ export class Score {
       this.scrape(1230, 0.24, 0.065, 0, -0.7 * side)
       return
     }
-    const ac = this.ac!,
-      t = ac.currentTime
-    const spray = ac.createBufferSource(),
-      band = ac.createBiquadFilter()
-    const pan = ac.createStereoPanner(),
-      level = ac.createGain()
     const miss = result === 'dodge'
-    const end = side * (miss ? 0.98 : result === 'counter' ? 0.6 : 0.08)
+    const counter = result === 'counter'
+    // A wide dodge leaves the fan on the far side. Crossing the skis reverses it.
+    const missSide = run.blue.x < run.orange.x ? 1 : -1
+    const from = counter ? 0 : -0.58 * side
+    const to = miss ? 0.96 * missSide : counter ? 0.72 * side : 0.06 * side
     this.duckBacking(miss ? 0.78 : 0.6, 0.48)
-    spray.buffer = this.noise
-    band.type = 'bandpass'
-    band.Q.value = 0.65
-    band.frequency.setValueAtTime(860, t)
-    band.frequency.exponentialRampToValueAtTime(3370, t + 0.19)
-    band.frequency.exponentialRampToValueAtTime(miss ? 1900 : 670, t + 0.44)
-    pan.pan.setValueAtTime(result === 'counter' ? 0 : -0.58 * side, t)
-    pan.pan.linearRampToValueAtTime(end, t + 0.35)
-    level.gain.setValueAtTime(0, t)
-    level.gain.linearRampToValueAtTime(0.35, t + 0.034)
-    level.gain.linearRampToValueAtTime(miss ? 0.13 : 0.32, t + 0.295)
-    level.gain.exponentialRampToValueAtTime(0.0001, t + 0.55)
-    spray.connect(band).connect(level).connect(pan).connect(this.out)
-    spray.start(t, 0, 0.56)
-    // Only a connected throw gets the soft impact against the glove.
-    if (!miss) {
-      this.scrape(530, 0.48, 0.77, 0.37, end)
-      this.scrape(2810, 0.32, 0.39, 0.396, end)
-    }
+    if (this.samples.has('snow_fan')) {
+      this.sound('snow_fan', miss ? 0.32 : counter ? 0.53 : 0.61, miss ? 1.22 : 1, 0, 0, undefined, {
+        from,
+        to,
+        seconds: 0.35
+      })
+    } else this.scrape([860, 3370], 0.51, 0.31, 0, from, this.out)
+    if (miss) return
+    // The glove rustles for 170 ms before the powder lands, 370 ms after the spray.
+    if (this.samples.has('snow_glove'))
+      this.sound('snow_glove', counter ? 0.44 : 0.79, 1, 0.2, 0, undefined, to)
+    else this.scrape(530, 0.48, 0.77, 0.37, to)
   }
   action(event: Change, run: Run) {
     if (!this.live) return
@@ -636,12 +667,16 @@ export class Score {
         this.scrape(blue ? [1620, 590] : [840, 2210], 0.27, 0.17, 0, -0.54 * side, this.out)
         break
       }
+      case 'snow_edge':
+        this.sound('snow_edge', 0.57, run.index === 0 ? 1 : 0.94, 0, 0, undefined, -0.55 * run.prank.side)
+        break
       case 'spray': {
         if (run.index < 2) return this.snowFan(run)
         const side = run.prank.fanSide
         const weight = run.index === 2 ? 0.64 : 1
         this.scrape(950, 0.29, 0.18 * weight, 0, -0.54 * side)
-        this.scrape(3620, 0.35, 0.11 * weight, 0.082, 0.73 * side)
+        if (run.prank.result !== 'far')
+          this.sound('snow_fan', 0.29 * weight, 1.35, 0, 0, undefined, 0.5 * side)
         break
       }
       case 'chuckle':
@@ -705,20 +740,26 @@ export class Score {
         break
       case 'stomp':
         this.sound('timpani', 0.3, 0.78)
-        this.scrape(185, 0.47, 0.48)
-        this.scrape(1880, 0.21, 0.2, 0.012)
-        this.scrape([450, 1750], 0.44, 0.24, 0.044)
+        this.scrape(185, 0.47, 0.39)
+        this.scrape([450, 1750], 0.44, 0.16, 0.044)
         break
       case 'launch':
+        if (run.blue.airDuration >= 1.1)
+          this.sound('ski_air', 0.28, 1.1 / Math.min(1.6, run.blue.airDuration))
         this.scrape(988, 0.25, 0.19)
         this.scrape(367, 0.65, 0.169, 0.085)
         break
-      case 'land':
+      case 'land': {
+        // Stomp follows land on the same physics frame. Play the touchdown only once.
+        const cliff = cliffs[run.index].some((lip) => lip.s === run.blue.launchS)
+        const weight = (cliff ? 0.82 : 0.52) * (run.blue.stomp ? 1 : 0.65)
+        const rate = (cliff ? 1.08 : 1.26) - 0.2 * smooth(run.blue.speed, 18, 43)
+        this.sound('ski_landing', weight, rate)
         if (run.blue.stomp) break
         this.scrape(159, 0.365, 0.386)
-        this.scrape(629, 0.55, 0.211, 0.035)
-        this.scrape(1303, 0.293, 0.088, 0.15)
+        this.scrape(629, 0.55, 0.13, 0.035)
         break
+      }
       case 'shatter':
         this.sound('snap_rope', 0.28, 0.82)
         this.scrape(260, 0.72, 0.417)
@@ -745,6 +786,7 @@ export class Score {
   private lastGripFrame = 0
   reach() {
     this.lastGripFrame = 0
+    this.woodIndex = 0
     this.breathIndex = 0
     this.nextBreath = 0
   }
@@ -753,9 +795,10 @@ export class Score {
     const hit = (mark: number) => this.lastGripFrame < mark && f >= mark
     if (run.chasePhase === 'grabbing') {
       if (hit(g.caught)) {
-        this.scrape(570, 0.25, 0.237)
+        this.sound('brass_grab', 0.82)
+        this.nextWood = this.ac!.currentTime + 0.22
         this.clink(746, 0.088, 0.035)
-        this.scrape(128, 0.49, 0.4)
+        this.scrape(128, 0.49, 0.32)
       }
       if (hit(g.brake)) {
         this.scrape(1624, 0.66, 0.154)
@@ -789,7 +832,8 @@ export class Score {
       this.nextBreath = t + 1.17 - 0.42 * tension
     }
     if (t >= this.nextWood) {
-      this.sound('creak_grip', 0.21 + 0.18 * tension, 0.79 + tension * 0.34)
+      const wood = ['wood_flex1', 'creak_grip', 'wood_flex2'][this.woodIndex++ % 3]
+      this.sound(wood, 0.21 + 0.18 * tension, 0.79 + tension * 0.34)
       this.nextWood = t + 1.23 - 0.38 * tension
     }
     if (t < this.nextBeat) return
@@ -840,9 +884,10 @@ export class Score {
     this.note(57, 0.17, 0.02, 'horn')
     this.note(74, 0.21, 0.01, 'bow')
     for (const [j, pitch] of [50, 57, 66, 69, 74, 78, 86].entries()) this.note(pitch, 0.149, j * 0.013)
-    this.sound('laugh_kid', 0.16, 1.07, 0, 1.04, 0.87)
+    this.sound('laugh_kid', 0.046, 1.07, 0, 1.04, 0.87)
   }
   hardCut() {
+    this.stopSpeech()
     this.cue = 'hush'
     if (!this.ac) return
     const t = this.ac.currentTime,

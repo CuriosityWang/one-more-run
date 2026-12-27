@@ -42,19 +42,19 @@ export type Page = keyof typeof story
 export const dialogueShots = {
   promise: [
     { at: 0, art: 'promise_pout' },
-    { at: timing.protest, art: 'promise', text: story.promise.line }
+    { at: timing.protest, art: 'promise', text: story.promise.line, voice: 'xm11_protest' }
   ],
   youth: [
     { at: 0, art: 'youth_ready' },
-    { at: timing.mimic, art: 'youth_steal', text: story.youth.line },
-    { at: timing.retort, art: 'youth_reply', text: story.youth.reply }
+    { at: timing.mimic, art: 'youth_steal', text: story.youth.line, voice: 'ac24_mimic' },
+    { at: timing.retort, art: 'youth_reply', text: story.youth.reply, voice: 'xm24_reply' }
   ],
   elder: [
     { at: 0, art: 'elder_breath' },
-    { at: timing.invitation, art: 'elder_medal', text: story.elder.line }
+    { at: timing.invitation, art: 'elder_medal', text: story.elder.line, voice: 'xm61_elder' }
   ],
   again: [
-    { at: 0, art: 'again', text: story.again.line },
+    { at: 0, art: 'again', text: story.again.line, voice: 'xm74_again' },
     { at: timing.question, art: 'recognition' }
   ],
   finish_wait: [

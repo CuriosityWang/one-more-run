@@ -10,7 +10,7 @@
 
 ## 游玩
 
-解压后用支持 WebGL 2 的浏览器打开 `index.html`，也可以直接打开项目内的 [dist/index.html](dist/index.html)。所有画面、声音和字形均在文件里。音乐与音效默认开启。若浏览器限制自动播放，第一次点击画面或按键时音乐响起。完整体验约 3 分钟，等待和重滑另计。刷新会回到封面。
+解压后用支持 WebGL 2 的浏览器打开 `index.html`，也可以直接打开项目内的 [dist/index.html](dist/index.html)。所有画面、声音和字形均在文件里。英文配音、音乐与音效默认开启，保留中文字幕。若浏览器限制自动播放，第一次点击画面或按键时音乐响起。完整体验约 3 分钟，等待和重滑另计。刷新会回到封面。
 
 | 动作 | 键盘 | 手机 |
 | --- | --- | --- |
@@ -88,6 +88,7 @@ npm run dev
 | [funeral.ts](src/funeral.ts)、[hitch.ts](src/hitch.ts)、[procession.ts](src/procession.ts) | 葬礼镜头、履带车转弯、插销与牵引环脱开、雪橇滑离以及换装 |
 | [grip.ts](src/grip.ts)、[handle.ts](src/handle.ts) | 按录像节奏切镜，铜把手和黑手套随动作联动 |
 | [ribbon.ts](src/ribbon.ts) | 车队和追逐场景共用的金色绸带，固定绳结、垂落和迎风展开 |
+| [voices.ts](src/voices.ts) | 39 条英文对白和 4 声腾空欢呼的音频文件、起点和时长 |
 | [sound.ts](src/sound.ts) | 依动作切换四幕编曲，以及喘息、心跳、混响和终局静音 |
 | [journey.test.mjs](tests/journey.test.mjs) | 比赛规则、两种转向方式、两条分支、不同刷新率的冲线差和故事时序 |
 
@@ -123,6 +124,6 @@ npm run dev
 
 ## 素材
 
-灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 38 张 WebP 和 56 个 MP3。12 张新表情和动作帧见 [美术记录](originals/prompts.md)。台词只用字幕呈现。笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
+灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 38 张 WebP 和 71 个 MP3。12 张新表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
 
 Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。两个字体文件为子集，新增台词时需要补充字形。

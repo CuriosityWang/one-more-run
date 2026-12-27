@@ -2,11 +2,12 @@ import './style.css'
 import { gripFrames as g } from './grip'
 import { Run, paceScale, type Change } from './race'
 import { clamp, smooth, random } from './course'
-import { RaceDialogue } from './dialogue'
+import { RaceDialogue, flightCall, retryLine } from './dialogue'
+import type { Vocal } from './voices'
 import { slope } from './descent'
 import { funeral, funeralShot, departure, departureShot } from './funeral'
 import { Score } from './sound'
-import { chapters, story, taunts, timing, shotAt, canAnswer, canRespond, type Page } from './story'
+import { chapters, story, timing, shotAt, canAnswer, canRespond, type Page } from './story'
 import { chapterFor, chapterOpacity, meets, type Chapter } from './timeline'
 import { gallery, type Batch, type Frame } from './images'
 
@@ -41,6 +42,7 @@ let run: Run,
 let lastFrame = 0,
   retryTime = 0
 let dialogue: RaceDialogue
+const spoken = new Set<Vocal>()
 // A last-bend retry skips the prank. Keep what happened on the full run.
 let childhood: Run['prank']['result']
 let glimpse: Run
@@ -224,11 +226,15 @@ function begin(index: number, retries = 0, prepared?: Run) {
   retryTime = 0
   if (index === 0 && !retries) childhood = undefined
   dialogue = new RaceDialogue(childhood)
+  spoken.clear()
   showMode('race', run.chase ? 'chase' : run.last ? 'memories' : 'sport')
   slides.prepare(chapters[index])
-  if (index === 0) music.preload('cello', 'laugh_warm')
-  if (index === 1) music.preload('bass', 'bow', 'breath')
-  if (index === 2) music.preload('trem', 'crowd_gasp')
+  if (index === 0) {
+    music.preload('ski_air', 'ski_landing', 'snow_edge', 'snow_fan', 'snow_glove')
+    music.preload('en_youth', 'cello', 'laugh_warm')
+  }
+  if (index === 1) music.preload('en_older', 'bass', 'bow', 'breath')
+  if (index === 2) music.preload('en_final', 'trem', 'crowd_gasp', 'hitch_jolt', 'hitch_pin')
   if (run.chase) music.preload('horn')
   if (!prepared) world.begin(run)
   if (!retries) {
@@ -244,6 +250,7 @@ function dialogueFrame(page: 'promise' | 'youth' | 'elder' | 'again' | 'finish_w
   app.dataset.shot = shot.art
   useFrame(still, shot.art)
   words.textContent = 'text' in shot ? shot.text : ''
+  if ('voice' in shot) music.speak(shot.voice)
   if (shot.art === 'finish_wait') music.smile()
 }
 
@@ -289,9 +296,10 @@ function scene(page: Page) {
     answer.hidden = false
     answer.style.opacity = words.style.opacity = '0'
     music.burst()
+    music.speak('ac11_finish')
   } else if (page === 'funeral') {
     slides.prepare('chase')
-    music.preload('soft', 'creak_grip', 'snap_rope')
+    music.preload('soft', 'creak_grip', 'snap_rope', 'brass_grab', 'wood_flex')
     music.play('snow')
     funeralFrame()
   } else if (page === 'stunned') {
@@ -331,7 +339,7 @@ function accept() {
   const next = story[photo].next
   if (typeof next === 'number' || next === 'funeral') {
     button.hidden = true
-    if (next === 'funeral') music.promise()
+    music.speak(next === 'funeral' ? 'ac61_year' : next === 1 ? 'ac11_on' : 'ac24_anytime')
     enter(next)
   } else if (next) scene(next)
 }
@@ -427,6 +435,7 @@ function storyTick(dt: number) {
     }
     // Hold the winter landscape still. The eyes fill, the lips part, then settle.
     if (old < timing.sob && photoTime >= timing.sob) music.breath()
+    if (old < timing.caption && photoTime >= timing.caption) music.speak('ac74_silence')
     const tear = smooth(photoTime, timing.sob, timing.sob + 0.42)
     const whisper =
       smooth(photoTime, timing.caption, timing.caption + 0.21) *
@@ -480,15 +489,20 @@ function message(id: string, text: string) {
 }
 function updateHUD() {
   const t = run.time
-  const line = dialogue.current(run)
-  let call = line?.text ?? '',
-    hint = '',
+  const line = run.retry ? retryLine(run) : dialogue.current(run)
+  const call = line?.text ?? ''
+  // Let the spoken button reply finish during the year change. A call can
+  // briefly disappear behind a jump or a cut-in without being a new utterance.
+  const reaction = line ? undefined : flightCall(run)
+  const voice = line?.voice ?? reaction?.voice
+  if (voice && !transition && !spoken.has(voice)) {
+    spoken.add(voice)
+    music.speak(voice, reaction?.pan)
+  }
+  let hint = '',
     grab = false
-  if (run.racing) {
-    if (run.retry) {
-      call =
-        run.index === 2 ? '再来！跟紧我！' : run.blue.tuck > 0.15 ? '你放水啊！再来！' : taunts[run.index]
-    } else if (run.retries && t < 2.7) {
+  if (run.racing && !run.retry) {
+    if (run.retries && t < 2.7) {
       if (run.assisted) hint = touch ? '转向辅助已开启　按住「俯身」' : '转向辅助已开启　按住空格加速'
       else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
       else if (run.index === 1) hint = '左边蓝冰，落地往右'
@@ -765,10 +779,12 @@ function boot() {
   el('pause').onclick = togglePause
   el('close').onclick = el('resume').onclick = () => dialog(false)
   el('restart').onclick = () => {
+    music.stopSpeech()
     dialog(false)
     enter(run.index, true)
   }
   el('menu').onclick = () => {
+    music.stopSpeech()
     dialog(false)
     cut(title, 'dim', 0.61)
   }

@@ -1,9 +1,11 @@
 import test from 'node:test'
+import { statSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { chapterFor, chapterOpacity, meets } from '../src/timeline.ts'
 import { gripFrames, gripShot } from '../src/grip.ts'
 import { Run, inserts, runs } from '../src/race.ts'
-import { RaceDialogue } from '../src/dialogue.ts'
+import { RaceDialogue, retryLine } from '../src/dialogue.ts'
+import { voices } from '../src/voices.ts'
 import {
   bendSurface,
   cliffs,
@@ -21,7 +23,7 @@ import {
 import { funeral, funeralShot, departure, departureShot } from '../src/funeral.ts'
 import { axleY, clearPlate, pinFlight, suspension } from '../src/hitch.ts'
 import { procession } from '../src/procession.ts'
-import { chapters, story, timing, canAnswer, canRespond, shotAt } from '../src/story.ts'
+import { chapters, dialogueShots, story, timing, canAnswer, canRespond, shotAt } from '../src/story.ts'
 
 const sprint = () => ({ steer: 0, tuck: true })
 const idle = () => ({ steer: 0, tuck: false })
@@ -198,6 +200,12 @@ test('少年、青年、大师与重回少年都先回头、沉肩、压刃再�
     assert.equal(count(names, 'spray'), 1)
     assert.equal(count(names, 'chuckle'), 1)
     const spray = events.find((e) => e.e === 'spray')
+    assert.equal(count(names, 'snow_edge'), stage < 2 ? 1 : 0)
+    if (stage < 2) {
+      const edge = events.find((e) => e.e === 'snow_edge')
+      assert.ok(Math.abs(edge.time - beat.cut) <= 1 / 90 + 1e-8)
+      assert.ok(Math.abs(spray.time - edge.time - 0.2) <= 1 / 90 + 1e-8)
+    }
     assert.ok(Math.abs(spray.gap) <= 5 && spray.s > from && spray.s < to)
     assert.ok(events.find((e) => e.e === 'chuckle').time > beat.fan + fanTime)
   }
@@ -252,7 +260,7 @@ test('错过首弯蓝冰仍能遇到恶作剧，掉队只留脚边雪，末弯�
   for (const stage of [0, 1, 2]) {
     const far = play(stage, idle, (r) => assert.equal(r.prank.flinch, 0))
     assert.equal(far.r.prank.result, 'far')
-    assert.ok(!far.names.includes('chuckle'))
+    assert.ok(!far.names.includes('snow_edge') && !far.names.includes('chuckle'))
     for (const retry of [1, 2]) {
       const { names } = play(
         stage,
@@ -263,7 +271,7 @@ test('错过首弯蓝冰仍能遇到恶作剧，掉队只留脚边雪，末弯�
         90,
         retry
       )
-      assert.ok(!names.includes('spray') && !names.includes('chuckle'))
+      assert.ok(!names.includes('snow_edge') && !names.includes('spray') && !names.includes('chuckle'))
     }
     assert.equal(count(play(stage, follow).names, 'spray'), 1)
   }
@@ -289,7 +297,7 @@ test('落日岭用原有方向键或拖动即可躲开和回敬，预告方向�
           duck = 0,
           approach,
           crossed = false
-        const { names, r } = play(
+        const { names, events, r } = play(
           1,
           drive,
           (r) => {
@@ -322,6 +330,10 @@ test('落日岭用原有方向键或拖动即可躲开和回敬，预告方向�
         )
         assert.ok(crossed && !r.retry)
         assert.equal(r.prank.result, expected)
+        assert.equal(count(names, 'snow_edge'), 1)
+        const cut = events.find((event) => event.e === 'snow_edge')
+        const fan = events.find((event) => event.e === 'spray')
+        assert.ok(Math.abs(fan.time - cut.time - 0.2) <= 1 / rate + 1e-8)
         assert.equal(count(names, 'spray'), 1)
         assert.equal(duck > 0, expected !== 'dodge')
         assert.equal(surprise === 1, expected === 'dodge')
@@ -1772,4 +1784,50 @@ test('三次应战，重逢后率先出发，最后只等玩家举手', () => {
     [timing.silence, timing.sob, timing.caption, timing.letter, timing.home, timing.coda],
     [0.8, 2, 2.8, 0.22, 8, 4.5]
   )
+})
+
+test('英文语音按章打包，所有对白有独立的片段，编号与录音一一对应', () => {
+  const offsets = new Map()
+  for (const [bank, offset, length] of Object.values(voices)) {
+    assert.ok(offset >= (offsets.get(bank) ?? 0) && length > 0)
+    offsets.set(bank, offset + length)
+  }
+  assert.equal(offsets.size, 4)
+  for (const bank of offsets.keys())
+    assert.ok(statSync(new URL('../src/audio/' + bank + '.mp3', import.meta.url)).size > 0)
+  const covered = new Set(['ac11_on', 'ac24_anytime', 'ac61_year', 'ac11_finish', 'ac74_silence'])
+  for (const shots of Object.values(dialogueShots))
+    for (const shot of shots) if ('text' in shot) covered.add(shot.voice)
+  const branch = (side) => (r) => r.blue.s >= (side < 0 ? 141 : 138) && r.blue.s < 151
+    ? { ...sprint(), target: side * 7 } : follow(r)
+  const lights = (r) => ({...follow(r), tuck: r.blue.s < 419 || r.blue.s >= 430})
+  for (const stage of [0, 1, 2, 4])
+    for (const childhood of ['hit', 'dodge'])
+      for (const drive of [idle, sprint, follow, keys, lights, branch(1), branch(-1)]) {
+        const conversation = new RaceDialogue(childhood)
+        const heard = new Set()
+        let available = 0
+        play(stage, drive, (r) => {
+          const line = r.retry ? retryLine(r) : conversation.current(r)
+          if (!line || heard.has(line.voice)) return
+          assert.ok(r.time + 0.01 >= available, line.voice + ' cuts off a previous line')
+          available = r.time + voices[line.voice][2]
+          heard.add(line.voice)
+          covered.add(line.voice)
+        })
+      }
+  assert.equal(covered.size, 39)
+  assert.deepEqual(covered, new Set(Object.keys(voices)))
+})
+
+test('奖牌、重逢和终幕的英文短句在按钮、切画和钢琴尾奏前说完', () => {
+  for (const [page, shots] of Object.entries(dialogueShots)) {
+    for (const [i, shot] of shots.entries()) if (shot.voice)
+      assert.ok(shot.at + voices[shot.voice][2] <= (shots[i + 1]?.at ?? story[page].offerAt), shot.voice)
+  }
+  assert.ok(voices.ac11_on[2] <= meets[1].duration)
+  assert.ok(voices.ac24_anytime[2] <= meets[2].duration)
+  assert.ok(voices.ac61_year[2] <= chapterFor('funeral').duration)
+  assert.ok(voices.ac11_finish[2] < timing.hand)
+  assert.ok(timing.caption + voices.ac74_silence[2] < timing.coda)
 })
