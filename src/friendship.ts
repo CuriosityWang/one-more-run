@@ -7,7 +7,8 @@ import {
   nightJump,
   nightWater,
   smooth,
-  sunsetLine
+  sunsetLine,
+  timber
 } from './course.ts'
 import type { Run } from './race.ts'
 
@@ -166,6 +167,16 @@ export class SnowPrank {
     return !jumps(index).some((lip) => lip.s >= Math.min(blue.s, orange.s) && lip.s <= until)
   }
 
+  // Keep the invitation out of the final sprint, the fork and the wind relay.
+  // This gates the button, Q and the three-turn gesture, never a story beat or a reply.
+  private playfulStretch(run: Run) {
+    const s = run.blue.s
+    if (run.index === 0) return s < cliffs[0][0].s
+    if (run.index === 1) return s < 268 || (s > cliffs[1][1].s && s < jumps(1).at(-1)!.s)
+    if (run.index === 2) return (s >= timber[0].s && s < timber[1].s) || (s >= 510 && s < 558)
+    return true
+  }
+
   available(run: Run) {
     return (
       !run.mirror &&
@@ -174,6 +185,7 @@ export class SnowPrank {
       !run.done &&
       !this.active &&
       run.time >= this.nextThrow &&
+      this.playfulStretch(run) &&
       this.room(run, 1.18)
     )
   }
@@ -297,7 +309,8 @@ export class SnowPrank {
         this.result = undefined
         this.sprayedAt = run.time + (retaliation ? warning : 0.17)
         this.since = -1.1
-        this.nextThrow = this.sprayedAt + (retaliation ? 1.5 : 2.5)
+        const rest = (retaliation ? 1.5 : 2.5) * (run.racing ? 2 : 1)
+        this.nextThrow = Math.max(this.nextThrow, this.sprayedAt + rest)
         return this.playVolley(run, emit)
       }
     }

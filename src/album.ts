@@ -190,12 +190,19 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     el('post-copy').hidden = true
     message.textContent = warning
     draft = row?.code ?? ''
-    show()
   }
 
-  function page(index = 0) {
+  function selectYear(index: number) {
     result = guest = undefined
     display(decodeTape(saved[index].code, lengths)!)
+  }
+  function page() {
+    selectYear(0)
+    show()
+  }
+  function finish(r: Run) {
+    display(r.recording!, r.delta)
+    show()
   }
   function invitation(code: string) {
     const tape = decodeTape(code, lengths)
@@ -209,6 +216,7 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     result = undefined
     guest = tape
     display(tape)
+    show()
   }
   file.onchange = async () => {
     const entry = file.files?.[0]
@@ -216,9 +224,9 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     file.value = ''
     invitation(entry.size <= 8100 ? (await entry.text()).trim() : '')
   }
-  open.onclick = () => page()
+  open.onclick = page
   chapters.forEach((b, i) => {
-    b.onclick = () => page(i)
+    b.onclick = () => selectYear(i)
   })
   el('post-race').onclick = () => play(selected)
   el('post-print').onclick = () => {
@@ -242,5 +250,5 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     }
   }
 
-  return { record, save, page, invitation, finish: (r: Run) => display(r.recording!, r.delta) }
+  return { record, save, page, invitation, finish }
 }

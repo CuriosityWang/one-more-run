@@ -35,9 +35,10 @@ function slide(index, drive, rate = 90, memories = newMemories()) {
   return { run, sprays, warnings, lines: [...lines] }
 }
 
-test('四段雪道都能主动扫雪，原先的恶作剧只演一次，多次交手不改变竞速', () => {
+test('前三场减少主动扬雪，重逢后仍可多次交手，剧情和竞速保持不变', () => {
   for (const hz of [30, 60, 90, 144]) {
-    for (const i of [0, 1, 2, 4]) {
+    // Press at every opportunity on the same route at each frame rate.
+    for (const [i, expected] of [[0, 1], [1, 2], [2, 2], [4, 5]]) {
       // Follow the inside of the youth fork to stay in range after the reunion.
       const route = ({ blue: { s } }) => {
         if (i !== 1) return {}
@@ -47,7 +48,7 @@ test('四段雪道都能主动扫雪，原先的恶作剧只演一次，多次�
       const plain = slide(i, route, hz)
       const played = slide(i, (r) => ({ ...route(r), prank: r.prank.available(r) }), hz)
       const throws = played.sprays.filter((p) => p.manual && p.result === 'counter')
-      assert.ok(throws.length >= 2, 'stage ' + i + ' ' + hz + ' Hz')
+      assert.equal(throws.length, expected, 'stage ' + i + ' ' + hz + ' Hz')
       assert.equal(plain.run.memories.prankCount, 0)
       assert.equal(played.run.memories.prankCount, throws.length)
       assert.deepEqual(
@@ -63,6 +64,20 @@ test('四段雪道都能主动扫雪，原先的恶作剧只演一次，多次�
       }
     }
   }
+})
+
+test('只按俯身时，暮松镇的扬雪提示只在林间和浅水附近出现', () => {
+  let open = false
+  const starts = []
+  slide(2, (r) => {
+    const ready = r.prank.available(r)
+    if (ready && !open) starts.push(r.blue.s)
+    if (ready) assert.ok(r.blue.s < 202 || (r.blue.s >= 510 && r.blue.s < 558))
+    open = ready
+    return {}
+  })
+  assert.equal(starts.length, 2)
+  assert.ok(starts[0] < 202 && starts[1] >= 510)
 })
 
 test('小满学会回敬，记住了就少犹豫一拍，预告后横移能让他扑空', () => {
