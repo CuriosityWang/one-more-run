@@ -7,8 +7,7 @@ import {
   nightJump,
   nightWater,
   smooth,
-  sunsetLine,
-  timber
+  sunsetLine
 } from './course.ts'
 import type { Run } from './race.ts'
 
@@ -108,6 +107,7 @@ export class SnowPrank {
   private volley?: 'throw' | 'return'
   private aim = 0
   private replyDue = false
+  private throws = 0
   private nextThrow = 0
   private turns = 0
   private turnUntil = 0
@@ -147,8 +147,8 @@ export class SnowPrank {
     if (
       blue.airDuration ||
       orange.airDuration ||
-      Math.abs(run.gap) > 5.6 ||
-      Math.abs(blue.x - orange.x) > 5.2
+      Math.abs(run.gap) > 5.2 ||
+      Math.abs(blue.x - orange.x) > 3.8
     )
       return false
     if (index === 1 && island(blue.s) && blue.x * orange.x < 0) return false
@@ -167,14 +167,15 @@ export class SnowPrank {
     return !jumps(index).some((lip) => lip.s >= Math.min(blue.s, orange.s) && lip.s <= until)
   }
 
-  // Keep the invitation out of the final sprint, the fork and the wind relay.
-  // This gates the button, Q and the three-turn gesture, never a story beat or a reply.
+  // Keep active snow spray rare (at most once per stage, only on one brief open stretch)
+  // so the player stays focused on pure skiing rhythm.
   private playfulStretch(run: Run) {
     const s = run.blue.s
-    if (run.index === 0) return s < cliffs[0][0].s
-    if (run.index === 1) return s < 268 || (s > cliffs[1][1].s && s < jumps(1).at(-1)!.s)
-    if (run.index === 2) return (s >= timber[0].s && s < timber[1].s) || (s >= 510 && s < 558)
-    return true
+    if (run.index === 0) return s >= 305 && s < 405
+    if (run.index === 1) return s >= 190 && s < 268
+    if (run.index === 2) return (s >= 130 && s < 192) || (s >= 518 && s < 556)
+    if (run.last) return s >= 280 && s < 350
+    return false
   }
 
   available(run: Run) {
@@ -184,6 +185,7 @@ export class SnowPrank {
       !run.retries &&
       !run.done &&
       !this.active &&
+      this.throws < 1 &&
       run.time >= this.nextThrow &&
       this.playfulStretch(run) &&
       this.room(run, 1.18)
@@ -200,7 +202,7 @@ export class SnowPrank {
       if (this.since < 0) return '他要还手，横移躲开！'
       return this.result === 'dodge' ? '躲开了！' : '被他逮到了！'
     }
-    return this.available(run) && !run.memories.prankCount ? '贴近了，试试扬雪' : ''
+    return run.index === 0 && this.available(run) && !run.memories.prankCount ? '贴近了，试试扬雪' : ''
   }
 
   // A quick left-right-left or its mirror is the same invitation as Q.
@@ -240,6 +242,7 @@ export class SnowPrank {
         this.fanSide = orange.x < blue.x ? -1 : 1
         this.result = 'counter'
         if (run.index === 0 && !memories.skipHabits && blue.x !== orange.x) memories.prankSide = -this.fanSide
+        this.throws++
         memories.prankCount++
         this.replyDue = true
       } else {

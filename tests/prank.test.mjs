@@ -35,14 +35,14 @@ function slide(index, drive, rate = 90, memories = newMemories()) {
   return { run, sprays, warnings, lines: [...lines] }
 }
 
-test('前三场减少主动扬雪，重逢后仍可多次交手，剧情和竞速保持不变', () => {
+test('每场最多主动扬雪一次，只在短窗口内出现，剧情和竞速保持不变', () => {
   for (const hz of [30, 60, 90, 144]) {
     // Press at every opportunity on the same route at each frame rate.
     for (const [i, expected] of [
       [0, 1],
-      [1, 2],
-      [2, 2],
-      [4, 5]
+      [1, 1],
+      [2, 1],
+      [4, 1]
     ]) {
       // Follow the inside of the youth fork to stay in range after the reunion.
       const route = ({ blue: { s } }) => {
