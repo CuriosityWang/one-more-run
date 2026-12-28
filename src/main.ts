@@ -22,7 +22,16 @@ const settings = el('settings') as HTMLDetailsElement
 const audioSwitch = el('sound') as HTMLInputElement
 const screenSwitch = el('fullscreen') as HTMLInputElement
 const remember = el('habits') as HTMLInputElement
-const fieldSwitches = ['pole','sled','rescue','habits'] as const
+const coopHud = el('coop-hud'),
+  valleyBanner = el('valley-banner'),
+  lampCounter = el('lamp-counter'),
+  ribbonDot = el('ribbon-dot'),
+  coopFinish = el('coop-finish'),
+  coopSummary = el('coop-summary'),
+  hintBlue = el('hint-blue'),
+  hintOrange = el('hint-orange'),
+  beaconBlue = el('beacon-blue'),
+  beaconOrange = el('beacon-orange')
 const still = el('still'),
   answer = el('answer'),
   insertLayer = el('cutin'),
@@ -67,6 +76,12 @@ let gripping = false
 // Preserve quick taps and lip releases between animation frames.
 let tuckDown = false,
   tuckUp = false
+const p1Pulse = { press: false, jump: false, action: false, call: false }
+const p2Pulse = { press: false, jump: false, action: false, call: false }
+const padPrev = [
+  { tuck: false, action: false, call: false },
+  { tuck: false, action: false, call: false }
+]
 let pressing = false,
   buffering = false
 let tuckFinger: number | undefined
@@ -228,6 +243,8 @@ function clearInput() {
   tuckFinger = undefined
   pressing = false
   tuckDown = tuckUp = false
+  p1Pulse.press = p1Pulse.jump = p1Pulse.action = p1Pulse.call = false
+  p2Pulse.press = p2Pulse.jump = p2Pulse.action = p2Pulse.call = false
   gripping = playSnow = false
   tuck.classList.remove('held')
 }
@@ -329,7 +346,6 @@ function startField(from: keyof typeof fieldExit, create: typeof import('./meado
     () => {
       clearInput()
       field = world.clearing(create, (e, r, pan, weight) => music.meadow(e, r, pan, weight))
-      for (const key of fieldSwitches) field.options[key] = (el(key) as HTMLInputElement).checked
       showMode('race', 'meadow')
       music.stopSpeech()
       music.enterField(from !== 'race')
@@ -342,7 +358,7 @@ function startField(from: keyof typeof fieldExit, create: typeof import('./meado
 
 function disposeField() {
   if (!field) return
-  sledButton(false)
+  coopHud.hidden = true
   field.dispose()
   field = undefined
   music.leaveField()
@@ -350,7 +366,6 @@ function disposeField() {
 }
 function leaveField() {
   if (!field || paused || transition) return
-  if (fieldFrom === 'race' && field.helped) memories.sharedPole = true
   cut(
     () => {
       disposeField()
@@ -371,30 +386,58 @@ function leaveField() {
 function takePhoto() {
   if (!field || paused || transition) return
   field.draw(play.width / play.height, reduced)
-  printCard(play, '今天不比赛')
+  printCard(play, '星光长坡 · 今天不比赛')
   if (!reduced) el('field-photo').animate([{ opacity: 0.3 }, { opacity: 1 }], 350)
 }
 
-function sledButton(riding: boolean) {
-  if (flurry.hasAttribute('data-sled') === riding) return
-  flurry.toggleAttribute('data-sled', riding)
-  flurry.querySelector('b')!.textContent = riding ? '下车' : '扬雪'
-  flurry.querySelector('use')!.setAttribute('href', riding ? '#again' : '#flurry')
-  flurry.setAttribute('aria-label', riding ? '提前下车' : '向小满扬雪')
+function placeBeacon(node: HTMLElement, b: { visible: boolean; x: number; y: number; dist: number }, rightHalf: boolean) {
+  node.hidden = !b.visible
+  if (!b.visible) return
+  const px = (rightHalf ? 0.5 : 0) + b.x * 0.5
+  node.style.left = (px * 100).toFixed(1) + '%'
+  node.style.top = (b.y * 100).toFixed(1) + '%'
+  const distText = `${b.dist}m`
+  const span = node.querySelector('span')!
+  if (span.textContent !== distText) span.textContent = distText
 }
 
-function drawField(dt: number) {
-  field!.draw(play.width / play.height, reduced)
-  message('hint', field!.hint)
+function drawField(_dt: number) {
+  const active = field!
+  active.draw(play.width / play.height, reduced)
+  coopHud.hidden = false
+  coopHud.classList.toggle('merged', active.merged)
+  message('hint', '')
   message('callout', '')
   grip.hidden = true
-  flurry.hidden = exit.hidden = false
-  sledButton(field!.onSled)
-  flurry.disabled = !field!.onSled && !field!.canSpray
+  flurry.hidden = true
+  tuck.hidden = true
+  exit.hidden = false
   const label = fieldExit[fieldFrom]
   if (exit.textContent !== label) exit.textContent = label
-  tuck.hidden = !touch
-  tuck.classList.toggle('held', keyHeld())
+
+  const banner = active.banner
+  if (valleyBanner.textContent !== banner) valleyBanner.textContent = banner
+  valleyBanner.style.opacity = banner ? '1' : '0'
+
+  const counterText = `点亮 ${active.litCount} / ${active.totalLamps}`
+  if (lampCounter.textContent !== counterText) lampCounter.textContent = counterText
+  ribbonDot.classList.toggle('active', active.ribbonActive)
+
+  coopFinish.hidden = !active.finished
+  if (active.finished && coopSummary.textContent !== active.summary) {
+    coopSummary.textContent = active.summary
+  }
+
+  const hB = active.hintFor(1)
+  if (hintBlue.textContent !== hB) hintBlue.textContent = hB
+  hintBlue.style.opacity = hB ? '1' : '0'
+
+  const hO = active.hintFor(-1)
+  if (hintOrange.textContent !== hO) hintOrange.textContent = hO
+  hintOrange.style.opacity = hO ? '1' : '0'
+
+  placeBeacon(beaconBlue, active.beacons.blue, false)
+  placeBeacon(beaconOrange, active.beacons.orange, true)
 }
 function begin(index: number, retries = 0, prepared?: Run) {
   if (index < 3 && !retries) {
@@ -810,7 +853,56 @@ function raceTick(dt: number) {
     return
   }
   if (field) {
-    field.tick(dt, input)
+    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((g): g is Gamepad => !!g && g.connected) : []
+    const readPad = (idx: number) => {
+      const g = pads[idx]
+      const prev = padPrev[idx]
+      if (!g) {
+        prev.tuck = prev.action = prev.call = false
+        return { steer: 0, tuck: false, press: false, jump: false, action: false, call: false, callHeld: false }
+      }
+      const ax = Math.abs(g.axes[0] ?? 0) > 0.16 ? g.axes[0] : (g.buttons[15]?.pressed ? 1 : 0) - (g.buttons[14]?.pressed ? 1 : 0)
+      const tk = !!(g.buttons[0]?.pressed || g.buttons[7]?.pressed)
+      const ac = !!(g.buttons[2]?.pressed || g.buttons[5]?.pressed)
+      const cl = !!(g.buttons[3]?.pressed || g.buttons[4]?.pressed)
+      const res = {
+        steer: clamp(ax, -1, 1),
+        tuck: tk,
+        press: tk && !prev.tuck,
+        jump: !tk && prev.tuck,
+        action: ac && !prev.action,
+        call: cl && !prev.call,
+        callHeld: cl
+      }
+      prev.tuck = tk
+      prev.action = ac
+      prev.call = cl
+      return res
+    }
+    const g1 = readPad(0),
+      g2 = readPad(1)
+    const p1Steer = clamp(Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + g1.steer, -1, 1)
+    const p2Steer = clamp(Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + g2.steer, -1, 1)
+    const p1Tuck = keys.has('KeyW') || keys.has('ShiftLeft') || g1.tuck
+    const p2Tuck = keys.has('ArrowUp') || keys.has('ShiftRight') || g2.tuck
+    field.tick(dt, {
+      blue: {
+        steer: p1Steer,
+        tuck: p1Tuck,
+        pressed: p1Pulse.press || g1.press,
+        released: p1Pulse.jump || g1.jump,
+        action: p1Pulse.action || g1.action
+      },
+      orange: {
+        steer: p2Steer,
+        tuck: p2Tuck,
+        pressed: p2Pulse.press || g2.press,
+        released: p2Pulse.jump || g2.jump,
+        action: p2Pulse.action || g2.action
+      }
+    })
+    p1Pulse.press = p1Pulse.jump = p1Pulse.action = p1Pulse.call = false
+    p2Pulse.press = p2Pulse.jump = p2Pulse.action = p2Pulse.call = false
     tuckDown = tuckUp = false
     drawField(dt)
     return
@@ -1036,12 +1128,10 @@ function boot() {
     if (!e.detail && !transition && !paused && !buffering) playSnow = true
   }
   audioSwitch.onchange = sound
-  for(const key of fieldSwitches){
-    const control=el(key) as HTMLInputElement
-    control.onchange=()=>{
-      if(field)field.options[key]=control.checked
-      if(key==='habits')memories.skipHabits=!control.checked
-    }
+  el('coop-again').onclick = () => field?.restart()
+  el('coop-snap').onclick = takePhoto
+  remember.onchange = () => {
+    memories.skipHabits = !remember.checked
   }
   screenSwitch.onchange = fullscreen
   document.addEventListener('fullscreenchange', () => refreshFullscreen())
@@ -1183,8 +1273,30 @@ function boot() {
       document.activeElement.offsetParent
     )
       return
-    if (k === 'Space' || k === 'Enter' || k.startsWith('Arrow')) e.preventDefault()
+    if (k === 'Space' || k === 'Enter' || k === 'Slash' || (field && k === 'Tab') || k.startsWith('Arrow'))
+      e.preventDefault()
     if (e.repeat || keys.has(k)) return
+    if (field && mode === 'race') {
+      if (k === 'Tab') {
+        field.toggleSoloAssist()
+        return
+      }
+      if (k === 'KeyR') {
+        field.restart()
+        return
+      }
+      if (k.startsWith('Digit') && k.length === 6) {
+        const slot = Number(k[5])
+        if (slot >= 1 && slot <= 5) {
+          field.jumpToAct(slot - 1)
+          return
+        }
+      }
+      if (k === 'KeyW' || k === 'ShiftLeft') p1Pulse.press = true
+      if (k === 'KeyE' || k === 'KeyQ') p1Pulse.action = true
+      if (k === 'ArrowUp' || k === 'ShiftRight') p2Pulse.press = true
+      if (k === 'Slash' || k === 'Enter' || k === 'Period') p2Pulse.action = true
+    }
     if (k === 'Space' && !pressing) tuckDown = true
     keys.add(k)
     if (k === 'Space' || k === 'Enter') {
@@ -1195,7 +1307,13 @@ function boot() {
     }
   })
   window.addEventListener('keyup', (e) => {
-    if (keys.delete(e.code) && e.code === 'Space' && !pressing) tuckUp = true
+    const k = e.code
+    if (!keys.delete(k)) return
+    if (k === 'Space' && !pressing) tuckUp = true
+    if (field && mode === 'race') {
+      if ((k === 'KeyW' || k === 'ShiftLeft') && !keys.has('KeyW') && !keys.has('ShiftLeft')) p1Pulse.jump = true
+      if ((k === 'ArrowUp' || k === 'ShiftRight') && !keys.has('ArrowUp') && !keys.has('ShiftRight')) p2Pulse.jump = true
+    }
   })
   window.addEventListener('blur', () => {
     if (mode === 'race' && !transition && !paused && !buffering) dialog(true)

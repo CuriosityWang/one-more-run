@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { centre, clamp, mix, random, smooth, surface } from './course.ts'
-import type { SnowDuel } from './snowDuel'
 import type { Run } from './race.ts'
 import type { skier } from './skier.ts'
 
@@ -182,45 +181,5 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
     geometry.setDrawRange(0, count)
     cloud.material.uniforms.pixels.value = frameHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))
     positions.needsUpdate = sizes.needsUpdate = true
-  }
-}
-
-// A snowfield volley travels in world space. It keeps going when the
-// other skier jumps or moves. The two clouds can actually cross.
-export function fieldFans(scene: T.Scene, duel: SnowDuel) {
-  const { cloud, geometry, seeds, sizes, positions } = makeCloud(scene, 1440)
-  return (time: number, pixels: number) => {
-    let count = 0
-    for (const q of duel.throws) {
-      const elapsed = time - q.at
-      if (!q.started || elapsed > 0.87) continue
-      const clash = q.outcome === 'clash'
-      for (let i = 0; i < 720; i++) {
-        const g = seeds[i]
-        const age = elapsed - 0.22 * g.release
-        if (age < 0 || age > 0.6) continue
-        const u = Math.min(1, age / (0.3 + 0.11 * g.speed))
-        const high = g.angle ** 0.66
-        const reach = q.obstructed ? 0.33 : clash ? 0.5 : 0.75 + 0.32 * high
-        const k = u * reach
-        const drift = (1 - k) * elapsed
-        const spread = u * (g.radius < 0.14 ? 1.2 : 0.77)
-        const x = mix(q.origin.x, q.goal.x, k) + q.vx * drift + g.drift * spread
-        const z = mix(q.origin.z, q.goal.z, k) + q.vz * drift + g.depth * spread
-        const y =
-          mix(q.y, q.endY, k) +
-          4 * u * (1 - u) * (0.15 + high * 0.57) +
-          u * (high - 0.67) * 1.36 -
-          6 * Math.max(0, age - 0.38)
-        const alpha = smooth(age, 0, 0.04) * (1 - smooth(age, 0.26, 0.54))
-        positions.setXYZ(count, x, y, z)
-        sizes.setXY(count++, g.radius * (0.64 + 0.78 * u), alpha)
-      }
-    }
-    cloud.visible = count > 0
-    if (!count) return
-    geometry.setDrawRange(0, count)
-    cloud.material.uniforms.pixels.value = pixels
-    sizes.needsUpdate = positions.needsUpdate = true
   }
 }

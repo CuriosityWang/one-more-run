@@ -118,6 +118,26 @@
         <button class="link" id="post-back"><svg><use href="#again"/></svg>回到封面</button>
       </section>
       <section id="hud">
+        <div id="coop-hud" hidden>
+          <div id="split-line" aria-hidden="true"></div>
+          <div id="valley-stars" aria-label="点亮风景进度">
+            <i id="ribbon-dot"></i><b id="lamp-counter">0 / 52</b>
+          </div>
+          <div id="valley-banner" aria-live="polite"></div>
+          <div class="pane-tag blue"><i></i>36 阿川 <small>A/D 转向 · W 俯身跳 · E 扔雪球</small></div>
+          <div class="pane-tag orange"><i></i>35 小满 <small>←/→ 转向 · ↑ 俯身跳 · / 扔雪球</small></div>
+          <div id="hint-blue" class="pane-hint blue"></div>
+          <div id="hint-orange" class="pane-hint orange"></div>
+          <div id="beacon-blue" class="beacon orange" hidden><b>35</b><span></span></div>
+          <div id="beacon-orange" class="beacon blue" hidden><b>36</b><span></span></div>
+          <div id="coop-finish" hidden>
+            <p id="coop-summary"></p>
+            <div class="coop-finish-actions">
+              <button id="coop-again" class="go">再来一趟</button>
+              <button id="coop-snap" class="link"><svg><use href="#print" /></svg>存合影</button>
+            </div>
+          </div>
+        </div>
         <div id="hint"></div>
         <div id="callout" aria-live="polite"></div>
         <button id="flurry-action" hidden aria-keyshortcuts="Q" aria-label="向小满扬雪">
@@ -167,11 +187,6 @@
               <svg aria-hidden="true"><use href="#again"/></svg>记住这趟习惯
               <input id="habits" type="checkbox" role="switch" checked />
             </label>
-            <div id="snow-choices">
-              <label>冰湖借杖<input id="pole" type="checkbox" role="switch" checked /></label>
-              <label>双人木橇<input id="sled" type="checkbox" role="switch" checked /></label>
-              <label>雪浪互救<input id="rescue" type="checkbox" role="switch" checked /></label>
-            </div>
             <label id="open-letter"><svg><use href="#print"/></svg>打开好友雪迹<input id="letter" type="file" accept=".snow" /></label>
             <output id="mail-error" hidden>无法读取这条雪迹，请选择游戏导出的 .snow 文件。</output>
             <output id="screen-note" hidden></output>
@@ -192,13 +207,12 @@
           <h2 id="heading">暂停</h2>
           <p id="info"></p>
           <details id="outings">
-            <summary>还能去哪儿玩？</summary>
-            <p><b>雪人村</b>　贴近小满扬雪抢帽。松开俯身，能跳过他的回击。</p>
-            <p><b>山顶右侧</b>　跟他穿过裂雪口。贴近横杖按住俯身，或从侧面绕开。</p>
-            <p><b>冰湖左岸</b>　接住雪杖一起压弯，松手弹射。沿灯串再往左，踩蓝板轮流送对方飞。</p>
-            <p><b>钟楼</b>　右边推雪球，左边上屋顶。从桥下也能滑到半管。</p>
-            <p><b>半管</b>　俯身冲上雪墙，离墙换边。放开方向就能滑出。</p>
-            <p><b>山脚</b>　木橇旁松手等他。缆车线左边去清晨，右边看极光。</p>
+            <summary>星光长坡 · 双人玩法说明</summary>
+            <p><b>操作（支持双手柄）</b>　P1 蓝衣阿川：A/D 转向、W 俯身松手跳、E 扔雪球。P2 橙衣小满：←/→ 转向、↑ 俯身松手跳、/（或回车）扔雪球。</p>
+            <p><b>并肩拉光带</b>　两人相距 22 米内会自动牵起蓝橙发光丝带，一左一右拉宽光带，就能把沿途 52 盏村灯、冰晶与极光星灯连环扫亮！</p>
+            <p><b>蓝橙星门互助</b>　穿过自己颜色的星门，瞬间为另一侧的搭子铺出金色加速道与高飞跳台，并在峡谷召唤鸣笛的红色蒸汽列车。</p>
+            <p><b>五段绝美风景</b>　雪人村薄暮 → 蓝冰湖与奔鹿 → 钟楼与蒸汽列车峡谷 → 翡翠极光灯廊 → 山脚星光烟花广场。</p>
+            <p><b>单人自测快捷键</b>　按 Tab 开启/关闭「橙衣自动伴滑」；数字键 1～5 瞬切五段风景；R 重滑本趟。</p>
           </details>
           <button class="go" id="resume">继续滑雪</button>
           <div id="pauseLinks">

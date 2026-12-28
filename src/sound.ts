@@ -715,95 +715,106 @@ export class Score {
     this.carve.gain.setTargetAtTime(0, t, 0.08)
     this.air.gain.setTargetAtTime(0.04, t, 0.11)
   }
+  private chime(
+    freq: number,
+    duration: number,
+    vol = 0.08,
+    delay = 0,
+    pan = 0,
+    wave: OscillatorType = 'triangle'
+  ) {
+    const ac = this.ac!
+    const t = ac.currentTime + delay
+    const osc = ac.createOscillator(),
+      gain = ac.createGain(),
+      p = ac.createStereoPanner()
+    osc.type = wave
+    osc.frequency.setValueAtTime(freq, t)
+    p.pan.setValueAtTime(pan, t)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.linearRampToValueAtTime(vol, t + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    osc.connect(gain).connect(p).connect(this.out)
+    this.trackEffect(osc)
+    osc.start(t)
+    osc.stop(t + duration + 0.02)
+  }
   meadow(event: MeadowCue, run: Run, pan = 0, weight = 1) {
     if (!this.live) return
     switch (event) {
-      case 'grip_pole':
-        this.sound('snow_glove', 0.54, 1.18, 0, 0.12, 0.41, pan)
-        this.scrape([620, 1620], 0.13, 0.18, 0.025, pan)
+      case 'flag_lit':
+        this.chime(587.3, 0.42, 0.09, 0, pan, 'triangle')
+        this.chime(880, 0.55, 0.08, 0.07, pan, 'sine')
         break
-      case 'rocker':
-        this.scrape([490, 180], 0.125, 0.61, 0, pan)
-        this.scrape(1900, 0.072, 0.25, 0.045, pan)
+      case 'bell_ring':
+        this.duckBacking(0.66, 0.5)
+        this.chime(523.25, 1.35, 0.13 * weight, 0, pan, 'sine')
+        this.chime(1046.5, 0.9, 0.07 * weight, 0, pan, 'triangle')
+        this.chime(1568, 0.65, 0.045 * weight, 0.01, pan, 'sine')
         break
-      case 'springboard':
-        this.scrape([282, 1670], 0.43, 0.45, 0, pan)
-        this.sound('ski_air', 0.49, 1.06, 0, 0.05, 1.36, pan)
+      case 'ice_chime': {
+        // D-major pentatonic crystal chime (D5, E5, F#5, A5, B5, D6)
+        const scale = [587.33, 659.25, 739.99, 880, 987.77, 1174.66]
+        const note = scale[Math.max(0, Math.min(scale.length - 1, Math.round(weight)))]
+        this.chime(note, 1.15, 0.11, 0, pan, 'sine')
+        this.chime(note * 2, 0.55, 0.045, 0.015, pan, 'triangle')
         break
-      case 'slab':
-        this.duckBacking(0.53, 0.77)
-        this.scrape([164, 54], 0.62, 1.19, 0, pan)
-        this.scrape([1352, 244], 0.22, 0.58, 0.22, -pan)
+      }
+      case 'arch_break':
+        this.duckBacking(0.5, 0.65)
+        this.scrape([190, 58], 0.72, 1.25, 0, pan, this.out)
+        this.scrape([2400, 620], 0.48, 0.7, 0.04, pan, this.out)
+        this.chime(293.66, 1.1, 0.12, 0.06, 0, 'triangle')
+        this.chime(440, 1.25, 0.1, 0.14, 0, 'sine')
         break
-      case 'slide':
-        this.scrape([102, 212], 0.46, 0.91 * weight, 0, pan)
-        this.scrape([980, 532], 0.4, 0.42 * weight, 0.06, -pan)
+      case 'high_five':
+        this.sound('snow_glove', 0.65, 1.15, 0, 0.12, 0.4, pan)
+        this.chime(739.99, 0.45, 0.09, 0.02, -0.25, 'sine')
+        this.chime(1174.66, 0.65, 0.09, 0.09, 0.25, 'triangle')
         break
-      case 'runner_land':
-        this.scrape([216, 85], 0.34, 0.87)
-        this.sound('snow_fan', 0.47, 0.91, 0, 0.11, 0.5)
-        this.scrape(380, 0.11, 0.23, 0.04)
+      case 'zone_lit':
+        this.duckBacking(0.58, 0.9)
+        ;[587.33, 739.99, 880, 1174.66].forEach((f, i) =>
+          this.chime(f, 1.35, 0.095, i * 0.085, (i - 1.5) * 0.22, i % 2 ? 'sine' : 'triangle')
+        )
+        this.sound('laugh_warm', 0.65, 1.02, 0.18)
         break
-      case 'sling':
-        this.duckBacking(0.64, 0.27)
-        this.scrape([210, 1330], 0.28, 0.59, 0, pan)
-        this.scrape([780, 2800], 0.49, 0.4, 0.08, pan)
+      case 'festival':
+        this.duckBacking(0.45, 1.6)
+        ;[293.66, 440, 587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) =>
+          this.chime(f, 2.2, 0.1, i * 0.11, Math.sin(i) * 0.45, i % 2 ? 'sine' : 'triangle')
+        )
+        this.sound('laugh_warm', 0.8, 1, 0.35)
         break
-      case 'roll':
-        if (weight > 0.51) this.duckBacking(0.64, 0.2)
-        this.scrape([259, 85], 0.32, 1.86 * weight, 0, pan, this.out)
-        this.scrape([820, 315], 0.165, 0.414 * weight, 0.02, pan, this.out)
+      case 'snowball_throw':
+        this.scrape([760, 2150], 0.16, 0.3, 0, pan, this.out)
         break
-      case 'crack':
-        this.duckBacking(0.62, 0.31)
-        this.scrape(528, 0.1, 0.63, 0, pan, this.out)
-        this.scrape([2730, 845], 0.158, 0.37, 0.028, pan, this.out)
+      case 'snowball_hit':
+        this.sound('snow_glove', 0.68, 1.08, 0, 0.14, 0.45, pan)
+        this.scrape([480, 140], 0.19, 0.35, 0, pan, this.out)
         break
-      case 'burst':
-        this.duckBacking(0.49, 0.34)
-        this.scrape(97, 0.68, 0.92 * weight, 0, pan, this.out)
-        this.sound('snow_fan', 0.58 * weight, 0.79, 0, 0.12, 0.7, pan)
+      case 'whistle': {
+        const ac = this.ac!,
+          t = ac.currentTime
+        const osc = ac.createOscillator(),
+          gain = ac.createGain(),
+          p = ac.createStereoPanner()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(1180, t)
+        osc.frequency.exponentialRampToValueAtTime(1640, t + 0.12)
+        osc.frequency.exponentialRampToValueAtTime(1320, t + 0.24)
+        p.pan.setValueAtTime(pan, t)
+        gain.gain.setValueAtTime(0.0001, t)
+        gain.gain.linearRampToValueAtTime(0.075, t + 0.03)
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.27)
+        osc.connect(gain).connect(p).connect(this.out)
+        this.trackEffect(osc)
+        osc.start(t)
+        osc.stop(t + 0.3)
         break
-      case 'board':
-      case 'arrive':
-        this.scrape(235, 0.32, 0.47)
-        this.scrape(1410, 0.12, 0.16, 0.065)
-        this.scrape(465, 0.19, 0.19, 0.15)
-        break
-      case 'roller':
-        this.scrape(194, 0.29, 0.36)
-        this.scrape([620, 346], 0.17, 0.161, 0.042, 0.24)
-        break
-      case 'twig':
-        this.scrape([710, 1950], 0.21, 0.19, 0, pan)
-        this.scrape(415, 0.095, 0.26, 0.07, pan)
-        break
-      case 'branch_hit':
-        this.sound('snow_glove', 0.51, 0.92, 0, 0.159, 0.48, pan)
-        this.scrape(186, 0.25, 0.29, 0, pan)
-        break
-      case 'branch_land':
-        this.scrape([397, 93], 0.29, 0.16, 0, pan)
-        break
+      }
       case 'train':
         this.action('relay_flight', run)
-        break
-      case 'hat_lift':
-        this.scrape([620, 2300], 0.17, 0.18, 0, pan, this.out)
-        break
-      case 'hat_pass':
-        this.scrape([2020, 680], 0.23, 0.14, 0.105, pan, this.out)
-        break
-      case 'hat_land':
-        this.sound('snow_glove', 0.37, 1.28, 0, 0.158, 0.38, pan)
-        break
-      case 'powder_sweep':
-        this.duckBacking(0.64, 0.52)
-        this.sound('snow_edge', 0.38, 1.17, 0, 0.08, 0.54, pan)
-        this.sound('snow_fan', 0.52, 1.08, 0, 0, undefined, { from: pan, to: -pan * 0.23, seconds: 0.35 })
-        break
-      case 'powder_hit':
-        this.sound('snow_glove', 0.72, 1, 0, 0.164, 0.55, pan)
         break
       default:
         this.action(event, run)

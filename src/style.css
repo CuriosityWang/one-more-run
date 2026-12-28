@@ -1793,3 +1793,197 @@ h2 {
     bottom: 2.4vh;
   }
 }
+
+/* Local 2-player split-screen snowfield HUD */
+#coop-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#split-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #fff8e944, #fff8e9cc 18%, #fff8e9cc 82%, #fff8e944);
+  box-shadow: 0 0 12px #102d4588;
+  transition: opacity 0.35s ease;
+}
+#coop-hud.merged #split-line,
+#coop-hud.merged .pane-tag,
+#coop-hud.merged .beacon {
+  opacity: 0;
+}
+#valley-stars {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  background: #102d45be;
+  color: var(--cream);
+  font-size: 13px;
+  font-family: var(--type);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px #0b1e3055;
+}
+#ribbon-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8aa3ba66;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+#ribbon-dot.active {
+  background: #ffd45c;
+  box-shadow: 0 0 10px #ffca4b, 0 0 18px #ff9234cc;
+}
+#coop-finish {
+  position: absolute;
+  left: 50%;
+  bottom: max(58px, 8vh);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 28px;
+  border-radius: 22px;
+  background: #102d45d9;
+  color: var(--cream);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 32px #07142288;
+}
+#coop-summary {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+.coop-finish-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+#coop-finish .link {
+  color: var(--cream);
+}
+#valley-banner {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b5c8fe0, #cf5623e0);
+  color: var(--cream);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px #0b1d2e66;
+  transition: opacity 0.3s ease;
+}
+.pane-tag {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #102d45a6;
+  color: var(--cream);
+  font-size: 13px;
+  transition: opacity 0.3s ease;
+}
+.pane-tag.blue {
+  left: max(14px, env(safe-area-inset-left));
+}
+.pane-tag.orange {
+  right: calc(max(var(--pad), env(safe-area-inset-right)) + 168px);
+}
+.pane-tag i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.pane-tag.blue i {
+  background: #46a8f5;
+}
+.pane-tag.orange i {
+  background: #f57a34;
+}
+.pane-tag small {
+  opacity: 0.82;
+  font-size: 11px;
+  font-family: var(--type);
+}
+.pane-hint {
+  position: absolute;
+  bottom: 24px;
+  width: 44%;
+  text-align: center;
+  color: var(--cream);
+  font-size: 14px;
+  line-height: 1.4;
+  text-shadow: 0 2px 10px #0a1b2bcc;
+  transition: opacity 0.25s ease;
+}
+.pane-hint.blue {
+  left: 3%;
+}
+.pane-hint.orange {
+  right: 3%;
+}
+#coop-hud.merged .pane-hint.blue {
+  left: 50%;
+  width: 72%;
+  transform: translateX(-50%);
+}
+#coop-hud.merged .pane-hint.orange {
+  opacity: 0 !important;
+}
+.beacon {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-family: var(--type);
+  color: #fff;
+  box-shadow: 0 3px 10px #08152388;
+}
+.beacon.blue {
+  background: #1b6eb2e0;
+  border: 1.5px solid #9bd2ff;
+}
+.beacon.orange {
+  background: #d8521ee0;
+  border: 1.5px solid #ffd29d;
+}
+.beacon.calling {
+  animation: beaconPulse 0.65s ease-in-out infinite alternate;
+}
+@keyframes beaconPulse {
+  from {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+}
+@media (max-width: 980px) {
+  .pane-tag small {
+    display: none;
+  }
+}
