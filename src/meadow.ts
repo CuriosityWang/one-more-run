@@ -10,6 +10,7 @@ import { snowChute } from './parkBall'
 import { sharedPole } from './parkTow'
 import { woodenSled } from './parkSled'
 import { snowSlide } from './parkSlide'
+import { springboards } from './parkRocker'
 import { rideTime } from './chairlift'
 import { trail } from './fieldTracks'
 import { fieldFans } from './snowFan'
@@ -374,6 +375,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   const pole = sharedPole(scene, mat, a, b)
   const toboggan = woodenSled(scene, mat, model)
   const front = snowSlide(scene, mat, model)
+  const boards = springboards(scene, mat, model)
   scene.add(world.stage, a.root, b.root)
   landmarks(scene, mat)
   const tracks = crossing(scene, mat, model)
@@ -437,6 +439,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   let last = 0
   let restAngle = 0,
     sledView = 0,
+    seesawFrame = 0,
     restSign = 1,
     sideView = 0,
     anticipate = 0
@@ -578,6 +581,27 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       look.lerp(railView.set(me.x + 3.6, y + 0.62, me.z - 0.55), sideView)
     }
     const wave = model.slide.level(t)
+    const launchTime = t - model.rockers.view
+    const seesaw = smooth(launchTime, 0, 0.41) * (1 - smooth(launchTime, 1.08, 1.94))
+    const paired = (model.rockers.active && me.s > 92) || seesaw > 0.08
+    seesawFrame = mix(
+      seesawFrame,
+      paired ? (1 - smooth(Math.abs(aside), 10, 15)) * smooth(Math.abs(right), 0.74, 0.94) : 0,
+      1 - Math.exp(-dt * 6.5)
+    )
+    if (seesawFrame > 0.001) {
+      const center = aside * (0.46 - 0.43 * near) * seesawFrame
+      look.x += center
+      view.position.x += center
+      view.position.z += narrow * 3.22 * seesawFrame * right
+      view.position.y += 1.01 * seesawFrame
+    }
+    if (seesaw > 0) {
+      const amount = seesaw * (low ? 0.35 : 1)
+      view.position.y += 0.85 * amount
+      view.position.z += right * (1.8 + 3.2 * narrow) * amount
+      look.y += clamp((pal.y - me.y) * 0.46, -2.5, 2.5) * amount
+    }
     if (wave > 0) {
       const close = wave * (1 - smooth(me.s - model.slide.front, 4, 24))
       view.position.y += 1.45 * wave + (low ? 0 : 2.6) * close
@@ -627,6 +651,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     body(b, pal, false)
     pole(model.slide.running ? model.slide.pole : model.tow)
     toboggan()
+    boards()
     shadowA(me, run.blue.lift)
     shadowB(pal, run.orange.lift)
     fit(view, a, b, dt, near * (1 - circle) * (1 - ride))

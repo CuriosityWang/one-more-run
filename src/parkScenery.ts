@@ -8,6 +8,7 @@ import {
   pineLine,
   pipe,
   station,
+  swings,
   tower,
   rail,
   roof,
@@ -183,7 +184,9 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
         const x = xs[j],
           i = k * xs.length + j
         const hill = 9 * Math.sin(x * 0.03 + s * 0.045) + 0.13 * Math.abs(x)
-        pos.setXYZ(i, x, floorY(x, -s) + (Math.abs(x) > 120 ? hill : 0), -s)
+        const cradle =
+          Math.abs(x - swings.x) <= swings.half && swings.at.some((at) => Math.abs(s - at) <= swings.half)
+        pos.setXYZ(i, x, floorY(x, -s) + (Math.abs(x) > 120 ? hill : cradle ? -1.24 : 0), -s)
         const lane = s > chute.seed - 17 && s < chute.wall - 5 ? channelOffset(x, s) : 10
         uv.setXY(i, Math.min(1, Math.abs(x - pineLine(s)) / 7), lane)
       }

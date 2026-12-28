@@ -10,6 +10,7 @@ import { Playmate } from './playmate.ts'
 import { Tow } from './tow.ts'
 import { Toboggan } from './toboggan.ts'
 import { Avalanche } from './avalanche.ts'
+import { Rockers } from './rocker.ts'
 import { FieldHabits } from './fieldHabits.ts'
 
 export type MeadowCue =
@@ -34,6 +35,8 @@ export type MeadowCue =
   | 'runner_land'
   | 'slab'
   | 'slide'
+  | 'rocker'
+  | 'springboard'
 export type MeadowAction = (event: MeadowCue, body: Run, pan?: number, weight?: number) => void
 
 export class MeadowPlay {
@@ -48,6 +51,7 @@ export class MeadowPlay {
   readonly tow = new Tow()
   readonly sled = new Toboggan()
   readonly slide = new Avalanche()
+  readonly rockers = new Rockers()
   readonly habits = new FieldHabits()
   readonly options = { pole: true, sled: true, rescue: true, habits: true }
   readonly duel: SnowDuel
@@ -88,6 +92,7 @@ export class MeadowPlay {
   get canSpray() {
     return (
       !this.slide.busy &&
+      !this.rockers.loading &&
       !this.sled.riding &&
       !this.tow.joined &&
       !this.ball.rolling &&
@@ -98,6 +103,7 @@ export class MeadowPlay {
   }
   get hint() {
     const t = this.run.time
+    if (this.rockers.active) return this.rockers.hint
     if (this.slide.busy) return this.slide.invitation(t) || this.slide.hint
     if (this.lift.riding) return this.lift.phase > 0.8 && this.lift.phase < 3.5 ? '俯身直接到山顶' : ''
     if (this.sled.riding || this.sled.waiting) return this.sled.hint
@@ -119,6 +125,8 @@ export class MeadowPlay {
     return this.friend.guide.hint(t)
   }
   get nearby() {
+    if (this.rockers.active)
+      return '和小满分站木板两边。第一块你踩他飞，下一块他踩你飞。俯身冲上去，能弹得更高。'
     if (this.slide.busy) return '看清谁在前面。靠近横过来的雪杖再按俯身，也能从两旁滑出去。'
     if (this.sled.riding) return '左右掌舵，小满举杖时按住俯身。想提前下车，点「下车」。'
     if (this.sled.waiting) return '停在木雪橇边，等小满拍座位，再点一下俯身上车。'
@@ -218,6 +226,10 @@ export class MeadowPlay {
       this.action('launch', r)
     }
     if (a.landing === 1 && flying) {
+      if (me.jump === 'seesaw' && this.rockers.completed) {
+        this.saluteAt = t
+        this.rockers.completed = false
+      }
       if (me.jump === 'kicker' && me.onRoof) this.deckAt = t
       if (me.jump === 'roof' && t - this.deckAt < 7) this.crossedAt = t
       this.action('land', r)
@@ -239,7 +251,7 @@ export class MeadowPlay {
     if (this.slide.busy) this.slide.ski(this, dt, tuck, oldS)
     else if (this.sled.waiting) this.sled.comeOver(this, dt)
     else if (this.tow.active) this.tow.follow(dt, me, pal, this.park)
-    else {
+    else if (!this.rockers.ski(this, dt)) {
       const oldPal = pal.s
       this.friend.tick(
         t,
@@ -261,6 +273,7 @@ export class MeadowPlay {
         pal.z += (pal.z - me.z) * scale
       }
     }
+    this.rockers.contact(this, dt)
     const offset = across(me, pal)
     a.x = 0
     b.x = offset
@@ -273,7 +286,7 @@ export class MeadowPlay {
       t,
       this.pendingThrow,
       !tuck,
-      this.ball.rolling || this.tow.joined || this.sled.waiting || this.slide.busy
+      this.ball.rolling || this.tow.joined || this.sled.waiting || this.slide.busy || this.rockers.loading
     )
     if (this.canSpray) this.friend.offer(dt)
     me.guard = damp(

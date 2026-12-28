@@ -10,6 +10,8 @@ import {
   floorY,
   iceAt,
   north,
+  onSwing,
+  swings,
   south,
   roof,
   overRoof,
@@ -61,7 +63,8 @@ export class FieldSkier {
   impact = 0
   private velocityY = 0
   onRoof = false
-  jump: 'flat' | 'kicker' | 'roof' | 'wall' | 'drop' | 'tow' = 'flat'
+  jump: 'flat' | 'kicker' | 'roof' | 'wall' | 'drop' | 'tow' | 'seesaw' = 'flat'
+  plank?: { s: number; angle: number }
   private releasedAt = -10
   private freeToSpin = false
   private turning = false
@@ -77,6 +80,8 @@ export class FieldSkier {
 
   // The camera, skis and shadow follow the same layer that caught the landing.
   surface(x: number, z: number) {
+    if (this.plank && onSwing(x, -z, this.plank.s))
+      return swings.y + (x - swings.x) * Math.tan(this.plank.angle)
     return this.onRoof ? roofY(x, -z) : floorY(x, z)
   }
 
@@ -185,6 +190,9 @@ export class FieldSkier {
     switch (kind) {
       case 'tow':
         this.velocityY = 8.35
+        break
+      case 'seesaw':
+        this.velocityY = pop ? 8.56 : 6.86
         break
       case 'flat': {
         // On an incline the incoming vertical velocity follows the snow.

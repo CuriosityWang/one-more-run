@@ -287,3 +287,45 @@ test('B04　完整通过才记路线。相反岸边输入让次趟小满分别�
     assert.equal(f.habits.flight, 'wall')
   }
 })
+
+test('林间跷板由实际同时踩板触发，第一块弹小满，第二块换阿川，慢滑也能配合', () => {
+  for (const hz of rates)
+    for (const gas of [false, true]) {
+      const { f, a, b, go, aim, calls } = play(hz)
+      const contact = [],
+        jumps = []
+      let apex = 0
+      for (let i = 0; i < hz * 38 && a.s < 249; i++) {
+        const s = a.s,
+          active = calls.length
+        go(aim(s < 39 ? 1.54 : s < 55 ? -30 : -54.76, 13), gas, hz === 30)
+        for (const call of calls.slice(active)) {
+          if (call.e === 'rocker') {
+            assert.ok(a.plank && a.plank === b.plank && a.x > b.x, [hz, gas, s])
+            contact.push(call.t)
+          }
+          if (call.e === 'springboard') {
+            const launched = a.airborne ? a : b
+            assert.ok(launched.jump === 'seesaw' && a.airborne !== b.airborne)
+            assert.ok(call.t - contact.at(-1) > 0.15)
+            jumps.push(launched.side)
+          }
+        }
+        apex = Math.max(apex, a.pose.lift, b.pose.lift)
+      }
+      assert.deepEqual(jumps, [-1, 1], [hz, gas])
+      assert.equal(contact.length, 2)
+      assert.ok(apex > (gas ? 5.3 : 3.1))
+    }
+})
+test('跷板少一人、站同侧或有人已腾空，都不能隔空压出奖励', () => {
+  const { f, a, b } = play(60, -54, 116, -7, 0, 18)
+  const d = f.rockers.decks[0]
+  f.rockers.active = true
+  for (const x of [-73, -52.8, -61]) {
+    b.x = x
+    b.pose.airDuration = x === -61 ? 0.5 : 0
+    f.rockers.contact(f, 1 / 120)
+    assert.ok(!d.launched && d.at < 0 && !a.airborne)
+  }
+})

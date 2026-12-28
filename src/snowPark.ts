@@ -9,6 +9,10 @@ export interface Spot {
 export const distance = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z)
 export const angleDelta = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 export const station = { x: 22, z: -610 }
+export const swings = { x: -58, y: 22.48, half: 6, lane: 3.24, at: [117, 207] }
+export function onSwing(x: number, s: number, at: number) {
+  return Math.abs(x - swings.x) <= swings.half && Math.abs(s - at) <= swings.half
+}
 export const toboggan = { x: 8, z: -615, finish: 80, waves: [23, 52] }
 export const sledLine = (d: number) => toboggan.z - 1.72 * Math.sin(d * 0.1013)
 export function sledSlope(x: number, z: number) {
@@ -135,7 +139,12 @@ export function floorY(x: number, z: number) {
   )
   const snow =
     21 + top + hills + ridge + snowShelf(x, s) + mix(ripple * smooth(platform, 9, 15), -0.4, iceAt(x, z))
-  if (s < 254) return snow
+  if (s < 254) {
+    const dx = Math.abs(x - swings.x)
+    if (dx > 11) return snow
+    const d = Math.min(Math.abs(s - swings.at[0]), Math.abs(s - swings.at[1]))
+    return mix(snow, swings.y, (1 - smooth(dx, 6, 11)) * (1 - smooth(d, 6, 17)))
+  }
   // The western shore is a long, gentle traverse back to the lake.
   const valley = smooth(s, 265, 355)
   const high = 1 - smooth(Math.abs(x - roof.x), 10, 19)
@@ -262,6 +271,7 @@ export function makeMarks() {
   return marks.filter((m) => {
     if (m.x > 18 && m.x < 76 && m.z > -28 && m.z < 34) return false
     if (Math.abs(m.x - ravine.x) < 17 && -m.z < ravine.end + 24) return false
+    if (m.x < -48 && m.x > -72 && m.z < -49 && m.z > -262) return false
     return m.x > 13 || m.x < -89 || Math.abs(m.z - sledLine(toboggan.x - m.x)) > 13
   })
 }
