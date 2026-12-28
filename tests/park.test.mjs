@@ -541,3 +541,82 @@ test('两人先从座椅前方滑出，再各自向外转身，绝不穿过椅�
   }
   assert.ok(sat && front && returned)
 })
+
+test('半管回程朝铁路桥也能左右换刃，半途入槽时一直滑到出口，不原地掉头', () => {
+  for (const hz of rates)
+    for (const [x, s] of [
+      [-12, 551],
+      [-3, 551],
+      [0, 551],
+      [7, 551],
+      [-3, 492]
+    ]) {
+      const { f } = startAt(x, s)
+      const a = f.chuan
+      for (const skier of [a, f.xiao]) {
+        skier.travel = skier.heading = Math.PI
+        skier.pose.tuck = 1
+      }
+      let steer = -1
+      const walls = [],
+        heights = []
+      for (let k = 0; k < 15 * hz && a.s > pipe.start + 7; k++) {
+        const air = a.airborne,
+          before = a.s
+        f.tick(1 / hz, { tuck: true, steer })
+        assert.ok(a.s <= before, [s, x, hz, a.s, before])
+        if (!air && a.airborne) {
+          walls.push(Math.sign(a.x - pipe.x))
+          heights.push(a.pose.airDuration)
+          steer *= -1
+        }
+      }
+      const sequence = s === 492 ? [1, -1] : [1, -1, 1]
+      assert.deepEqual(walls.slice(0, sequence.length), sequence)
+      assert.ok(a.s <= pipe.start + 7 && heights[1] > heights[0])
+      if (sequence.length === 3) assert.ok(heights[2] > heights[1])
+    }
+})
+
+test('小满先指壁再实跳。直滑才有一次换边提示，学会后不重复，经过缆车能找到返顶方法', () => {
+  for (const hz of rates)
+    for (const dir of [-1, 1]) {
+      const { f } = startAt(-3, dir === 1 ? 414 : 555)
+      const a = f.chuan,
+        b = f.xiao
+      for (const p of [a, b]) {
+        p.heading = p.travel = dir === 1 ? 0 : Math.PI
+        p.pose.tuck = 1
+      }
+      let point = false,
+        lift = false,
+        prompt = false,
+        board = false,
+        returned = false
+      assert.match(f.nearby, /换边/)
+      for (let i = 0; i < hz * 10 && a.s > 413 && a.s < 590; i++) {
+        const prev = { x: b.x, z: b.z }
+        f.tick(1 / hz, { steer: 0, tuck: true })
+        assert.ok(distance(prev, b) < 32 * (1 / hz + 1 / 120))
+        point ||= !lift && Math.abs(b.point) > 0.8
+        lift ||= b.airborne && b.jump === 'wall' && b.pose.lift > 1.6 && b.pose.pop
+        returned ||= lift && !b.airborne && distance(a, b) < 6
+        if (f.hint.includes('雪墙')) {
+          assert.ok(point && lift)
+          prompt = true
+        }
+        board ||= f.hint.includes('缆车')
+        assert.ok(!a.airborne && Math.abs(a.x - pipe.x) < 0.01)
+      }
+      assert.ok(point && lift && prompt && returned, [hz, dir, point, lift, prompt, returned])
+      assert.equal(board, dir === 1)
+    }
+  const { f } = startAt(-3, 430)
+  let jumped = false
+  for (let i = 0; i < 360; i++) {
+    f.tick(1 / 60, { steer: jumped ? 0 : -1, tuck: true })
+    jumped ||= f.chuan.airborne
+    assert.doesNotMatch(f.hint, /雪墙/)
+  }
+  assert.ok(jumped)
+})

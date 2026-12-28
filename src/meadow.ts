@@ -508,6 +508,16 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       y + 1 + tilt * 1.6 - over * 1.3 - gapPeek * 0.55 + glance * (5.7 + narrow * 2.7),
       midZ - right * 2 * (1 - circle) + forward * offset * 0.85
     )
+    const demo = model.friend.guide.frame * (1 - circle)
+    if (demo > 0.001) {
+      const reveal = demo * smooth(Math.abs(aside), 3.5, 12)
+      const back = 3 + narrow * 10.8
+      view.position.z += right * back * reveal
+      view.position.x -= narrow * reveal * aside * 0.28
+      view.position.y += reveal * 1.68
+      look.x += reveal * aside * (0.36 * (1 - near) + narrow * 0.026)
+      look.y += reveal * 1.25
+    }
     const lift = model.lift
     const ball = model.ball
     const clear =
@@ -533,9 +543,15 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       look.y -= 0.64 * anticipate
       look.z -= 0.43 * close
     }
-    if (!ball.broken && right > 0.5 && !low) {
-      const onLine = 1 - smooth(Math.abs(me.x - ball.x), 0.55, 1.8)
-      view.position.y += (1 - anticipate) * onLine * 1.38 * (1 - smooth(distance(me, ball), 2.4, 9))
+    if (!ball.broken && right > 0.5) {
+      // Before contact the ball is less than a metre high. See around
+      // Chuan's shoulder far enough in advance to line up the tips.
+      const onLine = 1 - smooth(Math.abs(me.x - ball.x), 1.4, 6)
+      const reveal =
+        (1 - anticipate) * onLine * smooth(ball.s - me.s, -1, 3) * (1 - smooth(distance(me, ball), 16, 33))
+      view.position.y += reveal * (low ? 2.1 : 3.25)
+      view.position.x -= reveal * (low ? 1.7 : 3.5)
+      look.z -= reveal * 2
     }
     if (sideView > 0.001) {
       view.position.lerp(
@@ -642,6 +658,9 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     dispose,
     get hint() {
       return model.hint
+    },
+    get nearby() {
+      return model.nearby
     },
     get canSpray() {
       return model.canSpray

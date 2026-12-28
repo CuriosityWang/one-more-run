@@ -871,6 +871,7 @@ h2 {
 }
 #info {
   font-size: 17px;
+  line-height: 1.7;
   letter-spacing: 0.12em;
   margin: 0.83em 0 1.36em;
 }

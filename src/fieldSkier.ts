@@ -48,6 +48,7 @@ export class FieldSkier {
   guard = 0
   guardSide = 0
   waving = 0
+  point = 0
   rest = false
   seated = 0
   seatSide = 0
@@ -360,16 +361,17 @@ export class FieldSkier {
       a.lean = damp(a.lean, turn, 9, dt)
       const pipeEdge = this.x - pipe.x
       const strength = pipeStrength(this.s)
-      const onRamp = strength > 0.72 && Math.abs(pipeEdge) < pipe.wall
+      const onRamp = strength > 0.05 && Math.abs(pipeEdge) < pipe.wall
       const pull =
         strength *
         smooth(Math.abs(pipeEdge), pipe.flat, pipe.wall) *
         (1 - smooth(Math.abs(pipeEdge), pipe.wall + 1, pipe.wall + 7))
       const slopeTurn = -Math.sign(pipeEdge) * pull * (1 - Math.abs(axis)) * 0.69 * Math.cos(this.heading)
-      // At speed the edge loads the wall. Holding a digital left/right
-      // key through a traverse must not turn the skis uphill at the lip.
-      const traverse = onRamp && a.lean * this.dx > 0 && -this.dz > 0 ? smooth(a.speed, 9, 12) : 0
-      const edge = mix(1, smooth(-this.dz, 0.41, 0.74), traverse)
+      // Limit turns that eat into the along-pipe component. The screen's
+      // left/right axes reverse when returning towards the railway.
+      const loading = a.lean * this.dx * -this.dz > 0
+      const traverse = onRamp && loading ? smooth(a.speed, 9, 12) : 0
+      const edge = mix(1, smooth(Math.abs(this.dz), 0.41, 0.74), traverse)
       const arcing =
         slopeTurn + edge * a.lean * (1.87 - 0.7 * a.tuck + 1.12 * (1 - smooth(a.speed, 4.8, 7.1)))
       this.yaw = arcing

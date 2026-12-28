@@ -14,6 +14,7 @@ import {
   type Spot
 } from './snowPark.ts'
 import type { Snowball } from './snowball.ts'
+import { FieldGuide } from './fieldGuide.ts'
 
 type Intent = 'meet' | 'invite' | 'lead' | 'hunt' | 'find' | 'wait' | 'quiet' | 'coast' | 'ambush' | 'roll'
 const swap = (side: RiderSide): RiderSide => (side === 1 ? -1 : 1)
@@ -55,6 +56,7 @@ export class Playmate {
   private gaveRoom = -10
   private opening = 0
   readonly goal: Spot = { x: 0, z: 0 }
+  readonly guide = new FieldGuide()
 
   private readonly me: FieldSkier
   private readonly pal: FieldSkier
@@ -260,6 +262,15 @@ export class Playmate {
   tick(t: number, dt: number, holding: boolean, turns: number, busy: boolean, ball: Snowball) {
     const me = this.me,
       pal = this.pal
+    this.guide.step(
+      t,
+      dt,
+      me,
+      pal,
+      ball,
+      !busy && !this.reply && !me.rest && !ball.rolling && !this.trap,
+      this.intent === 'quiet' || t < this.quietUntil
+    )
     if (ball.rolling) return this.followBall(t, dt, ball)
     if (this.intent === 'roll') this.release(t)
     const d = distance(me, pal)
@@ -500,7 +511,13 @@ export class Playmate {
     } else if (this.intent === 'find' || longitudinal > lead + 6) {
       const pursuit = this.intent === 'find'
       speed = pursuit ? clamp(pace + 10 + (d - 18) * 0.25, 10, 32) : Math.max(1, pace * 0.42)
-      if (pursuit) {
+      if (pursuit && longitudinal > 6 && goingDown && -pal.dz > 0.75 && Math.abs(acrossNow) < 15) {
+        // After flying over the train, let him catch us by coasting in
+        // front instead of turning straight back into the oncoming skis.
+        speed = Math.max(3, pace * 0.56)
+        dest.x = me.x + offset
+        dest.z = pal.z - 14
+      } else if (pursuit) {
         const next = Math.min(0.68 * d, 0.65 * pace)
         dest.x = me.x + Math.sin(aim) * next - me.dz * offset
         dest.z = me.z - Math.cos(aim) * next + me.dx * offset
@@ -542,9 +559,9 @@ export class Playmate {
     const face = angleDelta(Math.atan2(me.x - pal.x, pal.z - me.z), pal.heading)
     pal.glide(
       dt,
-      still ? clamp(face * 1.13, -1, 1) : axis,
-      speed,
-      speed > 15 && Math.abs(error) < 0.58 && Math.abs(axis) < 0.7,
+      this.guide.showing ? this.guide.steering : still ? clamp(face * 1.13, -1, 1) : axis,
+      this.guide.showing ? this.guide.pace(pace) : speed,
+      this.guide.showing || (speed > 15 && Math.abs(error) < 0.58 && Math.abs(axis) < 0.7),
       this.park
     )
     if (pal.airborne && pal.jump === 'roof' && pal.pose.airTime > 0.28) pal.style(0, true)

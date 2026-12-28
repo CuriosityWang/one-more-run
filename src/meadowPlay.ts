@@ -91,7 +91,11 @@ export class MeadowPlay {
     if (this.duel.warning) return this.charge > 0.27 ? '松开俯身　跳过他的反击' : '小满要还手了　按住俯身'
     if (this.canSpray && this.hat === -1 && !this.discovered && t - this.tipAt < 1.86)
       return '贴近他，扬雪抢帽'
-    return ''
+    return this.friend.guide.hint(t)
+  }
+  get nearby() {
+    if (this.lift.riding) return '坐到山顶，或者点一下俯身直接到站。'
+    return this.friend.guide.nearby(this.chuan)
   }
   resetControls() {
     this.cancelTuck()
@@ -141,6 +145,7 @@ export class MeadowPlay {
       this.action('board', r)
       this.circle = this.turnArc = 0
       lift.board(t, me, pal)
+      this.friend.guide.arrived()
       return
     }
     const flying = me.airborne

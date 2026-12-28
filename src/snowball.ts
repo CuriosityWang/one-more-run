@@ -10,7 +10,7 @@ export class Snowball {
   x = chute.x
   z = -chute.seed
   angle = 0
-  radius = 0.171
+  radius = 0.33
   speed = 0
   rolling = false
   crackedAt = -100
@@ -49,7 +49,7 @@ export class Snowball {
   private reset() {
     this.x = chute.x
     this.z = -chute.seed
-    this.radius = 0.171
+    this.radius = 0.33
     this.angle = this.hit = this.speed = 0
     this.crackedAt = this.burstAt = -100
     this.pushedByFriend = false
@@ -83,7 +83,7 @@ export class Snowball {
     const drop = y - floorY(this.x, this.z)
     this.speed = Math.sqrt(Math.max(6.5 ** 2, this.speed ** 2 + ((2 * 9.81 * 5) / 7) * drop - 0.36 * metres))
     this.angle += metres / this.radius
-    this.radius = Math.min(1.46, this.radius + metres * (this.cracked ? 0.0115 : 0.024))
+    this.radius = Math.min(1.46, this.radius + metres * (this.cracked ? 0.0115 : 0.0141))
     const d = distance(this, me)
     const pan = clamp(across(me, this) / 14, -0.88, 0.88)
     if (!this.cracked && this.radius >= 0.555) {

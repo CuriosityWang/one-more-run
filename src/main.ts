@@ -859,7 +859,7 @@ function dialog(open: boolean) {
   el('tools').inert = el('hud').inert = open
   music.pause(open)
   if (open) {
-    el('info').textContent = field ? '雪原' : run.mirror ? run.stage.name + ' · 35 号' : run.stage.name
+    el('info').textContent = field ? field.nearby : run.mirror ? run.stage.name + ' · 35 号' : run.stage.name
     el('restart').hidden = !!field
     el('resume').focus({ preventScroll: true })
   }

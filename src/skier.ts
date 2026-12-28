@@ -721,6 +721,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       upper.rotation.x -= 0.1 * buried
     }
     if (field) {
+      if (Math.abs(field.point) > 0.01) {
+        upper.rotation.y -= 0.31 * field.point
+        head.rotation.y = mix(head.rotation.y, -1.05 * Math.sign(field.point), Math.abs(field.point))
+      }
       // The bindings follow the bank. Keep the shoulders balanced over
       // the boots, particularly when reaching into the snowball chute.
       upper.rotation.z -= root.rotation.z * 0.52
@@ -925,6 +929,15 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
           .applyQuaternion(local)
         arm.quaternion.slerp(reach.setFromUnitVectors(hand, lift), Math.abs(tap))
         posePole(arm, stick, s, Math.abs(tap), h + 2.1, 0.67, -0.12)
+      }
+      if (field && field.point * s > 0.01) {
+        const amount = Math.abs(field.point)
+        const hand = axis.copy(stick.position).normalize()
+        const target = folded
+          .set(0.48 * s, 0.04, -0.25)
+          .applyQuaternion(local.copy(upper.quaternion).invert())
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
+        posePole(arm, stick, s, amount, h + 0.53 + 0.14 * Math.sin(t * 6), 0.97, -0.72)
       }
       if (seated) {
         arm.rotation.set(0.35 + 0.06 * Math.sin(2 * t), 0.1 * s, s * 0.15)

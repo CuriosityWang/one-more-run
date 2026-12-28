@@ -6,6 +6,8 @@ import {
   floorY,
   lake,
   pineLine,
+  pipe,
+  station,
   tower,
   rail,
   roof,
@@ -65,6 +67,40 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
     ctx.lineTo(x + 8.2, -rail.s + 7)
     ctx.lineTo(x + 4.6, -rail.s + 7)
     ctx.fill()
+  }
+  // Old paired cuts, paler than the two skiers' fresh tracks. Gaps at
+  // the lip leave a visible take-off and landing on either wall.
+  for (const offset of [-0.26, 0.26]) {
+    ctx.lineWidth = 0.29
+    ctx.strokeStyle = 'rgba(255,255,255,.37)'
+    for (let i = 0; i < 4; i++) {
+      const side = i % 2 ? 1 : -1
+      const s = pipe.start + 24 + i * 34
+      ctx.beginPath()
+      ctx.moveTo(pipe.x + offset, -s + 12)
+      ctx.bezierCurveTo(
+        pipe.x + offset,
+        -s + 5,
+        pipe.x + 10 * side + offset,
+        -s,
+        pipe.x + pipe.wall * side + offset,
+        -s - 4
+      )
+      ctx.moveTo(pipe.x + (pipe.wall - 2.4) * side + offset, -s - 12)
+      ctx.quadraticCurveTo(pipe.x + offset, -s - 19, pipe.x + offset, -s - 22)
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.moveTo(1 + offset, -pipe.end + 20)
+    ctx.bezierCurveTo(
+      3 + offset,
+      -pipe.end - 5,
+      station.x + offset,
+      station.z + 18,
+      station.x + offset,
+      station.z + 3
+    )
+    ctx.stroke()
   }
   const imprint = new T.CanvasTexture(canvas)
   const mat = new T.ShaderMaterial({
