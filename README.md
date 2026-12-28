@@ -1,10 +1,12 @@
-# 再来一次 · One More Run　V5.0「今天不比赛」
+# 再来一次 · One More Run　V5.1「今天不比赛」
 
 ![再来一次 · 小满竖起食指，阿川回头一笑](preview/web-cover/one-more-run-1280.webp)
 
 你是穿蓝衣的 36 号阿川。和你抢出发线的，是穿橙衣的 35 号小满。
 
-[在线试玩](https://onemore.curiosity.wang/)　·　[GitHub Pages](https://curiositywang.github.io/one-more-run/)　·　[本机试玩](http://127.0.0.1:5286/)
+[正式站](https://onemore.curiosity.wang/)　·　[GitHub Pages](https://curiositywang.github.io/one-more-run/)　·　[本机试玩](http://127.0.0.1:5286/)
+
+正式站跟随 main。要体验本分支，请用下方的开发命令或交付包。
 
 游戏截图：[封面](preview/cover.jpg)　·　[阿川追雪橇](preview/grip.jpg)　·　[松树前的分岔](preview/fork.jpg)　·　[两人并肩起跳](preview/together.jpg)
 
@@ -24,13 +26,28 @@
 - **再飞一回**　钟楼后靠左俯身上雪唇，落上木屋屋顶，在檐口松开俯身越过列车。低路可以直接钻桥洞。进半管后，左右交替压刃，离开一边的雪壁再换方向，松开方向就能沿谷底滑出。
 - **歇一会儿**　提前松开俯身，滑进湖边长椅旁或山脚缆车候车线，松开方向稍停。观景后按方向或俯身继续走。坐上缆车后按一次俯身可跳过回程。随时按 C 或点相机，照片只下载到本机。
 
+### 这次换你帮我
+
+如果只试一个新玩法，过第一只雪人往左拐，沿屋檐上的暖灯一直走到湖的左岸。两块跷板连在同一条路上。你走蓝色，小满走橙色。第一块等他站好，你压下蓝板送他飞。第二块，他会冲上来把你弹出去。一个人站在板上只会让木板倾斜。慢滑也能玩，俯身冲板能飞得更高。
+
+| 去哪里 | 两人怎么配合 |
+| --- | --- |
+| 冰湖宽弯 | 靠近伸来的雪杖，按住俯身，向内压弯，松开俯身。外侧的人会沿切线飞出。你先滑到前面也能把小满送出去 |
+| 山顶右边的裂雪口 | 跟小满穿过裂缝才会遇到雪浪。你在前就拉他，他在前就抓住他的杖。等杖伸过来再按住俯身。两边都能绕开，摔进浮雪也能接着滑 |
+| 缆车下站旁的木雪橇 | 慢滑到木橇旁边，松开方向和俯身。等小满拍座位，点一次俯身上车。你掌方向，他举杖时再压身。按 Q 或点「下车」可以提前离开 |
+| 返顶缆车 | 红白线内左侧去清晨，右侧看极光，中间依次换景。留意清晨湖边的冰溪。坐到山顶或点一下俯身跳过，下一趟可以走不同的路 |
+
+P 或暂停按钮里可以看当前位置的玩法，也能展开「还能去哪儿玩？」。设置中能分别关闭借杖、木橇、雪浪互救和习惯回应。习惯只保留在这次故事或这次雪原中。重新开始一个故事，就从头认识小满。
+
 ## 老友相册与好友挑战
 
 终幕等到「回到那一年」出现，点开相册，选一张照片，换上橙色 35 号。蓝衣阿川沿你刚才的实际雪迹滑行。跟紧蓝色雪痕俯身借风，谁先到谁赢。相册也能直接通往雪原。下一次从同一浏览器打开，封面可以重进相册。
 
 - 相册保存最近一趟完整主线的三段雪迹和比赛照片。末弯重滑覆盖对应后段。计时采用比赛时间，扣除暂停、起跑准备和镜头慢放的额外时间。横屏拍一张动作照，竖屏自动拍三连照。
 - 在朋友也能访问的同版网页中点「复制挑战链接」，或「下载雪迹」得到 `.snow` 文件。离线版用文件分享。朋友打开链接，或在封面右上角设置中选择「打开好友雪迹」。赛后可把自己的新雪迹发回来。
-- 邀请只带单段运动数据与用时，照片留在本机。链接可能有几千个字符，应用截断时可以直接发文件。本地预览地址只在本机有效。禁用浏览器存储时相册只保留到页面关闭。
+- 想留个惊喜，点「给他留一招」。只有这次滑过的压弯、飞跃、扬雪、等人才会出现在可选项里。选完先看方向和时间，再复制或下载。点「普通雪迹」可撤回选择，继续使用旧版格式。
+- 能一起冲线时，相册会在同一比赛时刻寻找并肩的一帧。错开太远时，点照片下方的文字可在两张个人照间切换。保存或放弃照片都不会发送任何内容。选「回敬一招」可以回寄自己的新雪迹。
+- 邀请只带单段运动数据、用时和可选的动作标记。照片留在本机。链接可能有几千个字符，应用截断时可以直接发文件。留招需要双方都使用 V5.1，旧版文件可直接打开。本地预览地址只在本机有效。禁用浏览器存储时相册只保留到页面关闭。
 
 ## 游玩
 
@@ -89,6 +106,8 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - `node --experimental-strip-types tests/replay-field.mjs roof 60` 输出屋顶路线的逐帧输入和物理事件。用 `short` 复现落短，用 `decline` 复现两次拒绝。
+- 将路线名改成 `lever`、`joint`、`pass`、`save`、`pull`、`wood`、`watch` 或 `sunrise`，可复现两人跷板、两种借杖、两种救援、木橇、湖边停留和晨光回程。
+- `node --experimental-strip-types tests/free-ride.mjs` 复跑 36 条固定种子的自由滑输入，检查身体重合、落地位移、卡住和长时间失联。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
 - [V5.0 需求](PRD-v5.0.md) 和 [P0 复测记录](QA-v5.0.md) 分列可复现路线、主线保护、加载、性能与待验项。
 - [V3.0 产品与演出规格](PRD-v3.0.md)、[V3 验收记录](QA-v3.0.md)、[V4 玩法与复测](QA-v4.0.md) 和下面的技术说明包含结局。
@@ -106,6 +125,9 @@ npm run dev
 | [memories.ts](src/memories.ts)、[album.ts](src/album.ts) | 本地照片、雪迹采样与重放、好友邀请文件和链接 |
 | [relay.ts](src/relay.ts)、[relayScene.ts](src/relayScene.ts)、[wake.ts](src/wake.ts) | 双人尾流、交替领滑、飞跃列车与双色风痕 |
 | [meadowPlay.ts](src/meadowPlay.ts)、[meadow.ts](src/meadow.ts) | 雪原独立时钟、双人输入、跟拍和合影 |
+| [tow.ts](src/tow.ts)、[avalanche.ts](src/avalanche.ts)、[toboggan.ts](src/toboggan.ts)、[rocker.ts](src/rocker.ts) | 借杖、互救、木雪橇与跷板接触 |
+| [fieldGuide.ts](src/fieldGuide.ts)、[fieldHabits.ts](src/fieldHabits.ts)、[parkWeather.ts](src/parkWeather.ts) | 动作示范、路线记忆与晨昏景观 |
+| [postcard.ts](src/postcard.ts) | 按雪迹中的同一时刻取景，重现留招或保存双人照 |
 | [snowPark.ts](src/snowPark.ts)、[fieldSkier.ts](src/fieldSkier.ts) | 共用地形、接触面、转向、跳跃和落地 |
 | [playmate.ts](src/playmate.ts)、[snowDuel.ts](src/snowDuel.ts) | 小满的意图与行进目标、切刃、雪扇和礼帽归属 |
 | [lowBranches.ts](src/lowBranches.ts)、[snowball.ts](src/snowball.ts)、[chairlift.ts](src/chairlift.ts) | 树下落雪、滚球回头弯、候车和回程 |
@@ -166,4 +188,4 @@ npm run dev
 
 灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 37 张 WebP 和 71 个 MP3。新增表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
 
-Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。两个字体文件为子集，新增台词时需要补充字形。
+Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。保留 TTF 子集，构建时使用压缩好的 WOFF2。新增台词后用安装了 `fonttools[woff]` 的 Python 执行 `python3 tools/update-fonts.py /path/to/NotoSerifSC.ttf`，传入完整可变字体。用 `python3 tools/update-fonts.py --check` 校验字形。正常构建只需 Node。
