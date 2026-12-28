@@ -89,20 +89,24 @@ test('B01　没有接住、松早、压反方向、取消输入和不玩时不�
 })
 
 test('B01　从雪人村正常出发，早切外弧或稍晚追上都能完成，互换被弹出的人', () => {
-  for (const [cut, side] of [
-    [29, 1],
-    [54, -1]
-  ]) {
-    const { f, a, go, aim } = play(60)
-    let ready = 0
-    for (let i = 0; i < 650 && !f.tow.lastFlight; i++) {
-      const x = a.s < cut ? 1.54 : a.s < 87 ? -19 : -24
-      const steer = f.tow.active ? (f.tow.joined ? f.tow.turn * 0.59 : 0) : aim(x, 13)
-      if (f.tow.charged) ready++
-      go(steer, ready <= 7)
+  for (const hz of rates)
+    for (const [cut, side] of [
+      [29, 1],
+      [33, 1],
+      [48, -1],
+      [54, -1],
+      [59, -1]
+    ]) {
+      const { f, a, go, aim } = play(hz)
+      let ready = 0
+      for (let i = 0; i < hz * 14 && !f.tow.lastFlight; i++) {
+        const x = a.s < cut ? 1.54 : a.s < 87 ? -19 : -24
+        const steer = f.tow.active ? (f.tow.joined ? f.tow.turn * 0.59 : 0) : aim(x, 13)
+        if (f.tow.charged) ready++
+        go(steer, ready <= 1 + 0.115 * hz)
+      }
+      assert.equal(f.tow.lastFlight, side)
     }
-    assert.equal(f.tow.lastFlight, side)
-  }
 })
 
 function ride(hz, route, turn = 0) {

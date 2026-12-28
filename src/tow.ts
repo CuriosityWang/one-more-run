@@ -97,7 +97,8 @@ export class Tow {
     // Chuan has already advanced by one step here.
     const gap = ahead(me, pal) + me.pose.speed * dt + 1.4 * side
     const speed = me.pose.speed - gap * 2.2 - desiredSide * me.yaw
-    const heading = me.heading - Math.atan2(2.5 * err, Math.max(8, speed)) + 0.15 * me.yaw
+    const slip = pal.ice * 0.41 * Math.sin(angleDelta(pal.travel, me.travel)) * pal.pose.speed
+    const heading = me.heading - Math.atan2(2.5 * (err + slip), Math.max(8, speed)) + 0.15 * me.yaw
     const steer = clamp(2.85 * angleDelta(heading, pal.heading) + me.yaw * 0.65, -1, 1)
     pal.rest = false
     pal.glide(dt, steer, clamp(speed - 4.55 * pal.ice, 5, 30), me.pose.tuck > 0.3, park)

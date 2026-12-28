@@ -74,7 +74,8 @@ function lamps(scene: T.Scene, mat: T.Material) {
     [-67, 7.5, 89],
     [-67, 8.7, 163],
     [-67, 8.6, 202],
-    [-43, 6, 241]
+    [-67, 10.5, 239],
+    [-43, 6, 244]
   ]
   for (const [x, h, s] of poles.slice(1, -1)) {
     const y = floorY(x, -s)

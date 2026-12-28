@@ -560,6 +560,32 @@ export class Playmate {
         dest.z = me.z - Math.cos(aim) * next + me.dx * offset
       }
     }
+    // Brake across the lake before reaching his shoulder. Pointing straight
+    // at a moving skier on the ice carries us clear across his line before
+    // the rear hand has time to close around the basket.
+    if (
+      bend &&
+      !busy &&
+      !split &&
+      !this.reply &&
+      !this.trap &&
+      goingDown &&
+      !me.rest &&
+      me.x < -18 &&
+      me.x > -36 &&
+      me.s > 91 &&
+      me.s < 193 &&
+      !pal.airborne &&
+      -pal.dz > 0.25
+    ) {
+      const side = pal.x > me.x ? 1 : -1
+      const drift = pal.ice * 0.44
+      const line = me.x + 1.85 * side + pace * me.dx * 0.52
+      dest.x = line - pal.dx * pal.pose.speed * drift
+      dest.z = pal.z - 12
+      const goal = longitudinal >= 0 ? 1.55 : -1.55
+      speed = clamp(pace + 1.65 * (goal - longitudinal) - pal.ice * 4.55, 6, 29)
+    }
     // When the two routes diverge, finish the roof traverse instead of
     // trying to cut sideways through its snow net to reach a skier below.
     if (pal.onRoof && !me.onRoof && !pal.airborne) {
