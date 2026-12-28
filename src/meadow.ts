@@ -2,84 +2,23 @@ import * as T from 'three'
 import { clamp, mix, random, smooth } from './course'
 import { pairFraming } from './framing'
 import { enamel, noise, Paint, tau, vignette } from './paint'
-import type { Change, Input, Run } from './race'
+import type { Input } from './race'
 import { skier } from './skier'
-import { snowFan } from './snowFan'
+import { crossing } from './parkCrossing'
+import { parkLift } from './parkLift'
+import { snowChute } from './parkBall'
+import { rideTime } from './chairlift'
+import { trail } from './fieldTracks'
+import { fieldFans } from './snowFan'
 import { landscape } from './valley'
-import { floorY, MeadowPlay, width, wrap } from './meadowPlay'
+import { MeadowPlay, type MeadowAction } from './meadowPlay'
+import { floorY, distance, rail, roof } from './snowPark'
+import { meadowFloor, landmarks, lowSpruce } from './parkScenery'
+import { shakeTime, driftHeight } from './lowBranches'
 
 type Mark = MeadowPlay['marks'][number]
 type Rider = ReturnType<typeof skier>
 type Pose = MeadowPlay['chuan']
-
-// One repeating sheet with the shadows of nearby branches pressed into it.
-// The UVs are tied to the same world-space positions as the physical snow.
-function meadowFloor(marks: Mark[]) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1024
-  const ctx = canvas.getContext('2d')!
-  const k = canvas.width / width
-  ctx.scale(k, k)
-  ctx.translate(width / 2, width / 2)
-  ctx.fillStyle = '#fff'
-  for (const m of marks) {
-    for (const shiftX of [-width, 0, width]) {
-      for (const shiftZ of [-width, 0, width]) {
-        const x = m.x + shiftX,
-          z = m.z + shiftZ
-        if (Math.max(Math.abs(x), Math.abs(z)) > width * 0.62) continue
-        ctx.save()
-        ctx.translate(x, z)
-        ctx.rotate(0.6)
-        ctx.scale(m.size, m.size)
-        ctx.beginPath()
-        if (m.snowman) ctx.ellipse(1, 0, 1.49, 0.61, 0, 0, tau)
-        else {
-          ctx.moveTo(-0.06, 0)
-          for (const side of [-1, 1]) {
-            for (let i = 0; i <= 18; i++) {
-              const j = side < 0 ? i : 18 - i
-              ctx.lineTo(j / 13, side * (1 - j / 18) * (j % 2 ? 0.28 : 0.17))
-            }
-          }
-        }
-        ctx.fill()
-        ctx.restore()
-      }
-    }
-  }
-  const imprint = new T.CanvasTexture(canvas)
-  imprint.wrapS = imprint.wrapT = T.RepeatWrapping
-  const fabric = new T.ShaderMaterial({
-    uniforms: { imprint: { value: imprint } },
-    vertexShader: `
-      varying vec3 v;
-      void main() {
-        v=(modelMatrix*vec4(position,1.)).xyz;
-        float a=${tau / width};
-        v.y=.74*sin((v.x+3.*v.z)*a)+.35*cos((4.*v.x-2.*v.z)*a)+.19*sin((5.*v.x+6.*v.z)*a);
-        gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
-      }`,
-    fragmentShader: `
-      uniform sampler2D imprint;
-      varying vec3 v;
-      ${noise}
-      void main() {
-        vec2 loc=v.xz;
-        float shade=texture2D(imprint,vec2(.5)+loc*vec2(1.,-1.)/${width}.).a;
-        float grain=brush(loc*vec2(23.,24.));
-        float clouds=brush(loc*.043+.16*brush(loc*.48));
-        float ripple=brush(loc*vec2(.19,.93)+.24*clouds);
-        vec3 c=mix(vec3(1.,.989,.94),vec3(.60,.759,.98),.46*clouds+.29*ripple+.12*v.y);
-        c=mix(c,vec3(.44,.63,.87),shade*.63);
-        c+=.058*(grain-.46)+.025*(brush(loc*2.6)-.52);
-        c+=smoothstep(.912,.99,grain)*vec3(.44,.4,.35)*(1.-shade);
-        gl_FragColor=vec4(haze(c,v),1.);
-      }`
-  })
-  const surface = new T.Mesh(new T.PlaneGeometry(330, 330, 224, 224).rotateX(-Math.PI / 2), fabric)
-  return { surface, imprint }
-}
 
 function snowman(mat: T.Material) {
   const p = new Paint()
@@ -120,7 +59,7 @@ function snowman(mat: T.Material) {
   const hat = new Paint()
   hat.pole([0, 0.02, 0], [0, 0.077, 0], 0.515, 0x1a2738, 0.515, 20)
   hat.pole([0, 0.06, 0], [0, 0.56, 0], 0.327, 0x223244, 0.378, 20)
-  hat.pole([0, 0.08, 0], [0, 0.218, 0], 0.343, 0xda411f, 0.359, 20)
+  hat.pole([0, 0.08, 0], [0, 0.218, 0], 0.343, 0xffcd62, 0.359, 20)
   hat.oval([0.085, 0.552, 0], [0.32, 0.045, 0.337], 0xfff9ea)
   return { figure, hat: hat.draw(mat) }
 }
@@ -129,54 +68,44 @@ function visitors(scene: T.Scene, model: MeadowPlay, mat: T.Material, blue: Ride
   const { figure, hat } = snowman(mat)
   scene.add(hat)
   const start = new T.Vector3()
-  const crown = new T.Vector3()
-  const head = (actor: Rider) => actor.head.localToWorld(crown.set(0, 0.305, 0.02))
-  const visitors = model.marks
-    .filter((m) => m.snowman)
-    .map((m, j) => {
-      const friend = figure.clone(),
-        cap = hat.clone()
-      cap.position.y = 2.2
-      cap.rotation.z = 0.13
-      friend.add(cap)
-      friend.rotation.y = j ? j * 2.39 : -0.15
-      scene.add(friend)
-      return { friend, cap, m }
-    })
-  return (x: number, z: number) => {
-    for (const { friend, cap, m } of visitors) {
-      const dx = wrap(m.x - x),
-        dz = wrap(m.z - z)
-      const distance = Math.hypot(dx, dz)
-      const age = model.run.time - m.hit
-      const scale = m.size * (1 - smooth(distance, 86, 126))
-      friend.visible = scale > 0 && !(Math.abs(dx) < 0.65 && Math.abs(dz) < 0.65)
-      if (!friend.visible) continue
-      friend.position.set(x + dx, floorY(m.x, m.z), z + dz)
-      friend.scale.setScalar(scale)
-      friend.rotation.z = 0.3 * Math.sin(age * 13) * Math.exp(-3 * age)
-      cap.visible = age >= 6
+  const end = new T.Vector3()
+  const { duel, park } = model
+  const people = park.snowmen.map((m, j) => {
+    const friend = figure.clone()
+    friend.rotation.y = j ? j * 0.47 : -0.15
+    scene.add(friend)
+    friend.position.set(m.x, floorY(m.x, m.z), m.z)
+    return { friend, m }
+  })
+  function head(at: typeof duel.owner, v: T.Vector3) {
+    if ('snowman' in at) return v.set(at.x, floorY(at.x, at.z) + 2.22, at.z)
+    return (at === model.chuan ? blue : orange).head.localToWorld(v.set(0, 0.31, 0.02))
+  }
+  return () => {
+    const time = model.run.time
+    for (const { friend, m } of people) {
+      const age = time - m.hit
+      const d = distance(model.chuan, m)
+      friend.visible = d < 157
+      friend.rotation.x = -0.12 * (1 - smooth(d, 2.5, 8))
+      friend.rotation.z = 0.28 * Math.sin(age * 13) * Math.exp(-3 * age)
     }
-    const source = model.hatSource,
-      elapsed = model.run.time - model.hatAt
-    hat.visible = !!model.hat
+    const flight = duel.hatFlight
+    const to = flight?.to ?? duel.owner
+    head(to, end)
+    hat.visible = Math.hypot(model.chuan.x - end.x, model.chuan.z - end.z) < 155
     if (!hat.visible) return
-    const from = model.hat < 0 ? blue : orange,
-      to = model.hat < 0 ? orange : blue
-    const progress = smooth(elapsed, 0, 0.32),
-      arc = 4 * progress * (1 - progress)
-    if (source)
-      start.set(
-        x + wrap(source.x - x),
-        floorY(source.x, source.z) + 2.2 * source.size,
-        z + wrap(source.z - z)
-      )
-    else start.copy(head(from))
-    hat.position.lerpVectors(start, head(to), progress)
-    hat.position.y += 0.91 * arc
-    to.head.getWorldQuaternion(hat.quaternion)
-    hat.rotateZ(-0.07 + 0.72 * arc)
-    hat.scale.setScalar(mix(1, 0.78, progress) * (1 - smooth(elapsed, 5.82, 6)))
+    const u = flight ? smooth(time - flight.at, 0, flight.duration) : 1
+    const arc = 4 * u * (1 - u)
+    if (flight) head(flight.from, start)
+    hat.position.lerpVectors(start, end, u)
+    hat.position.y += arc * 1.18
+    const wobble = flight ? 0 : Math.sin((time - duel.landed) * 19) * Math.exp(-4 * (time - duel.landed))
+    if ('snowman' in to) hat.rotation.set(0, 0, 0.13)
+    else (to === model.chuan ? blue : orange).head.getWorldQuaternion(hat.quaternion)
+    hat.rotateZ(-0.1 + 0.85 * arc + wobble * 0.44)
+    hat.rotateX(arc * 0.56)
+    hat.scale.setScalar('snowman' in to ? 1 : 0.82 + 0.18 * arc)
   }
 }
 
@@ -195,10 +124,13 @@ function forest(scene: T.Scene, model: MeadowPlay, atlas: T.Texture) {
         float sway=instanceMatrix[0].y;
         v=root+size*(position.x*right+vec3(0.,position.y,0.)+right*sway*uv.y*uv.y);
         tex=uv;
-        float along=dot(root.xz-eye.xz,vec2(-viewMatrix[0][2],-viewMatrix[2][2]));
-        float behind=smoothstep(-3.6,-.45,along);
-        float crossAxis=abs(dot(root-eye,right));
-        fade=mix(smoothstep(2.2,3.6+size*.22,crossAxis),1.,behind);
+        // Use the line from the actual camera to Chuan. Its lateral
+        // offset changes while the two skiers overtake one another.
+        vec2 ray=eye.xz-cameraPosition.xz;
+        float f=clamp(dot(root.xz-cameraPosition.xz,ray)/max(.01,dot(ray,ray)),0.,1.);
+        float radius=mix(1.42+size*.34,.95+size*.18,f);
+        float clear=distance(root.xz,cameraPosition.xz+f*ray);
+        fade=step(radius,clear + step(.999,f)*radius);
         fade*=1.-smoothstep(96.,136.,distance(root.xz,eye.xz));
         gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
       }`,
@@ -210,7 +142,8 @@ function forest(scene: T.Scene, model: MeadowPlay, atlas: T.Texture) {
       ${noise}
       void main(){
         vec4 col=texture2D(atlas,tex);
-        if(col.a<.36 || hash(floor(gl_FragCoord.xy))>=fade) discard;
+        if(col.a<.36 || fade<.03) discard;
+        col.rgb=mix(vec3(.887,.888,.965),col.rgb,smoothstep(.03,.92,fade));
         gl_FragColor=vec4(haze(col.rgb*vec3(1.,.986,1.07)*(.87+.17*tex.y),v),1.);
       }`
   })
@@ -241,8 +174,8 @@ function forest(scene: T.Scene, model: MeadowPlay, atlas: T.Texture) {
     for (const { marks, mesh } of groups) {
       let j = 0
       for (const m of marks) {
-        const dx = wrap(m.x - x),
-          dz = wrap(m.z - z)
+        const dx = m.x - x,
+          dz = m.z - z
         if (dx * dx + dz * dz > 136 * 136) continue
         const age = model.run.time - m.hit
         transform.makeTranslation(x + dx, floorY(m.x, m.z), z + dz)
@@ -301,80 +234,21 @@ function shadow(scene: T.Scene) {
     const { x, z, heading } = at
     const a = 0.7 * Math.sin(heading),
       b = 0.7 * Math.cos(heading)
-    disk.position.set(x + 0.09 + lift * 0.4, floorY(x, z) + 0.025, z + 0.04 + lift * 0.17)
+    disk.position.set(x + 0.09 + lift * 0.4, at.ground + 0.047, z + 0.04 + lift * 0.17)
     disk.rotation.set(
-      Math.atan((floorY(x + a, z - b) - floorY(x - a, z + b)) / 1.4),
+      Math.atan((at.surface(x + a, z - b) - at.surface(x - a, z + b)) / 1.4),
       -heading,
-      Math.atan((floorY(x + b, z + a) - floorY(x - b, z - a)) / 1.4),
+      Math.atan((at.surface(x + b, z + a) - at.surface(x - b, z - a)) / 1.4),
       'YXZ'
     )
+    disk.visible = lift < 3.4 && !at.seated
     disk.material.uniforms.light.value = 0.41 - lift * 0.12
-  }
-}
-
-function trail(scene: T.Scene, color: number) {
-  // Retain actual tracks for a full turn and a second pass over the drawing.
-  const count = 640,
-    mesh = new T.PlaneGeometry(1, 1, 1, count - 1)
-  const pos = mesh.getAttribute('position')
-  const shade = new T.BufferAttribute(new Float32Array(2 * count), 1)
-  mesh.setAttribute('tint', shade)
-  const path = new T.Mesh(
-    mesh,
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-      uniforms: { ink: { value: new T.Color(color) } },
-      vertexShader: `
-      varying float u,v,a;attribute float tint;
-      void main(){
-        u=uv.x*2.-1.;
-        v=uv.y;
-        a=tint;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-      fragmentShader: `
-      varying float u,v,a;uniform vec3 ink;
-      void main(){
-        if(a<.6)discard;
-        float line=1.-smoothstep(.042,.16,abs(abs(u)-.58));
-        float flare=1.-smoothstep(.0,.022,1.-v);
-        gl_FragColor=vec4(mix(ink,vec3(1.,.94,.72),flare*.78),
-          (.19+.55*line)*smoothstep(.0,.38,v)*(1.-smoothstep(.75,1.,abs(u))));
-      }`
-    })
-  )
-  path.frustumCulled = false
-  scene.add(path)
-  let x0 = 0,
-    z0 = 0,
-    rows = 0
-  return (at: Pose, air: boolean) => {
-    const { x, z, heading } = at
-    if (rows && Math.hypot(x - x0, z - z0) < 0.31) return
-    x0 = x
-    z0 = z
-    pos.array.copyWithin(6, 0, pos.array.length - 6)
-    shade.array.copyWithin(2, 0, shade.array.length - 2)
-    const s = Math.sin(heading),
-      c = Math.cos(heading)
-    for (let i = 0; i < 2; i++) {
-      const d = (i - 0.5) * 0.78
-      const a = x - 0.77 * s + c * d,
-        b = z + 0.77 * c + s * d
-      pos.setXYZ(i, a, floorY(a, b) + 0.023, b)
-      shade.setX(i, air ? 0 : 1)
-    }
-    pos.needsUpdate = shade.needsUpdate = true
-    rows = Math.min(count, rows + 1)
-    mesh.setDrawRange(0, (rows - 1) * 6)
   }
 }
 
 function powder(scene: T.Scene, model: MeadowPlay) {
   const rand = random(17),
-    n = 1100
+    n = 1650
   const g = new T.BufferGeometry(),
     point = new T.BufferAttribute(new Float32Array(n * 3), 3),
     scale = new T.BufferAttribute(new Float32Array(n), 1)
@@ -409,19 +283,36 @@ function powder(scene: T.Scene, model: MeadowPlay) {
     dust.material.uniforms.pixels.value = pixels
     const t = model.run.time
     let j = 0
-    for (const m of model.marks) {
-      const age = t - m.hit
+    const ball = model.ball
+    if (ball.broken && t - ball.burstAt < 1.13) {
+      for (let k = 0; k < 555; k++) {
+        const [a, b, c, d] = grains[1000 + k]
+        const age = t - ball.burstAt - a * 0.085
+        if (age < 0 || age > 1) continue
+        const wide = (1.17 + 5.3 * age) * b
+        const x = ball.x + wide * Math.cos(c * tau)
+        const z = ball.z + wide * Math.sin(c * tau) - age * 4.42
+        const y = ball.y + 2.16 * d - 1.41 + age * (3.21 * d - 6.8 * age)
+        if (y < floorY(x, z)) continue
+        point.setXYZ(j, x, y, z)
+        scale.setX(j++, (0.08 + 0.54 * a) * (1 - age) ** 2)
+      }
+    }
+    for (const m of [...model.park.snowmen, ...model.park.branches]) {
+      const branch = 'tree' in m
+      const age = t - (branch ? m.tree.hit + shakeTime : m.hit)
       if (age > 1.15 || j >= 500) continue
-      const x = model.chuan.x + wrap(m.x - model.chuan.x),
-        z = model.chuan.z + wrap(m.z - model.chuan.z)
+      const x = m.x,
+        z = m.z
+      const y = floorY(x, z)
       for (let k = 0; k < 250; k++) {
         const [a, b, c, d] = grains[k]
-        const u = age - a * 0.23
+        const u = age - a * (branch ? 0.107 : 0.23)
         if (u < 0) continue
-        const h = m.snowman ? u * (4 * b - 6 * u) : 1.66 + 2 * b - 6 * u * u
+        const h = branch ? driftHeight(u + shakeTime) + b - 0.67 : u * (4 * b - 6 * u)
         if (h < 0) continue
-        const radius = (0.4 + 2.3 * u) * d + 0.1
-        point.setXYZ(j, x + radius * Math.cos(c * tau), floorY(x, z) + h, z + radius * Math.sin(c * tau))
+        const radius = (branch ? 0.87 + u * 1.44 : 0.4 + 2.3 * u) * d + 0.1
+        point.setXYZ(j, x + radius * Math.cos(c * tau), y + h, z + radius * Math.sin(c * tau))
         scale.setX(j++, (0.08 + 0.52 * d ** 3) * (1 - u))
       }
     }
@@ -433,20 +324,20 @@ function powder(scene: T.Scene, model: MeadowPlay) {
         cos = Math.cos(at.heading)
       // A few of the clumps that hit a skier tumble over the shoulders,
       // carrying forward until they drop behind the tips.
-      if (side === model.dustOn && t - model.dustAt < 0.95) {
+      if (t - at.buriedAt < 0.95) {
         for (let k = 0; k < 75; k++) {
           const [a, b, c, d] = grains[k + 890]
-          const u = t - model.dustAt - a * 0.18
+          const u = t - at.buriedAt - a * 0.18
           if (u < 0 || u > 0.72) continue
           const across = (c - 0.5) * (0.9 + 1.7 * u),
             behind = -0.6 + 5 * u * u
           const x = at.x + across * cos - behind * sin,
             z = at.z + across * sin + behind * cos
-          point.setXYZ(j, x, floorY(at.x, at.z) + r.lift + 2.13 + 0.53 * b - 5 * u * u, z)
+          point.setXYZ(j, x, at.y + 2.13 + 0.53 * b - 5 * u * u, z)
           scale.setX(j++, (0.054 + 0.25 * d ** 3) * (1 - u / 0.72))
         }
       }
-      if (r.airDuration) continue
+      if (r.airDuration || at.seated || r.speed < 1) continue
       const spray = 1 + Math.abs(r.lean) * 1.5 + 2 * r.landing
       for (let k = 0; k < 135; k++) {
         const [a, b, c, d] = grains[k + 670]
@@ -455,7 +346,7 @@ function powder(scene: T.Scene, model: MeadowPlay) {
         const behind = 0.59 + age * 0.27 * r.speed
         const x = at.x + across * cos - behind * sin,
           z = at.z + across * sin + behind * cos
-        point.setXYZ(j, x, floorY(x, z) + 0.06 + age * (1 - age) * c * spray, z)
+        point.setXYZ(j, x, at.surface(x, z) + 0.06 + age * (1 - age) * c * spray, z)
         scale.setX(j++, (0.025 + 0.12 * d * spray) * (1 - age))
       }
     }
@@ -464,28 +355,28 @@ function powder(scene: T.Scene, model: MeadowPlay) {
   }
 }
 
-export function meadow(
-  renderer: T.WebGLRenderer,
-  sky: T.Texture,
-  trees: T.Texture,
-  action: (cue: Change, run: Run) => void
-) {
+export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Texture, action: MeadowAction) {
   const model = new MeadowPlay(action)
   const { run } = model
   const scene = new T.Scene(),
-    view = new T.PerspectiveCamera(56, 1, 0.06, 1000)
+    view = new T.PerspectiveCamera(56, 1, 1.2, 1000)
   const post = vignette(),
     world = landscape(sky)
   const mat = enamel(),
     fabric = enamel(true)
   const a = skier(true, fabric),
     b = skier(false, fabric)
-  const { surface, imprint } = meadowFloor(model.marks)
-  scene.add(world.stage, surface, a.root, b.root)
+  const { imprint, shadow: ballShade } = meadowFloor(scene, model.marks)
+  const ballArt = snowChute(scene, mat, model, ballShade)
+  scene.add(world.stage, a.root, b.root)
+  landmarks(scene, mat)
+  const tracks = crossing(scene, mat, model)
+  const chairs = parkLift(scene, mat, model)
+  const branches = lowSpruce(scene, mat, model.park.branches)
   const grove = forest(scene, model, trees),
     friends = visitors(scene, model, mat, a, b)
   const flakes = powder(scene, model)
-  const toss = snowFan(scene, a, b),
+  const toss = fieldFans(scene, model.duel),
     fit = pairFraming()
   const trailA = trail(scene, 0x328bd8),
     trailB = trail(scene, 0xed7826)
@@ -498,17 +389,25 @@ export function meadow(
     return object
   })
   const look = new T.Vector3()
+  let lowMotion = false
   function body(person: Rider, at: Pose, blue: boolean) {
     const r = blue ? run.blue : run.orange
     const { x, z, heading } = at
     const a = 0.7 * Math.sin(heading),
       b = 0.7 * Math.cos(heading)
-    const pitch = Math.atan((floorY(x + a, z - b) - floorY(x - a, z + b)) / 1.4)
-    const air = Math.sin((Math.PI * r.airTime) / (r.airDuration || 1))
+    const pitch = Math.atan((at.surface(x + a, z - b) - at.surface(x - a, z + b)) / 1.4)
+    const air = Math.max(0, Math.sin((Math.PI * r.airTime) / (r.airDuration || 1)))
     const side = blue ? 1 : -1
-    person.root.position.set(x, floorY(x, z) + r.lift + 0.019, z)
-    person.root.rotation.set(pitch * (1 - air) - air * 0.14, -heading + air * 0.33 * side, 0, 'YXZ')
-    const age = run.time - model.dustAt,
+    person.root.position.set(x, at.y + 0.019, z)
+    const bank = Math.atan((at.surface(x + b, z + a) - at.surface(x - b, z - a)) / 1.4)
+    const grounded = (1 - air) * (1 - at.seated)
+    person.root.rotation.set(
+      pitch * grounded + r.pitch * air * 0.5,
+      -heading + (lowMotion ? 0 : r.spin) + air * 0.28 * side,
+      bank * grounded,
+      'YXZ'
+    )
+    const age = run.time - at.buriedAt,
       dust = smooth(age, 0.11, 0.27) * (1 - smooth(age, 0.31, 0.63))
     person.pose(
       run,
@@ -516,18 +415,29 @@ export function meadow(
       side * (0.35 + 0.53 * air + 0.35 * Math.sin(run.time * 2)),
       air,
       0,
-      model.dustOn === side ? dust * 0.45 : 0
+      Math.max(at.impact * 0.32, dust * 0.55),
+      0,
+      undefined,
+      blue,
+      at
     )
   }
   function tick(dt: number, input: Input) {
     model.tick(dt, input)
+    if (model.lift.riding) return
     trailA(model.chuan, !!run.blue.airDuration)
     trailB(model.xiao, !!run.orange.airDuration)
   }
   let last = 0
+  let restAngle = 0,
+    restSign = 1,
+    sideView = 0,
+    anticipate = 0
+  const railView = new T.Vector3()
   function draw(aspect: number, low: boolean) {
     const { chuan: me, xiao: pal } = model
     const t = run.time
+    lowMotion = low
     const width = renderer.domElement.width,
       height = renderer.domElement.height
     if (post.target.width !== width || post.target.height !== height) post.resize(width, height)
@@ -536,52 +446,162 @@ export function meadow(
     view.aspect = aspect
     const narrow = clamp(1.5 - aspect, 0, 1)
     const circle = low ? 0 : model.circle
-    const h = low ? me.heading : model.cameraHeading
+    if (!me.rest) restSign = Math.sign(run.orange.x * run.gap) || 1
+    restAngle = mix(
+      restAngle,
+      me.rest ? restSign * (low ? 0.38 : 0.93) : 0,
+      1 - Math.exp(-dt * (me.rest ? 1.45 : 4.8))
+    )
+    const h = model.cameraHeading - restAngle
     const right = Math.cos(h),
       forward = Math.sin(h)
-    const dist = mix(6.3 + narrow * 3.2, 2.5, circle)
-    const midX = mix(mix(me.x, pal.x, 0.47), me.x + Math.cos(me.heading) * model.radius, circle),
-      midZ = mix(mix(me.z, pal.z, 0.47), me.z + Math.sin(me.heading) * model.radius, circle)
-    const y = floorY(midX, midZ)
-    const air = run.blue.lift
+    const dist = mix(6.3 + narrow * 3.2, 2.5, circle) + Math.abs(restAngle)
+    const near = (1 - smooth(distance(me, pal), 7.4, 14)) * (1 - smooth(Math.abs(me.y - pal.y), 3.2, 7))
+    const midX = mix(mix(me.x, pal.x, 0.43 * near), me.x + Math.cos(me.heading) * model.radius, circle),
+      midZ = mix(mix(me.z, pal.z, 0.43 * near), me.z + Math.sin(me.heading) * model.radius, circle)
+    const y = me.y
+    const air = smooth(run.blue.lift, 0.2, 2.3)
+    const jump = me.airborne && me.jump === 'roof'
+    const over =
+      !low && jump
+        ? smooth(run.blue.airTime, 0, 0.5) * smooth(run.blue.airDuration - run.blue.airTime, 0.04, 0.85)
+        : 0
+    // Low route: let the other skier cross the sky above the train. We
+    // keep looking down the trail and ease back before reaching the arch.
+    const glance =
+      smooth(pal.y - y, 8, 15) *
+      smooth(me.s, roof.eave - 32, roof.eave - 8) *
+      (1 - smooth(me.s, rail.s - 3, rail.s + 10)) *
+      smooth(right, 0.5, 0.92) *
+      (1 - smooth(Math.abs(me.x - pal.x), 23, 35)) *
+      (1 - circle)
+    const aside = clamp(pal.x - me.x, -21, 21)
+    const chase = near * clamp(-run.gap - 2, 0, 6) * 0.7 * (1 - circle)
+    const far = dist + over * 3 + glance * (3.9 + narrow * 5.8) + chase
+    const aheadY = me.onRoof || me.airborne ? y : floorY(me.x + forward * 5, me.z - right * 5)
+    const tilt = clamp((aheadY - y) / 5, -0.39, 0.27)
+    const gapPeek = low
+      ? 0
+      : me.onRoof
+        ? smooth(me.s, roof.eave - 18, roof.eave)
+        : jump
+          ? 1 - smooth(run.blue.airTime, 0, 0.5)
+          : 0
     const crane = ((Math.abs(model.radius) + 5.3) * 1.93 * circle) / Math.min(aspect * 1.12, 1)
-    const offset = 1.05 * (1 - circle)
+    const occlusion = smooth(Math.abs(run.gap), 0.95, 3.3) * (1 - smooth(Math.abs(run.orange.x), 0.9, 2.8))
+    const offset = (0.64 + 1.54 * occlusion * near) * (1 - circle)
     view.position.set(
-      midX - forward * dist + right * offset,
-      y + 2.5 + air * 0.39 + crane,
-      midZ + right * dist + forward * offset
+      midX - forward * far + right * (offset + over * 2.8) - glance * aside * (0.24 + 0.53 * narrow),
+      y +
+        2.75 +
+        0.48 * occlusion * near +
+        crane +
+        over * 3.6 +
+        gapPeek * 1.5 -
+        tilt * dist -
+        0.48 * air -
+        0.84 * glance,
+      midZ + right * far + forward * (offset + over * 2.8)
     )
     look.set(
-      midX + forward * 2 * (1 - circle) + right * offset * 0.85,
-      y + 1 + air * 0.64,
+      midX + forward * 2 * (1 - circle) + right * offset * 0.85 + glance * aside * (0.29 + 0.14 * narrow),
+      y + 1 + tilt * 1.6 - over * 1.3 - gapPeek * 0.55 + glance * (5.7 + narrow * 2.7),
       midZ - right * 2 * (1 - circle) + forward * offset * 0.85
     )
+    const lift = model.lift
+    const ball = model.ball
+    const clear =
+      right > 0.38 &&
+      (1 - smooth(distance(me, ball), 45, 59)) * (ball.rolling ? 1 : 1 - smooth(t - ball.burstAt, 0.38, 1.16))
+    sideView = mix(
+      sideView,
+      clear ? smooth(ball.s, 302, 317) * (1 - smooth(ball.s, 354, 373)) * clear : 0,
+      1 - Math.exp(-dt * 4.8)
+    )
+    anticipate = mix(
+      anticipate,
+      ball.rolling && ball.s < 294 && right > 0.35 ? 1 - smooth(distance(me, ball), 7, 22) : 0,
+      1 - Math.exp(-dt * 5.4)
+    )
+    if (anticipate > 0.001) {
+      // Keep both sets of tips and the tiny ball clear of the coats.
+      // Stay on the same side until it has rolled out of their reach.
+      const close = anticipate * smooth(me.s, 253, 265) * (low ? 0.55 : 1)
+      view.position.y += 2.17 * anticipate + 1.55 * close
+      view.position.x -= 4.1 * anticipate + 2.6 * close
+      view.position.z -= 3.75 * close
+      look.y -= 0.64 * anticipate
+      look.z -= 0.43 * close
+    }
+    if (!ball.broken && right > 0.5 && !low) {
+      const onLine = 1 - smooth(Math.abs(me.x - ball.x), 0.55, 1.8)
+      view.position.y += (1 - anticipate) * onLine * 1.38 * (1 - smooth(distance(me, ball), 2.4, 9))
+    }
+    if (sideView > 0.001) {
+      view.position.lerp(
+        railView.set(
+          me.x - (low ? 6 : 12) - narrow * 7,
+          y + (low ? 7 : 10) + narrow * 3,
+          me.z + 10.8 + narrow * 4
+        ),
+        sideView
+      )
+      look.lerp(railView.set(me.x + 3.6, y + 0.62, me.z - 0.55), sideView)
+    }
+    const ride = lift.riding
+      ? smooth(lift.phase, 0, 1.22) * (1 - smooth(lift.phase, rideTime - 1.28, rideTime))
+      : 0
+    if (ride) {
+      // Look across the two places, with the last pair of tracks beneath.
+      // The party stays the same size as the clock and roof drift past.
+      const arrival = smooth(lift.travel, 0.954, 0.992)
+      const arc = (low ? -0.66 : -0.78 + 0.55 * Math.sin(lift.travel * Math.PI)) - 0.35 * arrival
+      const radius = 5.48 + 2.15 * narrow
+      view.position.lerp(
+        look.set(
+          (me.x + pal.x) * 0.5 + radius * Math.sin(arc),
+          y + 2.28 + 2.6 * Math.sin(lift.travel * Math.PI) - 0.98 * arrival,
+          me.z + radius * Math.cos(arc)
+        ),
+        ride
+      )
+      look.set(midX, y + 1.05 - 0.42 * ride, midZ - (1 - ride) * 2)
+    }
     view.lookAt(look)
     if (!low) view.rotateZ(-0.056 * run.blue.lean * (1 - circle))
-    view.fov = 53 + 13 * narrow + (low ? 0 : 6 * run.blue.tuck + 3 * run.blue.stomp)
+    view.fov =
+      53 +
+      13 * narrow +
+      (low
+        ? 5
+        : 6 * run.blue.tuck + 3 * run.blue.stomp + glance * (12 + narrow * 6) + over * 4 + 5.7 * sideView)
     view.updateProjectionMatrix()
     body(a, me, true)
     body(b, pal, false)
     shadowA(me, run.blue.lift)
     shadowB(pal, run.orange.lift)
-    fit(view, a, b, dt, 1)
-    surface.position.set(Math.round(midX), 0, Math.round(midZ))
+    fit(view, a, b, dt, near * (1 - circle) * (1 - ride))
+    view.position.y = Math.max(view.position.y, floorY(view.position.x, view.position.z) + 1.15)
     world.sky.position.copy(view.position)
     world.light.value = 0.13
     grove(me.x, me.z)
-    friends(me.x, me.z)
+    friends()
+    tracks()
+    chairs()
+    branches(me.x, me.z, t, h)
+    ballArt()
     for (let j = 0; j < balloons.length; j++) {
       const flight = balloons[j]
-      const angle = -0.21 + j * 2.38 + t * 0.014
+      const angle = -0.74 + j * 2.38 + t * 0.008
       flight.position.set(
-        midX + Math.sin(angle) * (63 + 17 * j),
-        14 + j * 5 + 1.85 * Math.sin(t * 0.34 + j),
-        midZ - Math.cos(angle) * (63 + 17 * j)
+        Math.sin(angle) * (82 + 17 * j),
+        51 + j * 5 + 1.85 * Math.sin(t * 0.34 + j),
+        -92 - j * 174 - Math.cos(angle) * 47
       )
       flight.rotation.z = 0.039 * Math.sin(t * 0.55 + j)
     }
     flakes(height)
-    toss(run, view, height)
+    toss(t, height / (2 * Math.tan((view.fov * Math.PI) / 360)))
     const u = post.u
     u.era.value = 1
     u.sunset.value = 0.56
@@ -589,7 +609,7 @@ export function meadow(
     u.speed.value = low ? 0 : run.blue.tuck * 0.4
     u.glow.value = air * 0.25
     u.travel.value = run.blue.s
-    u.powder.value = low || run.prank.result !== 'hit' ? 0 : run.prank.flinch
+    u.powder.value = low ? 0 : Math.max(me.gesture.flinch, me.recovery)
     renderer.setRenderTarget(post.target)
     renderer.render(scene, view)
     renderer.setRenderTarget(null)
@@ -616,6 +636,8 @@ export function meadow(
   return {
     run,
     tick,
+    resetControls: () => model.resetControls(),
+    cancelTuck: () => model.cancelTuck(),
     draw,
     dispose,
     get hint() {

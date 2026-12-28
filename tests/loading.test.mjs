@@ -56,3 +56,32 @@ test('封面不取剧情图，重滑复用进行中的解码，分批备齐各�
   assert.ok(urls.every((url) => url.endsWith('.webp')))
   assert.equal(slides.frames.eyes.src, slides.frames.resolve.src)
 })
+
+test('雪原等待动作声解码，再试只取失败的那一份，不重复加载已备好的声音', async (t) => {
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true }
+  })
+  t.after(() => vite.close())
+  const { Score } = await vite.ssrLoadModule('/src/sound.ts')
+  const music = new Score()
+  music.ac = { decodeAudioData: async (bytes) => bytes }
+  const requests = new Map()
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (url) => {
+    const count = requests.get(url) || 0
+    requests.set(url, count + 1)
+    return new Response('sample', { status: url.includes('snow_glove') && !count ? 503 : 200 })
+  }
+  const first = music.prepareField()
+  const second = music.prepareField()
+  await assert.rejects(first, /snow_glove/)
+  await assert.rejects(second, /snow_glove/)
+  await music.prepareField()
+  assert.ok(requests.size > 9)
+  for (const [url, count] of requests) assert.equal(count, url.includes('snow_glove') ? 2 : 1)
+})

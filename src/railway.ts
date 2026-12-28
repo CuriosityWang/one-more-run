@@ -228,7 +228,8 @@ function plume() {
 // A row of passengers sits just behind the warm window frames. When the
 // whistle blows their mittens rise in sequence, from engine to last coach.
 function passengers(paint: T.Material) {
-  const crowd = new Paint(), arm = new Paint()
+  const crowd = new Paint(),
+    arm = new Paint()
   const seats: number[] = []
   for (let j = 0; j < 3; j++) {
     const car = -8.18 - 8.82 * j
@@ -265,11 +266,8 @@ function passengers(paint: T.Material) {
   }
 }
 
-export function railway(paint: T.Material) {
-  const group = new T.Group(),
-    rolling = new T.Group()
-  group.position.set(mid, deck, -station)
-  const bridge = viaduct().draw(paint)
+export function steamTrain(paint: T.Material) {
+  const rolling = new T.Group()
   const body = train().draw(paint)
   const steam = plume()
   const crowd = passengers(paint)
@@ -288,14 +286,9 @@ export function railway(paint: T.Material) {
   const axle = new T.Matrix4()
   wheels.frustumCulled = false
   rolling.add(body, wheels, rods, steam, crowd.riders, crowd.arms)
-  group.add(bridge, rolling)
   return {
-    group,
-    update(t: number, s: number, relay: boolean) {
-      group.visible = Math.abs(s - station) < 140
-      if (!group.visible) return
-      // Tie the crossing to the descent, keeping the engine in frame even during slow motion.
-      const x = 6.2 + 0.395 * (s - station)
+    group: rolling,
+    move(t: number, x: number, s = station, relay = false) {
       rolling.position.x = x
       crowd.wave(t, s, relay)
       steam.visible = Math.abs(x + stackX) < 24.2
@@ -312,11 +305,30 @@ export function railway(paint: T.Material) {
         : 0
     },
     dispose() {
-      for (const m of [bridge, body, wheels, rods, steam, crowd.riders, crowd.arms]) m.geometry.dispose()
+      for (const m of [body, wheels, rods, steam, crowd.riders, crowd.arms]) m.geometry.dispose()
       steam.material.dispose()
       steam.dispose()
       wheels.dispose()
       crowd.arms.dispose()
+    }
+  }
+}
+
+export function railway(paint: T.Material) {
+  const group = new T.Group()
+  group.position.set(mid, deck, -station)
+  const bridge = viaduct().draw(paint),
+    rolling = steamTrain(paint)
+  group.add(bridge, rolling.group)
+  return {
+    group,
+    update(t: number, s: number, relay: boolean) {
+      group.visible = Math.abs(s - station) < 140
+      if (group.visible) rolling.move(t, 6.2 + 0.395 * (s - station), s, relay)
+    },
+    dispose() {
+      bridge.geometry.dispose()
+      rolling.dispose()
     }
   }
 }

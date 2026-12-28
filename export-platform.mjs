@@ -209,10 +209,10 @@ async function buildReadableGameJs(audioNames) {
   // without altering default physics when values equal defaults.
   body = body
     .replace(
-      'var downhill = { period: 260, grade: -0.252, tree: 135, tear: 9 };',
-      'var downhill = { period: 260, grade: -0.252, tree: cfgNum("grabTreeDistance", 135, 100, 170), tear: 9 };'
+      'downhill = { period: 260, grade: -0.252, tree: 135, tear: 9 };',
+      'downhill = { period: 260, grade: -0.252, tree: cfgNum("grabTreeDistance", 135, 100, 170), tear: 9 };'
     )
-    .replace('var paceScale = 1;', 'var paceScale = cfgNum("paceScale", 1, 0.85, 1.15);')
+    .replace('paceScale = 1;', 'paceScale = cfgNum("paceScale", 1, 0.85, 1.15);')
     .replace(/this\.out\.gain\.value = 0\.76;/g, 'this.out.gain.value = masterVol;')
     .replace(
       /this\.enabled && !this\.paused \? 0\.76 : 0/g,
@@ -319,9 +319,11 @@ async function buildCss() {
 }
 
 function buildReadme(artFiles, audioFiles) {
-  return `# 《再来一次 · One More Run》V4.0「换你先滑」平台复刻与编辑包
+  return `# 《再来一次 · One More Run》V5.0「今天不比赛」平台复刻与编辑包
 
 通关后选择「回到那一年」，在相册挑战自己的雪迹或去雪原玩。主线贴近小满按 Q 或点「扬雪」，落日岭交换领滑可飞越列车，重逢后云桥下方按 G 进入自由雪原。雪原里按 C 保存合影。挑战链接使用 URL 片段，离线可在封面设置里导入 .snow 雪迹。主线胜负规则不适用于相册内的换位赛。
+
+在雪人村抢礼帽，选冰湖或松林去钟楼。右侧可以推雪球，向左上屋顶飞过列车，直走钻桥洞。半管交替压刃可连跳。提前松开俯身，低速滑进湖边长椅旁或山脚缆车候车线，放开方向稍停。按 G 返回刚才的比赛或相册。雪原的新地形、角色动作和交互使用包内已有素材及程序绘制，完整包含在 game.js。
 
 本目录是完全去 Vite 化、可直接运行并直接编辑 JS 的标准静态游戏包（对齐 \`index.html\` + \`style.css\` + \`game.js\` + \`game.config.json\` 结构）。
 

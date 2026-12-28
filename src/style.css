@@ -993,6 +993,24 @@ h2 {
   color: var(--cream);
   border-radius: 2em;
 }
+#load-field {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: #102d458f;
+  color: var(--cream);
+}
+#load-field button {
+  min-height: 44px;
+}
+#cancel-field {
+  color: var(--cream);
+}
 #error {
   position: absolute;
   inset: 34% 14% auto;
@@ -1486,11 +1504,11 @@ h2 {
 }
 #field-action {
   top: max(5vh, env(safe-area-inset-top));
-  left: var(--pad);
+  left: max(var(--pad), env(safe-area-inset-left));
 }
 #app[data-touch] #flurry-action {
   right: auto;
-  left: var(--pad);
+  left: max(var(--pad), env(safe-area-inset-left));
   min-height: 60px;
   bottom: max(6vh, env(safe-area-inset-bottom));
 }
@@ -1620,8 +1638,12 @@ h2 {
 #field-photo {
   position: absolute;
   pointer-events: auto;
-  right: calc(var(--pad) + 116px);
+  right: calc(max(var(--pad), env(safe-area-inset-right)) + 114px);
   top: max(env(safe-area-inset-top), 4.45vh);
+}
+#app[data-scene='meadow'] :is(#tools .orb, #field-photo, #close) {
+  min-width: 44px;
+  min-height: 44px;
 }
 #app:not([data-touch]) #hud:has(#grip.latched:not([hidden])) #hint {
   bottom: calc(7vh + 60px);
@@ -1631,9 +1653,8 @@ h2 {
 }
 @media (max-width: 520px) {
   #field-photo {
-    right: calc(var(--pad) + 105px);
-    width: 39px;
-    height: 39px;
+    right: calc(max(var(--pad), env(safe-area-inset-right)) + 106px);
+    top: max(3.65vh, env(safe-area-inset-top));
   }
   #field-action {
     font-size: 13px;

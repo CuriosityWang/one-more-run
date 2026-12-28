@@ -20,6 +20,13 @@ await build({
   plugins: [
     {
       name: 'first-slope',
+      // A failed ES module remains in the page's module map. Give each
+      // real retry a fresh identity without changing the HTTP cache key.
+      renderDynamicImport({ targetModuleId }) {
+        if (targetModuleId?.endsWith('/src/meadow.ts')) {
+          return { left: 'import(', right: ' + "#" + performance.now())' }
+        }
+      },
       transformIndexHtml: {
         order: 'pre',
         handler: (html) =>
@@ -40,6 +47,7 @@ const bundle = await build({
   publicDir: false,
   build: {
     write: false,
+    rollupOptions: { output: { inlineDynamicImports: true } },
     modulePreload: false,
     cssCodeSplit: false,
     assetsInlineLimit: () => true,

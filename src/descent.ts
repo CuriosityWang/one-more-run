@@ -6,8 +6,8 @@ import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
 import { relayScene } from './relayScene'
-import { meadow } from './meadow'
-import type { Change } from './race'
+import type { meadow } from './meadow'
+import type { MeadowAction } from './meadowPlay'
 import { snowFan } from './snowFan'
 import type { Run, Skier } from './race'
 import {
@@ -1156,8 +1156,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     project()
   }
-  function clearing(action: (e: Change, r: Run) => void) {
-    return meadow(renderer, sky, evergreen, action)
+  function clearing(create: typeof meadow, action: MeadowAction) {
+    return create(renderer, sky, evergreen, action)
   }
   return { resize, begin, draw, memorial, reunion, clearing }
 }

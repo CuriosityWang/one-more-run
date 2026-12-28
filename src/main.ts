@@ -65,6 +65,9 @@ let tuckDown = false,
   tuckUp = false
 let pressing = false,
   buffering = false
+let tuckFinger: number | undefined
+let pendingField: symbol | undefined
+let fieldCode: Promise<typeof import('./meadow')> | undefined
 let drag: { id: number; lastX: number; target: number } | undefined
 type Effect = 'fog' | 'dim' | Chapter['effect']
 let cue: Chapter | undefined
@@ -217,6 +220,8 @@ function sound() {
 function clearInput() {
   keys.clear()
   drag = undefined
+  field?.resetControls()
+  tuckFinger = undefined
   pressing = false
   tuckDown = tuckUp = false
   gripping = playSnow = false
@@ -270,27 +275,57 @@ function playAsFriend(tape: GhostTape) {
   )
 }
 
+function closeLoading() {
+  pendingField = undefined
+  buffering = false
+  el('load-field').hidden = true
+  clearInput()
+}
+
 function enterField(standalone: boolean) {
-  if (transition || paused || field) return
+  if (transition || paused || field || buffering) return
+  clearInput()
+  const screen = el('load-field'),
+    text = screen.querySelector('output')!,
+    retry = el('retry-field')
+  buffering = true
+  screen.hidden = text.hidden = false
+  retry.hidden = true
+  el('cancel-field').onclick = closeLoading
+  const request = Symbol()
+  fieldCode ??= import('./meadow').catch((error) => {
+    fieldCode = undefined
+    throw error
+  })
+  pendingField = request
+  void Promise.all([fieldCode, music.prepareField()]).then(
+    ([{ meadow }]) => {
+      if (pendingField !== request) return
+      closeLoading()
+      startField(standalone, meadow)
+    },
+    (error) => {
+      if (pendingField !== request) return
+      console.error('雪原加载失败', error)
+      text.hidden = true
+      retry.hidden = false
+      retry.onclick = () => {
+        closeLoading()
+        enterField(standalone)
+      }
+    }
+  )
+}
+
+function startField(standalone: boolean, create: typeof import('./meadow').meadow) {
   freePlay = standalone
   cut(
     () => {
       clearInput()
-      field = world.clearing((e, r) => music.action(e, r))
+      field = world.clearing(create, (e, r, pan, weight) => music.meadow(e, r, pan, weight))
       showMode('race', 'meadow')
-      music.preload(
-        'bow',
-        'horn',
-        'cello',
-        'ski_air',
-        'ski_landing',
-        'snow_fan',
-        'snow_glove',
-        'laugh_warm',
-        'laugh_kid'
-      )
       music.stopSpeech()
-      music.play('return')
+      music.enterField(standalone)
       drawField(0)
     },
     'sunset',
@@ -298,16 +333,21 @@ function enterField(standalone: boolean) {
   )
 }
 
+function disposeField() {
+  if (!field) return
+  field.dispose()
+  field = undefined
+  music.leaveField()
+  clearInput()
+}
 function leaveField() {
   if (!field || paused || transition) return
   cut(
     () => {
-      field!.dispose()
-      field = undefined
-      if (freePlay) book.page()
+      disposeField()
+      if (freePlay) showAlbum()
       else {
         leftMeadow = true
-        clearInput()
         showMode('race', 'memories')
         updateHUD()
         world.draw(run, 0, false)
@@ -321,7 +361,7 @@ function leaveField() {
 function takePhoto() {
   if (!field || paused || transition) return
   field.draw(play.width / play.height, reduced)
-  printCard(play, '无尽雪原')
+  printCard(play, '今天不比赛')
   if (!reduced) el('field-photo').animate([{ opacity: 0.3 }, { opacity: 1 }], 350)
 }
 
@@ -955,13 +995,13 @@ function boot() {
   el('post-plain').onclick = () => enterField(true)
   exit.onclick = () => (field ? leaveField() : enterField(false))
   flurry.onpointerdown = (e) => {
-    if (e.button === 0) {
+    if (e.button === 0 && !transition && !paused && !buffering && !flurry.disabled) {
       e.preventDefault()
       playSnow = true
     }
   }
   flurry.onclick = (e) => {
-    if (!e.detail) playSnow = true
+    if (!e.detail && !transition && !paused && !buffering) playSnow = true
   }
   audioSwitch.onchange = sound
   screenSwitch.onchange = fullscreen
@@ -986,8 +1026,7 @@ function boot() {
     dialog(false)
     cut(
       () => {
-        field?.dispose()
-        field = undefined
+        disposeField()
         title()
       },
       'dim',
@@ -1014,18 +1053,35 @@ function boot() {
     gripping = false
   }
   tuck.onpointerdown = (e) => {
-    if (paused || (mode !== 'race' && !(mode === 'story' && canRespond(photo, photoTime)))) return
+    if (
+      paused ||
+      buffering ||
+      transition ||
+      pressing ||
+      e.button !== 0 ||
+      (mode !== 'race' && !(mode === 'story' && canRespond(photo, photoTime)))
+    )
+      return
     tuck.setPointerCapture(e.pointerId)
+    tuckFinger = e.pointerId
     if (!keyHeld()) tuckDown = true
     pressing = true
     respond()
   }
-  tuck.onlostpointercapture = () => {
+  tuck.onpointerup = (e) => {
+    if (e.pointerId !== tuckFinger) return
     if (pressing && !keys.has('Space')) tuckUp = true
+    tuckFinger = undefined
     pressing = false
   }
+  tuck.onpointercancel = tuck.onlostpointercapture = (e) => {
+    if (e.pointerId !== tuckFinger) return
+    tuckFinger = undefined
+    pressing = tuckUp = tuckDown = false
+    field?.cancelTuck()
+  }
   play.onpointerdown = (e) => {
-    if (mode !== 'race' || paused || transition || drag || e.button !== 0) return
+    if (mode !== 'race' || paused || transition || buffering || drag || e.button !== 0) return
     play.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, lastX: e.clientX, target: field ? 0 : run.blue.x }
   }
@@ -1033,17 +1089,25 @@ function boot() {
     if (drag?.id !== e.pointerId) return
     // Discard excess drag at the snowbank so reversing a finger immediately
     // moves the target back onto the piste, including the narrow night run.
-    const delta = ((e.clientX - drag.lastX) * 24) / Math.min(innerWidth, 730)
+    const dx = e.clientX - drag.lastX
+    const delta =
+      field && touch
+        ? (dx * 5.6) / clamp(0.18 * Math.min(innerWidth, innerHeight), 52, 110)
+        : (dx * 24) / Math.min(innerWidth, 730)
     const limit = field ? 6 : run.steeringLimit
     drag.target = clamp(clamp(drag.target, -limit, limit) + delta, -limit, limit)
     drag.lastX = e.clientX
   }
-  play.onlostpointercapture = () => {
-    drag = undefined
+  play.onlostpointercapture = (e) => {
+    if (drag?.id === e.pointerId) drag = undefined
   }
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const k = e.code
+    if (pendingField) {
+      if (k === 'Escape' || (k === 'KeyG' && !e.repeat)) closeLoading()
+      return
+    }
     if (mode === 'album' && k !== 'KeyM' && k !== 'KeyF') {
       if (k === 'Escape' && !transition) title()
       return
@@ -1060,7 +1124,7 @@ function boot() {
       if (!e.repeat) void fullscreen()
       return
     }
-    if (paused || buffering) return
+    if (paused || buffering || (transition && (field || (mode === 'race' && run?.last)))) return
     if (mode === 'race' && !e.repeat && !transition) {
       if (k === 'KeyQ') playSnow = true
       if (k === 'KeyC') takePhoto()

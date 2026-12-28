@@ -1,4 +1,5 @@
 import { clamp, cliffs, random, smooth } from './course'
+import type { MeadowCue } from './meadowPlay'
 import type { Change, Run } from './race'
 
 import { gripFrames as g } from './grip'
@@ -87,6 +88,7 @@ export class Score {
   private backing!: GainNode
   private underSpeech!: GainNode
   private speaking?: AudioBufferSourceNode
+  private fieldSources?: Set<AudioScheduledSourceNode>
   private song!: GainNode
   private hall!: ConvolverNode
   private noise!: AudioBuffer
@@ -107,7 +109,7 @@ export class Score {
   private master!: GainNode
   private ensemble!: GainNode
   private samples = new Map<string, AudioBuffer>()
-  private requested = new Set<string>()
+  private requested = new Map<string, Promise<void>>()
   private nextBeat = 0
   private nextWood = 0
   private woodIndex = 0
@@ -119,19 +121,51 @@ export class Score {
     return !!this.ac && this.enabled
   }
   preload(...families: string[]) {
+    void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
+  }
+  prepareField() {
+    const sounds = [
+      'bow',
+      'horn',
+      'bass',
+      'cello',
+      'ski_air',
+      'ski_landing',
+      'snow_fan',
+      'snow_edge',
+      'snow_glove',
+      'laugh_tease',
+      'laugh_warm',
+      'laugh_kid'
+    ]
+    if (!this.enabled) return this.preload(...sounds)
+    return this.load(sounds)
+  }
+  private load(families: string[]) {
+    const tasks: Promise<void>[] = []
     for (const [path, url] of Object.entries(files)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4)
-      if (!families.includes(name.replace(/\d+$/, '')) || this.requested.has(name)) continue
-      this.requested.add(name)
-      void fetch(url, { priority: 'low' })
-        .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          return response.arrayBuffer()
-        })
-        .then((bytes) => this.ac!.decodeAudioData(bytes))
-        .then((buffer) => this.samples.set(name, buffer))
-        .catch((error) => console.error('声音加载或解码失败', name + '.mp3', error))
+      if (!families.includes(name.replace(/\d+$/, ''))) continue
+      let task = this.requested.get(name)
+      if (!task) {
+        task = fetch(url, { priority: 'low' })
+          .then((response) => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            return response.arrayBuffer()
+          })
+          .then((bytes) => this.ac!.decodeAudioData(bytes))
+          .then((buffer) => {
+            this.samples.set(name, buffer)
+          })
+          .catch((cause) => {
+            this.requested.delete(name)
+            throw new Error(name + '.mp3', { cause })
+          })
+        this.requested.set(name, task)
+      }
+      tasks.push(task)
     }
+    return Promise.all(tasks)
   }
   unlock() {
     if (!this.enabled) return
@@ -341,6 +375,7 @@ export class Score {
       g.gain.linearRampToValueAtTime(volume, start + 0.012)
       g.connect(placement).connect(this.out)
     } else g.connect(name === 'timpani' ? this.song : this.out)
+    this.trackEffect(source)
     source.start(ac.currentTime + delay, offset, duration)
   }
   stopSpeech() {
@@ -367,7 +402,7 @@ export class Score {
     }
     const bed = this.underSpeech.gain
     bed.cancelScheduledValues(t)
-    bed.setTargetAtTime(pan === undefined ? 0.36 : 0.60, t, 0.022)
+    bed.setTargetAtTime(pan === undefined ? 0.36 : 0.6, t, 0.022)
     bed.setTargetAtTime(1, t + length, 0.12)
     if (pan === undefined) source.connect(this.out)
     else {
@@ -415,6 +450,7 @@ export class Score {
       direction.pan.value = pan
       v.connect(direction).connect(bus)
     } else v.connect(bus)
+    this.trackEffect(s)
     s.start(start, this.rnd())
     s.stop(start + seconds)
   }
@@ -656,6 +692,92 @@ export class Score {
       this.sound('snow_glove', counter ? 0.44 : 0.79, 1, 0.2, 0, undefined, to)
     else this.scrape(530, 0.48, 0.77, 0.37, to)
   }
+  // Music and the two continuous wind/edge layers are shared with the
+  // race. Only cut short, locally scheduled effects when leaving the park.
+  enterField(standalone: boolean) {
+    this.fieldSources = new Set()
+    if (standalone) this.play('return')
+  }
+  private trackEffect(source: AudioScheduledSourceNode) {
+    const sources = this.fieldSources
+    if (!sources) return
+    sources.add(source)
+    source.onended = () => sources.delete(source)
+  }
+  leaveField() {
+    for (const source of this.fieldSources!) source.stop()
+    this.fieldSources = undefined
+    if (!this.ac) return
+    const t = this.ac.currentTime
+    this.backing.gain.cancelScheduledValues(t)
+    this.backing.gain.setTargetAtTime(1, t, 0.05)
+    this.song.gain.setTargetAtTime(1.22, t, 0.19)
+    this.carve.gain.setTargetAtTime(0, t, 0.08)
+    this.air.gain.setTargetAtTime(0.04, t, 0.11)
+  }
+  meadow(event: MeadowCue, run: Run, pan = 0, weight = 1) {
+    if (!this.live) return
+    switch (event) {
+      case 'roll':
+        if (weight > 0.51) this.duckBacking(0.64, 0.2)
+        this.scrape([259, 85], 0.32, 1.86 * weight, 0, pan, this.out)
+        this.scrape([820, 315], 0.165, 0.414 * weight, 0.02, pan, this.out)
+        break
+      case 'crack':
+        this.duckBacking(0.62, 0.31)
+        this.scrape(528, 0.1, 0.63, 0, pan, this.out)
+        this.scrape([2730, 845], 0.158, 0.37, 0.028, pan, this.out)
+        break
+      case 'burst':
+        this.duckBacking(0.49, 0.34)
+        this.scrape(97, 0.68, 0.92 * weight, 0, pan, this.out)
+        this.sound('snow_fan', 0.58 * weight, 0.79, 0, 0.12, 0.7, pan)
+        break
+      case 'board':
+      case 'arrive':
+        this.scrape(235, 0.32, 0.47)
+        this.scrape(1410, 0.12, 0.16, 0.065)
+        this.scrape(465, 0.19, 0.19, 0.15)
+        break
+      case 'roller':
+        this.scrape(194, 0.29, 0.36)
+        this.scrape([620, 346], 0.17, 0.161, 0.042, 0.24)
+        break
+      case 'twig':
+        this.scrape([710, 1950], 0.21, 0.19, 0, pan)
+        this.scrape(415, 0.095, 0.26, 0.07, pan)
+        break
+      case 'branch_hit':
+        this.sound('snow_glove', 0.51, 0.92, 0, 0.159, 0.48, pan)
+        this.scrape(186, 0.25, 0.29, 0, pan)
+        break
+      case 'branch_land':
+        this.scrape([397, 93], 0.29, 0.16, 0, pan)
+        break
+      case 'train':
+        this.action('relay_flight', run)
+        break
+      case 'hat_lift':
+        this.scrape([620, 2300], 0.17, 0.18, 0, pan, this.out)
+        break
+      case 'hat_pass':
+        this.scrape([2020, 680], 0.23, 0.14, 0.105, pan, this.out)
+        break
+      case 'hat_land':
+        this.sound('snow_glove', 0.37, 1.28, 0, 0.158, 0.38, pan)
+        break
+      case 'powder_sweep':
+        this.duckBacking(0.64, 0.52)
+        this.sound('snow_edge', 0.38, 1.17, 0, 0.08, 0.54, pan)
+        this.sound('snow_fan', 0.52, 1.08, 0, 0, undefined, { from: pan, to: -pan * 0.23, seconds: 0.35 })
+        break
+      case 'powder_hit':
+        this.sound('snow_glove', 0.72, 1, 0, 0.164, 0.55, pan)
+        break
+      default:
+        this.action(event, run)
+    }
+  }
   action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
@@ -671,13 +793,15 @@ export class Score {
         const ac = this.ac!
         const start = ac.currentTime
         for (const tone of [352, 444, 527]) {
-          const pipe = ac.createOscillator(), volume = ac.createGain()
+          const pipe = ac.createOscillator(),
+            volume = ac.createGain()
           pipe.frequency.setValueAtTime(tone, start)
           pipe.frequency.exponentialRampToValueAtTime(tone * 0.85, start + 0.74)
           volume.gain.setValueAtTime(0, start)
           volume.gain.linearRampToValueAtTime(0.044, start + 0.1)
           volume.gain.exponentialRampToValueAtTime(0.0002, start + 0.89)
           pipe.connect(volume).connect(this.out)
+          this.trackEffect(pipe)
           pipe.start(start)
           pipe.stop(start + 0.9)
         }
@@ -952,6 +1076,9 @@ export class Score {
     if (this.cue === 'burst' || this.cue === 'white' || this.cue === 'stunned' || this.cue === 'vision')
       return
     if (run) {
+      // The same arrangement breathes on the ride up and at the bench.
+      if (this.fieldSources)
+        this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(run.blue.speed, 0.6, 7), t, 0.38)
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
       const touch = run.tension + run.brace * 0.95
