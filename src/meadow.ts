@@ -7,6 +7,7 @@ import { skier } from './skier'
 import { crossing } from './parkCrossing'
 import { parkLift } from './parkLift'
 import { snowChute } from './parkBall'
+import { sharedPole } from './parkTow'
 import { rideTime } from './chairlift'
 import { trail } from './fieldTracks'
 import { fieldFans } from './snowFan'
@@ -368,6 +369,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     b = skier(false, fabric)
   const { imprint, shadow: ballShade } = meadowFloor(scene, model.marks)
   const ballArt = snowChute(scene, mat, model, ballShade)
+  const pole = sharedPole(scene, mat, a, b)
   scene.add(world.stage, a.root, b.root)
   landmarks(scene, mat)
   const tracks = crossing(scene, mat, model)
@@ -508,6 +510,12 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       y + 1 + tilt * 1.6 - over * 1.3 - gapPeek * 0.55 + glance * (5.7 + narrow * 2.7),
       midZ - right * 2 * (1 - circle) + forward * offset * 0.85
     )
+    const sling = model.tow.strength(t)
+    if (sling && !low) {
+      view.position.z += 1.34 * right * sling
+      view.position.x -= 1.34 * forward * sling
+      look.y += (model.tow.lastFlight < 0 ? 1.32 : 0.44) * sling
+    }
     const demo = model.friend.guide.frame * (1 - circle)
     if (demo > 0.001) {
       const reveal = demo * smooth(Math.abs(aside), 3.5, 12)
@@ -594,6 +602,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     view.updateProjectionMatrix()
     body(a, me, true)
     body(b, pal, false)
+    pole(model.tow)
     shadowA(me, run.blue.lift)
     shadowB(pal, run.orange.lift)
     fit(view, a, b, dt, near * (1 - circle) * (1 - ride))
@@ -662,6 +671,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     get nearby() {
       return model.nearby
     },
+    options: model.options,
     get canSpray() {
       return model.canSpray
     }

@@ -721,6 +721,16 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       upper.rotation.x -= 0.1 * buried
     }
     if (field) {
+      if (field.reaching) {
+        const tell = Math.abs(field.reaching)
+        upper.rotation.x = mix(upper.rotation.x, field.lending ? -0.32 : -0.62, tell)
+        upper.rotation.y = mix(
+          upper.rotation.y,
+          -Math.sign(field.reaching) * (field.lending ? 0.72 : 0.23),
+          tell
+        )
+        head.rotation.set(0.06, -field.reaching * (field.lending ? 1.32 : 0.36), 0)
+      }
       if (Math.abs(field.point) > 0.01) {
         upper.rotation.y -= 0.31 * field.point
         head.rotation.y = mix(head.rotation.y, -1.05 * Math.sign(field.point), Math.abs(field.point))
@@ -843,6 +853,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         bone(forearm, elbow, hand)
       }
       stick.scale.z = young ? 1.12 : 1
+      stick.visible = true
       stick.rotation.set(
         -arm.rotation.x - upper.rotation.x - 0.31 + 1.5 * (1 - glide),
         s * (0.142 + grab * 0.36),
@@ -939,6 +950,15 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
         posePole(arm, stick, s, amount, h + 0.53 + 0.14 * Math.sin(t * 6), 0.97, -0.72)
       }
+      if (field && field.reaching * s > 0) {
+        const amount = Math.abs(field.reaching)
+        const hand = axis.copy(stick.position).normalize()
+        const target = folded
+          .set(s * 0.31, -0.08, field.lending ? 0.46 : -0.46)
+          .applyQuaternion(local.copy(upper.quaternion).invert())
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
+        posePole(arm, stick, s, amount, h + 0.1, 0.16, 1)
+      }
       if (seated) {
         arm.rotation.set(0.35 + 0.06 * Math.sin(2 * t), 0.1 * s, s * 0.15)
         stick.rotation.set(-0.08, 0.08 * s, 0.04 * s)
@@ -953,7 +973,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       wave(t, speed, turn)
     }
   }
-  return { root, pose, skis, head }
+  return { root, pose, skis, head, pole: (side: number) => legs[side > 0 ? 0 : 1].stick }
 }
 const slateMetal = 0x586579
 

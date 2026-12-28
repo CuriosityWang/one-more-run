@@ -718,6 +718,15 @@ export class Score {
   meadow(event: MeadowCue, run: Run, pan = 0, weight = 1) {
     if (!this.live) return
     switch (event) {
+      case 'grip_pole':
+        this.sound('snow_glove', 0.54, 1.18, 0, 0.12, 0.41, pan)
+        this.scrape([620, 1620], 0.13, 0.18, 0.025, pan)
+        break
+      case 'sling':
+        this.duckBacking(0.64, 0.27)
+        this.scrape([210, 1330], 0.28, 0.59, 0, pan)
+        this.scrape([780, 2800], 0.49, 0.4, 0.08, pan)
+        break
       case 'roll':
         if (weight > 0.51) this.duckBacking(0.64, 0.2)
         this.scrape([259, 85], 0.32, 1.86 * weight, 0, pan, this.out)

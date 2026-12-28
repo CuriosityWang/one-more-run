@@ -259,7 +259,7 @@ export class Playmate {
     pal.glide(dt, push ? turn : this.avoid(turn), pace, !push && reaction > 0.63, this.park)
   }
 
-  tick(t: number, dt: number, holding: boolean, turns: number, busy: boolean, ball: Snowball) {
+  tick(t: number, dt: number, holding: boolean, turns: number, busy: boolean, ball: Snowball, bend: boolean) {
     const me = this.me,
       pal = this.pal
     this.guide.step(
@@ -279,6 +279,8 @@ export class Playmate {
     const left = acrossNow < 0 ? -1 : 1
     const pace = me.pose.speed
     const goingDown = -me.dz > 0.71
+    const west = bend && me.s < 112 && me.x < -4 && (me.x < -18 || (me.s < 70 && me.x + me.dx * 14 < -17))
+    if (west && this.fork && !busy && !this.reply) this.release(t)
     const age = t - this.started
     if (
       this.trap &&
@@ -418,7 +420,7 @@ export class Playmate {
       d < 15 &&
       (Math.abs(me.x) > 3.2 || Math.abs(me.dx) > 0.18)
     )
-      this.fork = true
+      this.fork = !west
     // When Chuan drifts wide, finish the bend to the clock rather than
     // skating sideways away from the shortcut just to stay beside him.
     if (this.fork && (pal.s >= 248 || (pal.s > 226 && Math.abs(me.x - pal.x) < 9 && -me.dz > 0.86))) {

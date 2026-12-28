@@ -49,13 +49,15 @@ export class FieldSkier {
   guardSide = 0
   waving = 0
   point = 0
+  reaching = 0
+  lending = false
   rest = false
   seated = 0
   seatSide = 0
   impact = 0
   private velocityY = 0
   onRoof = false
-  jump: 'flat' | 'kicker' | 'roof' | 'wall' | 'drop' = 'flat'
+  jump: 'flat' | 'kicker' | 'roof' | 'wall' | 'drop' | 'tow' = 'flat'
   private releasedAt = -10
   private freeToSpin = false
   private turning = false
@@ -175,6 +177,9 @@ export class FieldSkier {
     this.spinBrake = 0
     const forward = -this.dz * a.speed
     switch (kind) {
+      case 'tow':
+        this.velocityY = 8.35
+        break
       case 'flat': {
         // On an incline the incoming vertical velocity follows the snow.
         const distance = a.speed * 1.31
