@@ -889,6 +889,30 @@ h2 {
 #sheet .go {
   font-size: 17px;
 }
+#app:not([data-scene='meadow']) #outings {
+  display: none;
+}
+#outings {
+  margin: -12px auto 12px;
+  font-size: 14px;
+  touch-action: pan-y;
+}
+#outings summary {
+  color: #a34221;
+  cursor: pointer;
+  line-height: 44px;
+}
+#outings p {
+  text-align: left;
+  margin: 0.7em 0;
+  line-height: 1.62;
+}
+#outings b {
+  color: #0a5880;
+}
+#sheet {
+  touch-action: pan-y;
+}
 #pauseLinks {
   margin-top: 20px;
   display: flex;

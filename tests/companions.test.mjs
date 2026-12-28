@@ -329,3 +329,63 @@ test('跷板少一人、站同侧或有人已腾空，都不能隔空压出奖�
     assert.ok(!d.launched && d.at < 0 && !a.airborne)
   }
 })
+
+test('C03　同一入口按候车位置换晨光、夜色。完整乘车和跳过都能直出，不再撞顶站塔柱', () => {
+  for (const hz of rates)
+    for (const side of [-1, 1])
+      for (const skip of [true, false])
+        for (const x of [18.6, 22, 25.5]) {
+          const { f, a, b, go } = play(hz, x, 586, side * 2.5, 0, 8.2)
+          f.friend.lane = side
+          let board = false,
+            arrived = false,
+            impact = 0
+          for (let i = 0; i < hz * 20; i++) {
+            go(0, skip && f.lift.phase > 1 && f.lift.riding)
+            board ||= f.lift.riding
+            if (!board || f.lift.riding) continue
+            arrived = true
+            assert.equal(f.park.light, x < 20 ? 'dawn' : 'night')
+            assert.ok(-a.dz > 0.98 && !a.airborne, [hz, side, x, a.s, a.x])
+            impact = Math.max(impact, a.impact)
+            if (a.s > 27) break
+          }
+          assert.ok(board && arrived && a.s > 27)
+          assert.equal(impact, 0)
+        }
+})
+test('C03　光景改变可选的西岸，不改主路、季节以外的判定或碰撞体', () => {
+  const laps = ['sunset', 'night', 'dawn'].map((light) => {
+    const { f, a, b, go } = play(60)
+    f.park.light = light
+    const trace = []
+    for (let i = 0; i < 16 * 60; i++) {
+      go(0, true)
+      if (!(i % 20)) trace.push([a.x, a.s, a.y, a.pose.speed, b.s])
+    }
+    return trace
+  })
+  assert.deepEqual(laps[0], laps[1])
+  assert.deepEqual(laps[1], laps[2])
+  const coast = ['sunset', 'night', 'dawn'].map((light) => {
+    const { f, a, go } = play(60, -41, 124, 2.6, 0, 16)
+    f.park.light = light
+    for (let i = 0; i < 100; i++) go(0, true)
+    return a.s
+  })
+  assert.deepEqual(coast[0], coast[1])
+  assert.ok(coast[2] > coast[0] + 3, coast)
+  const { f: w } = play(60)
+  for (const expected of ['night', 'dawn', 'sunset']) {
+    w.park.nextLap(22)
+    assert.equal(w.park.light, expected)
+  }
+})
+test('C03　鹿只在观景台确实停留后出现，经过、腾空、扬雪时不抢镜', () => {
+  for (const stop of [true, false]) {
+    const { f, a, go } = play(60, -42, 137, 3, 0, 8.2)
+    for (let i = 0; i < 140; i++) go(0, !stop)
+    assert.equal(f.gladeAt > 0, stop)
+    assert.equal(a.rest, stop)
+  }
+})

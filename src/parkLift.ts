@@ -149,6 +149,30 @@ export function parkLift(scene: T.Scene, mat: T.Material, model: MeadowPlay) {
     return hub
   })
   const lane = new Paint()
+  // The two bays use the same symbols as the light on the next ride.
+  for (const sign of [-1, 1]) {
+    const x = station.x + sign * 4.47,
+      y = floorY(station.x, station.z) + 4.73,
+      z = station.z + 3.2
+    lane.box([x, y, z], [1.83, 1.43, 0.18], cream)
+    lane.box([x, y, z + 0.1], [1.66, 1.27, 0.049], 0x244964)
+    if (sign < 0) {
+      lane.oval([x, y, z + 0.15], [0.302, 0.302, 0.05], brass)
+      for (let k = 0; k < 8; k++) {
+        const theta = (Math.PI * k) / 4
+        lane.pole(
+          [x + 0.39 * Math.cos(theta), y + 0.39 * Math.sin(theta), z + 0.17],
+          [x + 0.52 * Math.cos(theta), y + 0.52 * Math.sin(theta), z + 0.17],
+          0.039,
+          cream
+        )
+      }
+    } else {
+      lane.oval([x - 0.08, y, z + 0.158], [0.463, 0.463, 0.04], cream)
+      lane.oval([x + 0.105, y + 0.146, z + 0.216], [0.407, 0.407, 0.026], 0x244964)
+      lane.oval([x + 0.46, y + 0.13, z + 0.27], [0.071, 0.071, 0.041], brass)
+    }
+  }
   for (const s of [-1, 1]) {
     for (let i = 0; i <= 10; i++) {
       const x = station.x + s * 6.23,

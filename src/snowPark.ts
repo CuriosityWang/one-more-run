@@ -44,6 +44,15 @@ export const lake = { x: -17, z: -157, rx: 22, rz: 66 }
 export const lakeDistance = (x: number, z: number) =>
   Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz)
 export const iceAt = (x: number, z: number) => 1 - smooth(lakeDistance(x, z), 0.94, 1.04)
+// A spring freezes in the shadow of the western bank at daybreak.
+// Distance from its centre drives both the ice sheen and the edges.
+export function springLine(s: number) {
+  return -18 - 23 * smooth(s, 68, 123) + 19 * smooth(s, 164, 222)
+}
+export function springDistance(x: number, s: number) {
+  return Math.max(Math.abs(x - springLine(s)), 78 - s, s - 218)
+}
+export type Light = 'sunset' | 'night' | 'dawn'
 export const edgeX = 103
 export const north = 50,
   south = -658
@@ -278,6 +287,19 @@ export function makeMarks() {
 
 export class Park {
   sled?: Spot
+  light: Light = 'sunset'
+  previousLight: Light = 'sunset'
+  nextLap(x: number) {
+    this.previousLight = this.light
+    const cycle = { sunset: 'night', night: 'dawn', dawn: 'sunset' } as const
+    this.light = x < station.x - 2.45 ? 'dawn' : x > station.x + 2.45 ? 'night' : cycle[this.light]
+  }
+  grip(x: number, z: number) {
+    const lake = iceAt(x, z)
+    return this.light === 'dawn' && x < -14 && z < -73 && z > -223
+      ? Math.max(lake, 1 - smooth(springDistance(x, -z), 2.57, 3.65))
+      : lake
+  }
   readonly marks = makeMarks()
   readonly snowmen = this.marks.filter((m) => m.snowman)
   readonly branches: Bough[] = this.marks

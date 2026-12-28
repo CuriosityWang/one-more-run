@@ -114,8 +114,14 @@ export class Chairlift {
       skier.z = mix(start.z, z + 1.8 * stand + 1.24 * Math.sin(turn) - 3.8 * downhill, aboard)
       skier.ground = floorY(skier.x, skier.z)
       skier.y = mix(skier.ground, y, seat)
+      // Angle the final push clear of the first mast. Leaving the seat
+      // parallel to the cable sent the right skier into its support.
+      const runout = skier.seatSide > 0 ? -0.027 : 0.006
       skier.heading = skier.travel =
-        start.heading + angleDelta(facing, start.heading) * aboard - skier.seatSide * turn
+        start.heading +
+        angleDelta(facing, start.heading) * aboard -
+        skier.seatSide * turn +
+        downhill * (runout - 0.038)
       pose.speed = stand * 6 + downhill * 3
       pose.lift = 0
     }

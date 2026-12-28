@@ -9,6 +9,7 @@ import {
   pipe,
   station,
   swings,
+  springDistance,
   tower,
   rail,
   roof,
@@ -107,16 +108,20 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
   const mat = new T.ShaderMaterial({
     uniforms: {
       imprint: { value: imprint },
+      dawn: { value: 0 },
       lake: { value: new T.Vector4(lake.x, lake.z, lake.rx, lake.rz) },
       snowball: { value: new T.Vector3() }
     },
     vertexShader: `
     varying vec3 v, N;
     varying vec2 lane;
+    attribute float stream;
+    varying float frost;
     void main(){
       v=position;
       N=normal;
       lane=uv;
+      frost=stream;
       gl_Position = projectionMatrix * viewMatrix * vec4(v,1.);
     }`,
     fragmentShader: `
@@ -124,6 +129,8 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
     varying vec2 lane;
     uniform sampler2D imprint;
     uniform vec4 lake;
+    uniform float dawn;
+    varying float frost;
     uniform vec3 snowball;
     ${noise}
     void main(){
@@ -138,15 +145,17 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
       c=mix(c,vec3(.42,.612,.87),shade*.72);
       c+=.057*(grain-.46)+.028*(brush(p*2.6)-.52);
       float d=length((p-lake.xy)/lake.zw);
-      if (d<1.1){
+      if (d<1.1 || (dawn>.01 && frost<4.)){
         float edge=d+.018*(brush(p*1.4)-.5)+.042*(ripple-.5);
-        float ice=1.-smoothstep(.952,1.014,edge);
+        float shore=dawn*(1.-smoothstep(2.57,3.65,frost+.22*(ripple-.5)));
+        float ice=max(1.-smoothstep(.952,1.014,edge),shore);
         float streak=brush(p*vec2(1.7,11.)+.9*ripple);
         vec3 lakeColor=mix(vec3(.115,.44,.67),vec3(.55,.84,1.),.45*clouds+.18*streak+.22*ripple);
         float shine=pow(1.-max(.01,dot(normalize(cameraPosition-v),vec3(0.,1.,0.))),4.);
         lakeColor+=shine*vec3(.16,.1,.05)+.22*smoothstep(.80,.99,streak);
         lakeColor+=.14*smoothstep(.64,.95,edge);
         lakeColor-=.17*shade;
+        lakeColor+=shore*vec3(.034,.102,.076);
         float crack=abs(sin(p.y*.26+p.x*.67+brush(.16*p)*7.+ripple*.34));
         lakeColor+=.15*(1.-smoothstep(.004,.028,crack))*step(.55,clouds);
         c=mix(c,lakeColor,ice);
@@ -176,6 +185,8 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
   const xs = [-320, -220, -160, -130, ...Array.from({ length: 225 }, (_, i) => i - 112), 130, 160, 220, 320]
   for (let offset = -120; offset < 760; offset += 80) {
     const g = new T.PlaneGeometry(1, 1, xs.length - 1, 80)
+    const stream = new T.BufferAttribute(new Float32Array(g.attributes.position.count), 1)
+    g.setAttribute('stream', stream)
     const pos = g.getAttribute('position'),
       uv = g.getAttribute('uv')
     for (let k = 0; k <= 80; k++) {
@@ -189,6 +200,7 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
         pos.setXYZ(i, x, floorY(x, -s) + (Math.abs(x) > 120 ? hill : cradle ? -1.24 : 0), -s)
         const lane = s > chute.seed - 17 && s < chute.wall - 5 ? channelOffset(x, s) : 10
         uv.setXY(i, Math.min(1, Math.abs(x - pineLine(s)) / 7), lane)
+        stream.setX(i, Math.min(6, springDistance(x, s)))
       }
     }
     // Row indices run downhill instead of towards +Z.
@@ -201,7 +213,7 @@ export function meadowFloor(scene: T.Scene, marks: Mark[]) {
     g.computeVertexNormals()
     scene.add(new T.Mesh(g, mat))
   }
-  return { imprint, shadow: mat.uniforms.snowball.value }
+  return { imprint, shadow: mat.uniforms.snowball.value, dawn: mat.uniforms.dawn }
 }
 
 function windowPane(p: Paint, x: number, y: number, z: number, w: number, h: number) {

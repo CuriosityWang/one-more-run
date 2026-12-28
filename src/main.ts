@@ -884,6 +884,9 @@ function dialog(open: boolean) {
   el('tools').inert = el('hud').inert = open
   music.pause(open)
   if (open) {
+    const outings = el('outings') as HTMLDetailsElement
+    outings.open = false
+    el('sheet').scrollTop = 0
     el('info').textContent = field ? field.nearby : run.mirror ? run.stage.name + ' · 35 号' : run.stage.name
     el('restart').hidden = !!field
     el('resume').focus({ preventScroll: true })

@@ -8,7 +8,6 @@ import {
   chute,
   edgeX,
   floorY,
-  iceAt,
   north,
   onSwing,
   swings,
@@ -367,7 +366,7 @@ export class FieldSkier {
     a.stomp = Math.max(0, a.stomp - dt)
     this.impact = Math.max(0, this.impact - dt * 3)
     this.recovery = Math.max(0, this.recovery - dt)
-    this.ice = iceAt(this.x, this.z)
+    this.ice = park.grip(this.x, this.z)
     const ice = this.ice
     this.jumpClock += dt
     const oldX = this.x,

@@ -42,6 +42,7 @@ export type MeadowAction = (event: MeadowCue, body: Run, pan?: number, weight?: 
 export class MeadowPlay {
   readonly run = new Run(1)
   readonly park = new Park()
+  gladeAt = -100
   readonly chuan = new FieldSkier(1, this.run.blue, 1.54)
   readonly xiao = new FieldSkier(-1, this.run.orange, -1.5)
   readonly friend = new Playmate(this.chuan, this.xiao, this.park)
@@ -132,6 +133,9 @@ export class MeadowPlay {
     if (this.sled.waiting) return '停在木雪橇边，等小满拍座位，再点一下俯身上车。'
     if (this.tow.active) return '贴近伸来的雪杖，按住俯身。一起压弯，再松手把外侧的人送出去。'
     if (this.lift.riding) return '坐到山顶，或者点一下俯身直接到站。'
+    if (this.chuan.s > 562) return '红白线间松手等缆车。左侧去清晨，右侧看极光，中间随时间换景。'
+    if (this.chuan.s < 51 && this.chuan.x < -7) return '往左穿过灯串，有两块木跷板。小满踩橙板，你踩蓝板。'
+    if (this.park.light === 'dawn' && this.chuan.s < 155) return '晨光里，冰湖左岸有一条结冰的小溪。'
     return this.friend.guide.nearby(this.chuan)
   }
   resetControls() {
@@ -187,6 +191,7 @@ export class MeadowPlay {
       r.salute.orange.pose(-1, 0, 0)
       this.action('board', r)
       this.circle = this.turnArc = 0
+      this.park.nextLap(me.x)
       lift.board(t, me, pal)
       this.friend.guide.arrived(this.options.habits && this.habits.flight === 'wall')
       return
@@ -297,6 +302,8 @@ export class MeadowPlay {
     )
     this.trees.tick(r, this.park, me, pal, duel.busy || this.ball.rolling, this.action)
     this.trackCircle(dt)
+    if (lift.atStop === 'view' && me.rest && !duel.busy && !this.ball.rolling && t - this.gladeAt > 48)
+      this.gladeAt = t
     if (this.options.habits) {
       this.habits.watch(me, pal, dt)
       if (this.slide.result === 'saved' || this.slide.result === 'pulled') this.habits.held = true

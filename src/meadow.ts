@@ -11,6 +11,7 @@ import { sharedPole } from './parkTow'
 import { woodenSled } from './parkSled'
 import { snowSlide } from './parkSlide'
 import { springboards } from './parkRocker'
+import { almanac } from './parkWeather'
 import { rideTime } from './chairlift'
 import { trail } from './fieldTracks'
 import { fieldFans } from './snowFan'
@@ -370,7 +371,8 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     fabric = enamel(true)
   const a = skier(true, fabric),
     b = skier(false, fabric)
-  const { imprint, shadow: ballShade } = meadowFloor(scene, model.marks)
+  const { imprint, shadow: ballShade, dawn } = meadowFloor(scene, model.marks)
+  const weather = almanac(scene, model, mat, post, dawn)
   const ballArt = snowChute(scene, mat, model, ballShade)
   const pole = sharedPole(scene, mat, a, b)
   const toboggan = woodenSled(scene, mat, model)
@@ -628,15 +630,20 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       const arrival = smooth(lift.travel, 0.954, 0.992)
       const arc = (low ? -0.66 : -0.78 + 0.55 * Math.sin(lift.travel * Math.PI)) - 0.35 * arrival
       const radius = 5.48 + 2.15 * narrow
+      const skyward =
+        model.park.light === 'night'
+          ? smooth(lift.phase, 1.66, 3.72) * (1 - smooth(lift.phase, 5.28, 6.54))
+          : 0
       view.position.lerp(
         look.set(
           (me.x + pal.x) * 0.5 + radius * Math.sin(arc),
-          y + 2.28 + 2.6 * Math.sin(lift.travel * Math.PI) - 0.98 * arrival,
+          y +
+            mix(2.28 + (low ? 0.38 : 2.6) * Math.sin(lift.travel * Math.PI) - 0.98 * arrival, 0.51, skyward),
           me.z + radius * Math.cos(arc)
         ),
         ride
       )
-      look.set(midX, y + 1.05 - 0.42 * ride, midZ - (1 - ride) * 2)
+      look.set(midX, y + 1.05 - 0.42 * ride + 1.12 * skyward, midZ - (1 - ride) * 2)
     }
     view.lookAt(look)
     if (!low) view.rotateZ(-0.056 * run.blue.lean * (1 - circle))
@@ -678,9 +685,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     flakes(height)
     toss(t, height / (2 * Math.tan((view.fov * Math.PI) / 360)))
     const u = post.u
-    u.era.value = 1
-    u.sunset.value = 0.56
-    u.memory.value = 0.49
+    weather(view, height, low)
     u.speed.value = low ? 0 : run.blue.tuck * 0.4
     u.glow.value = air * 0.25
     u.travel.value = run.blue.s
