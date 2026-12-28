@@ -104,3 +104,83 @@ test('B01　从雪人村正常出发，早切外弧或稍晚追上都能完成�
     assert.equal(f.tow.lastFlight, side)
   }
 })
+
+function ride(hz, route, turn = 0) {
+  const { f, a, b, go, calls } = play(hz, 8, 583, -3, 1, 8.2)
+  const sled = f.sled
+  let seen = 0,
+    first = 0,
+    maxY = 0,
+    maxYaw = 0,
+    side = 0,
+    contact = false
+  for (let k = 0; k < hz * 24; k++) {
+    if (sled.ready) seen++
+    if (!first) {
+      assert.ok(!sled.riding)
+      if (seen > hz * 1.8) {
+        if (route === 'back') {
+          for (let i = 0; i < hz; i++) go(1)
+          assert.ok(!sled.waiting && !a.rest)
+          break
+        }
+        assert.ok(Math.abs(f.xiao.pat) > 0.34)
+        go(0, true)
+        first = k
+        assert.ok(sled.riding)
+        continue
+      }
+      go()
+    } else {
+      const cue = route === 'in' && sled.raised > 0.24
+      if (route === 'leave' && sled.progress >= 35) f.tick(1 / hz, { prank: true, tuck: false, steer: 0 })
+      else go(turn, cue, hz === 30)
+      maxYaw = Math.max(maxYaw, Math.abs(sled.yaw))
+      maxY = Math.max(maxY, sled.bounce)
+      if (sled.progress > 20 && !side) side = sled.z
+      if (a.seated === 1) {
+        assert.ok(Math.abs(a.sleigh - 1) < 1e-6 && distance(a, b) > 1.25)
+        contact ||= b.polePush > 0.96
+        assert.ok(!f.canSpray && !f.lift.riding)
+      }
+      if (!sled.riding) {
+        assert.ok(!a.seated && !b.seated && a.pose.speed >= 7)
+        return { f, sled, side, maxYaw, maxY, calls, contact, duration: (k - first) / hz }
+      }
+    }
+  }
+  assert.equal(route, 'back')
+  assert.ok(!sled.riding && !calls.some((v) => v.e === 'board') && seen > 0)
+}
+test('B02　木雪橇自愿上车、转向、看举杖压过两道浪。错拍不坠车，按扬雪提前下车', () => {
+  for (const hz of rates) {
+    const right = ride(hz, 'in', 1)
+    const left = ride(hz, 'in', -1)
+    const miss = ride(hz, 'miss')
+    const leave = ride(hz, 'leave')
+    ride(hz, 'back')
+    assert.ok(left.side - right.side > 3 && right.maxYaw <= 0.68)
+    assert.ok(miss.sled.progress >= 80 && miss.sled.together === 0 && miss.maxY === 0)
+    for (const trip of [left, right]) {
+      assert.ok(trip.contact && trip.sled.together === 2 && trip.maxY > 1.5)
+      assert.ok(trip.duration < miss.duration - 0.95, [hz, miss.duration, trip.duration])
+      assert.deepEqual(
+        trip.calls.filter((q) => q.e === 'sling' || q.e === 'runner_land').map((q) => q.e),
+        ['sling', 'runner_land', 'sling', 'runner_land']
+      )
+    }
+    assert.ok(leave.sled.progress < 40 && leave.duration < 5)
+    const { f } = leave
+    for (let i = 0; i < hz; i++) f.tick(1 / hz, { steer: 1, tuck: true })
+    assert.ok(f.chuan.pose.speed > 14 && !f.chuan.rest && f.sled.progress < 40)
+  }
+})
+test('B02　下站的木橇和候车线不重叠，俯身经过时不停，不自动接管', () => {
+  for (const x of [6, 9, 11, 17, 22]) {
+    const { f, go, a } = play(60, x, 583, -3, 0, 20)
+    for (let i = 0; i < 160; i++) {
+      go(0, true)
+      assert.ok(!f.sled.waiting && !f.sled.riding && !f.lift.riding && !a.rest)
+    }
+  }
+})

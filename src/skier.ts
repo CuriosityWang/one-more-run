@@ -544,7 +544,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     skis.rotation.set(0.46 * grab, sweep - grabSide * 0.36 * grab, grabSide * 0.49 * grab, 'YXZ')
     skis.position.set(grabSide * 0.06 * grab, 0.116 * grab, -0.13 * grab)
     if (seated) {
-      skis.rotation.x += seated * (0.09 + 0.064 * Math.sin(t * 2.21))
+      skis.rotation.x += (seated - field!.sleigh) * (0.09 + 0.064 * Math.sin(t * 2.21))
       skis.position.z -= seated * 0.38
       skis.position.y += seated * 0.06
     }
@@ -709,6 +709,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       const face = -seated * field!.seatSide * chat
       upper.rotation.set(-0.07, face * 0.42, 0)
       head.rotation.set(-0.13 - 0.08 * Math.sin(t * 3), face, 0.07 * Math.sin(t * 2))
+      if (field!.sleigh) {
+        upper.rotation.set(-0.22 - 0.42 * field!.braceSled, field!.polePush * 0.54, -0.22 * turn)
+        head.rotation.set(0.01, 0.16 * turn + (blue ? -0.96 : 1.02) * field!.polePush, 0)
+      }
     }
     if (Math.abs(tap) > 0.02) {
       upper.rotation.x += 0.21 * Math.abs(tap)
@@ -962,6 +966,20 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       if (seated) {
         arm.rotation.set(0.35 + 0.06 * Math.sin(2 * t), 0.1 * s, s * 0.15)
         stick.rotation.set(-0.08, 0.08 * s, 0.04 * s)
+        if (field!.sleigh) {
+          const outside = field!.seatSide === s
+          const push = outside && !blue ? 0.37 + 0.37 * Math.sin(t * 5.1) : 0
+          arm.rotation.set(0.58 + push, -s * 0.16, s * (outside ? 0.78 : 0.28))
+          if (outside) {
+            const high = field!.polePush
+            arm.rotation.z += high * 1.04
+            posePole(arm, stick, s, 1, 0.045 + 2.26 * high + 0.35 * push, 0.61, 0.58)
+          } else posePole(arm, stick, s, 1, 1, 0.01, 1)
+        }
+      }
+      if (field && field.pat * s > 0) {
+        arm.rotation.set(-0.47 + 1.26 * Math.abs(field.pat), -s * 0.19, s * 0.64)
+        posePole(arm, stick, s, 1, 0.91, 0.65, -0.36)
       }
       arm.rotation.z += s * 0.79 * topple
       arm.rotation.x += 0.8 * pushBall

@@ -9,6 +9,20 @@ export interface Spot {
 export const distance = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z)
 export const angleDelta = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 export const station = { x: 22, z: -610 }
+export const toboggan = { x: 8, z: -615, finish: 80, waves: [23, 52] }
+export const sledLine = (d: number) => toboggan.z - 1.72 * Math.sin(d * 0.1013)
+export function sledSlope(x: number, z: number) {
+  const d = toboggan.x - x
+  if (d < -6 || d > 105 || Math.abs(z - toboggan.z) > 20) return 0
+  const offset = Math.abs(z - sledLine(d))
+  const valley = smooth(d, -6, 0) * (1 - smooth(d, 86, 105)) * (1 - smooth(offset, 9, 17))
+  const berm = 1.1 * smooth(offset, 4.3, 8)
+  const bump = (at: number) => 1 - smooth(Math.abs(d - at), 0, 4.8)
+  return (
+    valley *
+    (2.4 - 7.9 * smooth(d, 0, 82) + berm + 0.78 * (bump(toboggan.waves[0]) + bump(toboggan.waves[1])))
+  )
+}
 export const tower = { x: -20, z: -248 }
 export const summit = { x: -2, z: 24 }
 export const lookout = { x: -42, z: -142 }
@@ -122,7 +136,8 @@ export function floorY(x: number, z: number) {
     21 * ledge +
     1.51 * kicker(x, s) +
     bankRise(x, s) +
-    chuteSnow(x, s) -
+    chuteSnow(x, s) +
+    sledSlope(x, z) -
     2.2 * smooth(s, 399, 570) +
     bank * valley * 3 * smooth(s, 418, 514) * (1 - smooth(s, 540, 601))
   )
@@ -233,10 +248,11 @@ export function makeMarks() {
     if (marks.some((m) => (m.x - x) ** 2 + (m.z + s) ** 2 < 25)) continue
     plant(x, s, 7 + rnd() * 12)
   }
-  return marks
+  return marks.filter((m) => m.x > 13 || m.x < -89 || Math.abs(m.z - sledLine(toboggan.x - m.x)) > 13)
 }
 
 export class Park {
+  sled?: Spot
   readonly marks = makeMarks()
   readonly snowmen = this.marks.filter((m) => m.snowman)
   readonly branches: Bough[] = this.marks

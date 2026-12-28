@@ -8,6 +8,7 @@ import { crossing } from './parkCrossing'
 import { parkLift } from './parkLift'
 import { snowChute } from './parkBall'
 import { sharedPole } from './parkTow'
+import { woodenSled } from './parkSled'
 import { rideTime } from './chairlift'
 import { trail } from './fieldTracks'
 import { fieldFans } from './snowFan'
@@ -242,7 +243,7 @@ function shadow(scene: T.Scene) {
       Math.atan((at.surface(x + b, z + a) - at.surface(x - b, z - a)) / 1.4),
       'YXZ'
     )
-    disk.visible = lift < 3.4 && !at.seated
+    disk.visible = lift < 3.4 && (!at.seated || at.sleigh > 0)
     disk.material.uniforms.light.value = 0.41 - lift * 0.12
   }
 }
@@ -338,7 +339,7 @@ function powder(scene: T.Scene, model: MeadowPlay) {
           scale.setX(j++, (0.054 + 0.25 * d ** 3) * (1 - u / 0.72))
         }
       }
-      if (r.airDuration || at.seated || r.speed < 1) continue
+      if (r.airDuration || (at.seated && !at.sleigh) || r.lift > 0.1 || r.speed < 1) continue
       const spray = 1 + Math.abs(r.lean) * 1.5 + 2 * r.landing
       for (let k = 0; k < 135; k++) {
         const [a, b, c, d] = grains[k + 670]
@@ -370,6 +371,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   const { imprint, shadow: ballShade } = meadowFloor(scene, model.marks)
   const ballArt = snowChute(scene, mat, model, ballShade)
   const pole = sharedPole(scene, mat, a, b)
+  const toboggan = woodenSled(scene, mat, model)
   scene.add(world.stage, a.root, b.root)
   landmarks(scene, mat)
   const tracks = crossing(scene, mat, model)
@@ -404,7 +406,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     const bank = Math.atan((at.surface(x + b, z + a) - at.surface(x - b, z - a)) / 1.4)
     const grounded = (1 - air) * (1 - at.seated)
     person.root.rotation.set(
-      pitch * grounded + r.pitch * air * 0.5,
+      pitch * grounded + r.pitch * air * 0.5 + at.sleigh * model.sled.tilt,
       -heading + (lowMotion ? 0 : r.spin) + air * 0.28 * side,
       bank * grounded,
       'YXZ'
@@ -426,12 +428,13 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   }
   function tick(dt: number, input: Input) {
     model.tick(dt, input)
-    if (model.lift.riding) return
-    trailA(model.chuan, !!run.blue.airDuration)
-    trailB(model.xiao, !!run.orange.airDuration)
+    if (model.lift.riding || (model.sled.riding && model.sled.speed < 1.5)) return
+    trailA(model.chuan, !!run.blue.airDuration || model.sled.bounce > 0.03)
+    trailB(model.xiao, !!run.orange.airDuration || model.sled.bounce > 0.03)
   }
   let last = 0
   let restAngle = 0,
+    sledView = 0,
     restSign = 1,
     sideView = 0,
     anticipate = 0
@@ -572,6 +575,16 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       )
       look.lerp(railView.set(me.x + 3.6, y + 0.62, me.z - 0.55), sideView)
     }
+    const sled = model.sled
+    sledView = mix(sledView, +(sled.riding || sled.waiting), 1 - Math.exp(-dt * 6))
+    if (sledView > 0.001) {
+      const weight = me.sleigh
+      const dx = sled.x - me.x,
+        dz = sled.z - me.z
+      look.x += dx * (0.56 - 0.41 * weight) * sledView
+      look.z += dz * (0.56 - 0.41 * weight) * sledView
+      view.position.y += (0.57 + weight * 0.35) * sledView
+    }
     const ride = lift.riding
       ? smooth(lift.phase, 0, 1.22) * (1 - smooth(lift.phase, rideTime - 1.28, rideTime))
       : 0
@@ -603,6 +616,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     body(a, me, true)
     body(b, pal, false)
     pole(model.tow)
+    toboggan()
     shadowA(me, run.blue.lift)
     shadowB(pal, run.orange.lift)
     fit(view, a, b, dt, near * (1 - circle) * (1 - ride))
@@ -674,6 +688,9 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     options: model.options,
     get canSpray() {
       return model.canSpray
+    },
+    get onSled() {
+      return model.sled.riding
     }
   }
 }

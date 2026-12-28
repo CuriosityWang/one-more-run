@@ -1,6 +1,6 @@
 import { clamp, damp, smooth } from './course.ts'
 import { across, ahead, type FieldSkier } from './fieldSkier.ts'
-import { chute, distance, pipe, pipeStrength, station } from './snowPark.ts'
+import { chute, distance, pipe, pipeStrength, station, toboggan } from './snowPark.ts'
 import type { Snowball } from './snowball.ts'
 
 // Xiaoman can point or ski a line himself. Neither changes Chuan's steering.
@@ -54,7 +54,8 @@ export class FieldGuide {
     pal: FieldSkier,
     ball: Snowball,
     free: boolean,
-    quiet: boolean
+    quiet: boolean,
+    sledHere: boolean
   ) {
     const forward = -me.dz
     const side = Math.sign(forward)
@@ -117,7 +118,7 @@ export class FieldGuide {
         me.x > -9 &&
         me.x < 33
       ) {
-        point = Math.sign(across(pal, station))
+        point = Math.sign(across(pal, sledHere && me.x > 4 && me.x < 12 ? toboggan : station))
       }
     }
     if (this.demo) {
@@ -153,7 +154,11 @@ export class FieldGuide {
     )
       this.tip(t, 'wall', '按住俯身冲上雪墙，腾空后换边')
     if (!this.ridden && forward > 0.56 && me.x > -7 && me.x < 36 && me.s > 561 && me.s < 587)
-      this.tip(t, 'chair', '松开俯身，滑进红白线间等缆车')
+      this.tip(
+        t,
+        'chair',
+        sledHere && me.x > 4 && me.x < 12 ? '木橇旁松开双手，等小满' : '松开俯身，滑进红白线间等缆车'
+      )
     if (!this.pushed && !ball.broken && forward > 0.46 && me.s > 235 && me.s < 251 && me.x > 9)
       this.tip(t, 'ball', '用板尖推一下雪球')
   }

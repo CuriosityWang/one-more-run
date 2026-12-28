@@ -51,6 +51,10 @@ export class FieldSkier {
   point = 0
   reaching = 0
   lending = false
+  pat = 0
+  sleigh = 0
+  polePush = 0
+  braceSled = 0
   rest = false
   seated = 0
   seatSide = 0
@@ -119,6 +123,8 @@ export class FieldSkier {
     this.impact = Math.max(this.impact, -inward)
   }
   private obstacles(park: Park) {
+    if (park.sled && Math.abs(this.z - park.sled.z) < 2)
+      this.touch(this.x - park.sled.x, this.z - park.sled.z, 1.68)
     for (const m of park.near(this.z)) {
       if (Math.abs(this.x - m.x) > 1.2 || Math.abs(this.z - m.z) > 1.2) continue
       if (m.snowman && this.pose.lift > 2) continue

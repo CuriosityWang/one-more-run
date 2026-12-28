@@ -8,6 +8,7 @@ import { across, ahead, FieldSkier, tau } from './fieldSkier.ts'
 import { SnowDuel } from './snowDuel.ts'
 import { Playmate } from './playmate.ts'
 import { Tow } from './tow.ts'
+import { Toboggan } from './toboggan.ts'
 
 export type MeadowCue =
   | Change
@@ -28,6 +29,7 @@ export type MeadowCue =
   | 'burst'
   | 'sling'
   | 'grip_pole'
+  | 'runner_land'
 export type MeadowAction = (event: MeadowCue, body: Run, pan?: number, weight?: number) => void
 
 export class MeadowPlay {
@@ -40,6 +42,7 @@ export class MeadowPlay {
   readonly trees = new LowBranches()
   readonly ball = new Snowball()
   readonly tow = new Tow()
+  readonly sled = new Toboggan()
   readonly options = { pole: true, sled: true, rescue: true, habits: true }
   readonly duel: SnowDuel
   private charge = 0
@@ -78,12 +81,18 @@ export class MeadowPlay {
   }
   get canSpray() {
     return (
-      !this.tow.joined && !this.ball.rolling && !this.lift.riding && !this.chuan.rest && this.duel.canThrow
+      !this.sled.riding &&
+      !this.tow.joined &&
+      !this.ball.rolling &&
+      !this.lift.riding &&
+      !this.chuan.rest &&
+      this.duel.canThrow
     )
   }
   get hint() {
     const t = this.run.time
     if (this.lift.riding) return this.lift.phase > 0.8 && this.lift.phase < 3.5 ? '俯身直接到山顶' : ''
+    if (this.sled.riding || this.sled.waiting) return this.sled.hint
     if (this.chuan.rest || this.ball.rolling || this.chuan.recovery) return ''
     if (t < this.duel.until) return this.duel.notice
     if (this.tow.active) return this.tow.hint
@@ -102,6 +111,8 @@ export class MeadowPlay {
     return this.friend.guide.hint(t)
   }
   get nearby() {
+    if (this.sled.riding) return '左右掌舵，小满举杖时按住俯身。想提前下车，点「下车」。'
+    if (this.sled.waiting) return '停在木雪橇边，等小满拍座位，再点一下俯身上车。'
     if (this.tow.active) return '贴近伸来的雪杖，按住俯身。一起压弯，再松手把外侧的人送出去。'
     if (this.lift.riding) return '坐到山顶，或者点一下俯身直接到站。'
     return this.friend.guide.nearby(this.chuan)
@@ -143,7 +154,12 @@ export class MeadowPlay {
       }
       return
     }
-    const consumed = lift.consume(input.tuck, this.pendingJump)
+    if (this.sled.riding) {
+      this.sled.tick(this, dt, axis, this.pendingPress, input.tuck, this.pendingThrow)
+      return
+    }
+    const consumed =
+      lift.consume(input.tuck, this.pendingJump) || this.sled.consumeTuck(input.tuck, this.pendingJump)
     const tuck = input.tuck && !consumed
     lift.dwell(me, dt, !duel.busy && !this.ball.rolling, !tuck, axis)
     if (lift.canBoard(me, pal)) {
@@ -155,6 +171,12 @@ export class MeadowPlay {
       this.circle = this.turnArc = 0
       lift.board(t, me, pal)
       this.friend.guide.arrived()
+      return
+    }
+    if (this.sled.approach(this, dt, axis, tuck, this.pendingPress)) {
+      this.circle = this.turnArc = 0
+      r.salute.blue.pose(-1, 0, 0)
+      r.salute.orange.pose(-1, 0, 0)
       return
     }
     const flying = me.airborne
@@ -202,7 +224,8 @@ export class MeadowPlay {
     if (Math.abs(me.s - rail.s) > 126) this.whistle = false
     const d = distance(me, pal)
     this.ball.tick(dt, r, me, pal, !duel.busy, this.action)
-    if (this.tow.active) this.tow.follow(dt, me, pal, this.park)
+    if (this.sled.waiting) this.sled.comeOver(this, dt)
+    else if (this.tow.active) this.tow.follow(dt, me, pal, this.park)
     else this.friend.tick(t, dt, this.hat === -1, this.circle, duel.busy, this.ball, this.options.pole)
     if (d < 1.45 && Math.abs(pal.y - me.y) < 1.5 && !pal.airborne && !me.airborne) {
       const reach = distance(me, pal)
@@ -220,7 +243,7 @@ export class MeadowPlay {
     if (duel.canThrow && this.hat === -1) this.freeTime += dt
     if (this.freeTime > 1.32 && this.tipAt === Infinity) this.tipAt = t
     if (this.pendingThrow && this.canSpray) this.discovered = true
-    duel.tick(t, this.pendingThrow, !tuck, this.ball.rolling)
+    duel.tick(t, this.pendingThrow, !tuck, this.ball.rolling || this.tow.joined || this.sled.waiting)
     if (this.canSpray) this.friend.offer(dt)
     me.guard = damp(
       me.guard,

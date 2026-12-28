@@ -4,6 +4,7 @@ import {
   angleDelta,
   buildings,
   chute,
+  toboggan,
   distance,
   lookout,
   pineLine,
@@ -269,7 +270,8 @@ export class Playmate {
       pal,
       ball,
       !busy && !this.reply && !me.rest && !ball.rolling && !this.trap,
-      this.intent === 'quiet' || t < this.quietUntil
+      this.intent === 'quiet' || t < this.quietUntil,
+      this.park.sled?.x === toboggan.x
     )
     if (ball.rolling) return this.followBall(t, dt, ball)
     if (this.intent === 'roll') this.release(t)

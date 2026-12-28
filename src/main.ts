@@ -335,6 +335,7 @@ function startField(standalone: boolean, create: typeof import('./meadow').meado
 
 function disposeField() {
   if (!field) return
+  sledButton(false)
   field.dispose()
   field = undefined
   music.leaveField()
@@ -365,13 +366,22 @@ function takePhoto() {
   if (!reduced) el('field-photo').animate([{ opacity: 0.3 }, { opacity: 1 }], 350)
 }
 
+function sledButton(riding: boolean) {
+  if (flurry.hasAttribute('data-sled') === riding) return
+  flurry.toggleAttribute('data-sled', riding)
+  flurry.querySelector('b')!.textContent = riding ? '下车' : '扬雪'
+  flurry.querySelector('use')!.setAttribute('href', riding ? '#again' : '#flurry')
+  flurry.setAttribute('aria-label', riding ? '提前下车' : '向小满扬雪')
+}
+
 function drawField(dt: number) {
   field!.draw(play.width / play.height, reduced)
   message('hint', field!.hint)
   message('callout', '')
   grip.hidden = true
   flurry.hidden = exit.hidden = false
-  flurry.disabled = !field!.canSpray
+  sledButton(field!.onSled)
+  flurry.disabled = !field!.onSled && !field!.canSpray
   const label = freePlay ? '返回相册' : '继续比赛'
   if (exit.textContent !== label) exit.textContent = label
   tuck.hidden = !touch
