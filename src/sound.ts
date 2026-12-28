@@ -107,7 +107,7 @@ export class Score {
   private master!: GainNode
   private ensemble!: GainNode
   private samples = new Map<string, AudioBuffer>()
-  private requested = new Set<string>()
+  private requested = new Map<string, Promise<void>>()
   private nextBeat = 0
   private nextWood = 0
   private woodIndex = 0
@@ -119,19 +119,33 @@ export class Score {
     return !!this.ac && this.enabled
   }
   preload(...families: string[]) {
+    void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
+  }
+  private load(families: string[]) {
+    const tasks: Promise<void>[] = []
     for (const [path, url] of Object.entries(files)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4)
-      if (!families.includes(name.replace(/\d+$/, '')) || this.requested.has(name)) continue
-      this.requested.add(name)
-      void fetch(url, { priority: 'low' })
-        .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          return response.arrayBuffer()
-        })
-        .then((bytes) => this.ac!.decodeAudioData(bytes))
-        .then((buffer) => this.samples.set(name, buffer))
-        .catch((error) => console.error('声音加载或解码失败', name + '.mp3', error))
+      if (!families.includes(name.replace(/\d+$/, ''))) continue
+      let task = this.requested.get(name)
+      if (!task) {
+        task = fetch(url, { priority: 'low' })
+          .then((response) => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            return response.arrayBuffer()
+          })
+          .then((bytes) => this.ac!.decodeAudioData(bytes))
+          .then((buffer) => {
+            this.samples.set(name, buffer)
+          })
+          .catch((cause) => {
+            this.requested.delete(name)
+            throw new Error(name + '.mp3', { cause })
+          })
+        this.requested.set(name, task)
+      }
+      tasks.push(task)
     }
+    return Promise.all(tasks)
   }
   unlock() {
     if (!this.enabled) return
@@ -367,7 +381,7 @@ export class Score {
     }
     const bed = this.underSpeech.gain
     bed.cancelScheduledValues(t)
-    bed.setTargetAtTime(pan === undefined ? 0.36 : 0.60, t, 0.022)
+    bed.setTargetAtTime(pan === undefined ? 0.36 : 0.6, t, 0.022)
     bed.setTargetAtTime(1, t + length, 0.12)
     if (pan === undefined) source.connect(this.out)
     else {
@@ -659,6 +673,32 @@ export class Score {
   action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
+      case 'relay_blue':
+      case 'relay_orange': {
+        const side = event === 'relay_blue' ? -0.66 : 0.66
+        this.scrape([560, 2120], 0.47, 0.26, 0, side, this.out)
+        this.scrape([2020, 590], 0.32, 0.17, 0.14, -side, this.out)
+        break
+      }
+      case 'relay_flight': {
+        // A passing steam whistle ahead of the existing midair shout.
+        const ac = this.ac!
+        const start = ac.currentTime
+        for (const tone of [352, 444, 527]) {
+          const pipe = ac.createOscillator(),
+            volume = ac.createGain()
+          pipe.frequency.setValueAtTime(tone, start)
+          pipe.frequency.exponentialRampToValueAtTime(tone * 0.85, start + 0.74)
+          volume.gain.setValueAtTime(0, start)
+          volume.gain.linearRampToValueAtTime(0.044, start + 0.1)
+          volume.gain.exponentialRampToValueAtTime(0.0002, start + 0.89)
+          pipe.connect(volume).connect(this.out)
+          pipe.start(start)
+          pipe.stop(start + 0.9)
+        }
+        this.scrape(1730, 0.85, 0.26)
+        break
+      }
       case 'salute_blue':
       case 'salute_orange': {
         // Two short pole swishes, on opposite sides, audible even over the creek.
@@ -670,8 +710,20 @@ export class Score {
       case 'snow_edge':
         this.sound('snow_edge', 0.57, run.index === 0 ? 1 : 0.94, 0, 0, undefined, -0.55 * run.prank.side)
         break
+      case 'echo_hit':
+        this.sound('snow_glove', 0.79, 1, 0, 0.17, 0.42)
+        break
       case 'spray': {
-        if (run.index < 2) return this.snowFan(run)
+        if (run.mirror) {
+          const side = run.prank.fanSide * 0.68
+          this.sound('snow_fan', Math.abs(run.gap) > 10 ? 0.09 : 0.55, 1, 0, 0, undefined, {
+            from: -side,
+            to: side,
+            seconds: 0.32
+          })
+          break
+        }
+        if (run.index < 2 || run.prank.manual) return this.snowFan(run)
         const side = run.prank.fanSide
         const weight = run.index === 2 ? 0.64 : 1
         this.scrape(950, 0.29, 0.18 * weight, 0, -0.54 * side)
@@ -929,7 +981,7 @@ export class Score {
     if (run) {
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
-      const touch = run.tension
+      const touch = run.tension + run.brace * 0.95
       const air = smooth(run.blue.lift, 0.04, 0.6)
       const airborne = run.blue.airDuration > 0
       const surface = airborne ? 0 : run.ice

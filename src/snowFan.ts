@@ -7,9 +7,9 @@ type Rider = ReturnType<typeof skier>
 
 // A curling sheet of powder with a fringe of individual ice grains. Each
 // sample has its own departure time and a short, gravity-curved flight.
-export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
+function makeCloud(stage: T.Scene, count = 1250) {
   const rand = random(33635)
-  const seeds = Array.from({ length: 1250 }, (_, i) => ({
+  const seeds = Array.from({ length: count }, (_, i) => ({
     release: rand(),
     depth: rand() - 0.5,
     angle: rand(),
@@ -27,7 +27,7 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { pixels: { value: 0 } },
+      uniforms: { pixels: { value: 0 }, water: { value: 0 }, crystal: { value: 0 } },
       vertexShader: `
       attribute vec2 shape;
       uniform float pixels;
@@ -41,22 +41,34 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
       }`,
       fragmentShader: `
       varying float alpha, ice;
+      uniform float water, crystal;
       void main(){
         vec2 p=gl_PointCoord-.5;
+        p.y *= 1. - .32*water;
+        p.x *= 1. + .22*water;
         float r=length(p)*(1.+.13*sin(p.y*15.)*sin(p.x*17.));
         float a=1.-smoothstep(mix(.04,.23,ice),.50,r);
         vec3 snow=mix(vec3(.18,.47,.79),vec3(.995,.998,1.),clamp(.72+ice-.94*r-1.24*p.y,0.,1.));
-        gl_FragColor=vec4(snow,a*alpha*mix(.41,.963,ice));
+        vec3 splash=mix(vec3(.12,.61,.92),vec3(.84,1.,1.),smoothstep(-.24,.24,p.y)+.25*ice);
+        snow = mix(snow, splash, water);
+        snow += crystal*ice*vec3(.33,.47,.54)*(1.-smoothstep(.04,.22,abs(p.x*p.y)*5.));
+        gl_FragColor=vec4(snow,a*alpha*mix(.41-.19*water,.963,ice));
       }`
     })
   )
   cloud.name = 'snow-fan'
   cloud.frustumCulled = false
   stage.add(cloud)
+  return { cloud, geometry, seeds, sizes, positions }
+}
+
+export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
+  const { cloud, geometry, seeds, sizes, positions } = makeCloud(stage)
   const origin = new T.Vector3(),
     shoulder = new T.Vector3(),
     feet = new T.Vector3()
   let missRun: Run | undefined,
+    missAt: number,
     lane = 0,
     departure = 0,
     velocity = 0,
@@ -64,13 +76,44 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
   return (run: Run, camera: T.PerspectiveCamera, frameHeight: number) => {
     const { prank: p } = run
     const elapsed = p.since
+    if (run.echoFan) {
+      cloud.visible = elapsed >= 0 && elapsed < 0.66
+      if (!cloud.visible) return
+      const spray = run.echoFan
+      let count = 0
+      for (const seed of seeds) {
+        const age = elapsed - 0.12 * seed.release
+        if (age < 0 || age > 0.53) continue
+        const u = clamp(age / (0.28 + seed.speed * 0.118), 0, 1)
+        const s = spray.s + spray.speed * elapsed - 0.48 + u * seed.depth * 4.65
+        const lane = spray.x + spray.side * (0.22 + (0.52 + 3.4 * seed.angle) * u)
+        const h = 0.09 + u * (0.13 + seed.speed * 1.68) - 6 * Math.max(0, age - 0.35)
+        positions.setXYZ(count, centre(s, run.index) + lane, surface(s, lane, run.index) + h, -s)
+        sizes.setXY(count++, seed.radius * (0.48 + u), smooth(age, 0, 0.048) * (1 - smooth(age, 0.28, 0.53)))
+      }
+      geometry.setDrawRange(0, count)
+      cloud.material.uniforms.pixels.value = frameHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))
+      cloud.material.uniforms.water.value = +(run.index === 2 && spray.s > 510 && spray.s < 558)
+      cloud.material.uniforms.crystal.value = 0
+      positions.needsUpdate = sizes.needsUpdate = true
+      return
+    }
     const missed = p.result === 'dodge'
     cloud.visible =
-      run.index < 2 && !!p.result && p.result !== 'far' && elapsed >= 0 && elapsed < (missed ? 0.6 : 1.04)
+      (run.index < 2 || p.manual) &&
+      !!p.result &&
+      p.result !== 'far' &&
+      elapsed >= 0 &&
+      elapsed < (missed ? 0.6 : 1.04)
     if (!cloud.visible) return
-    const counter = p.result === 'counter'
-    const from = counter ? blue : orange
-    const to = counter ? orange : blue
+    const water = p.surface === 'water'
+    const powder = p.surface === 'powder'
+    const crystal = p.surface === 'ice'
+    cloud.material.uniforms.water.value = +water
+    cloud.material.uniforms.crystal.value = +crystal
+    const fromBlue = run.mirror ? p.result !== 'counter' : p.result === 'counter'
+    const from = fromBlue ? blue : orange
+    const to = fromBlue ? orange : blue
     const side = p.fanSide
     from.skis.localToWorld(origin.set(side * 0.275, 0.067, run.index === 0 ? 0.7 : 0.34))
     if (!missed) {
@@ -81,16 +124,17 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
       )
       shoulder.x -= side * 0.14
       shoulder.z += 0.18
-    } else if (missRun !== run) {
+    } else if (missRun !== run || missAt !== p.sprayedAt) {
       // Remember the empty lane at the instant of the cut, even if the
       // player steers back before the last ice grains have settled.
       missRun = run
+      missAt = p.sprayedAt
       velocity = run.orange.speed
       departure = -origin.z - velocity * elapsed
       lane = origin.x - centre(-origin.z, run.index)
       emptyWidth = clamp(side * (run.blue.x - run.orange.x) - 1.36, 1.44, 2.15)
     }
-    const wide = run.index === 0 ? 0.93 : 1
+    const wide = (run.winter === 11 ? 0.93 : 1) * (powder ? 1.37 : water ? 1.24 : 1)
     const drag = 3.25 * smooth(elapsed, 0.14, 0.4)
     let count = 0
     for (const seed of seeds) {
@@ -130,7 +174,8 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
         (1 - smooth(seed.release, 0.82, 1)) *
         (1 - 0.5 * smooth(elapsed, 0.44, 0.69))
       positions.setXYZ(count, x, y, z)
-      sizes.setXY(count, seed.radius * (0.63 + 0.6 * u), alpha)
+      const grain = powder ? 1.42 : dust && (water || crystal) ? 1.58 : crystal ? 0.8 : 1
+      sizes.setXY(count, seed.radius * grain * (0.63 + 0.6 * u), alpha)
       count++
     }
     geometry.setDrawRange(0, count)

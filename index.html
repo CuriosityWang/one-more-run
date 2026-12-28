@@ -38,6 +38,13 @@
         <symbol id="hold" viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="3.6" /></symbol>
         <symbol id="arrow" viewBox="0 0 32 24"><path d="M3 12h25m-8-8 8 8-8 8" stroke-width="2.1" /></symbol>
         <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m-12 0L18 6" /></symbol>
+        <symbol id="flurry" viewBox="0 0 32 26">
+          <path d="M3 22Q7 10 23 5M8 22Q15 13 28 14M12 23Q20 20 25 23M6 8l3-3M15 3v2"/>
+          <circle cx="26" cy="4" r="2"/><circle cx="29" cy="20" r="1"/>
+        </symbol>
+        <symbol id="print" viewBox="0 0 24 24">
+          <path d="M3 6l15-3 3 15-15 3zM6 16l4-6 4 3 2-2 4 3"/><circle cx="14" cy="8" r="1"/>
+        </symbol>
         <symbol id="wind" viewBox="0 0 24 24">
           <path d="M3 9h8a3 3 0 1 0-3-3M2 13h16a2.6 2.6 0 1 0-2.4-2.6M4 17h9a2.5 2.5 0 1 1-2.5 2.5" />
         </symbol>
@@ -74,10 +81,48 @@
             <span>准备雪道…</span><svg><use href="#arrow" /></svg>
           </button>
         </div>
+        <button id="book" class="link" hidden><svg><use href="#print"/></svg>老友相册</button>
+      </section>
+      <section id="album" aria-label="老友相册">
+        <div class="paper">
+          <figure id="postcard">
+            <div id="photo-window"><img id="post-photo" alt="赛道上的合影" hidden/></div>
+            <figcaption><span id="post-note"></span><b id="post-year"></b></figcaption>
+            <div id="keepsake" hidden>
+              <button id="flip-photo" hidden></button>
+              <button id="dismiss-photo">放弃合影</button>
+            </div>
+          </figure>
+          <div id="post-invite">
+            <div class="post-mark"><svg><use href="#peak"/></svg> ONE MORE RUN <span id="post-number"></span></div>
+            <div id="post-years" aria-label="选择挑战雪道">
+              <button>1962</button><button>1975</button><button>2012</button>
+            </div>
+            <h2 id="post-name"></h2>
+            <h3 id="post-title"></h3>
+            <p id="post-story"></p>
+            <div class="post-actions"><button id="post-race" class="go"></button></div>
+            <div id="bookmark" hidden>
+              <button id="pick-move" aria-expanded="false" aria-controls="post-tricks">给他留一招</button>
+              <div id="post-tricks" hidden></div>
+            </div>
+            <div class="post-extras">
+              <button id="post-print"><svg><use href="#print"/></svg>存合影</button>
+              <button id="post-link">复制挑战链接</button>
+              <button id="post-file">下载雪迹</button>
+            </div>
+            <output id="post-status" aria-live="polite"></output>
+            <input id="post-copy" hidden readonly aria-label="挑战链接"/>
+          </div>
+        </div>
+        <button class="link" id="post-back"><svg><use href="#again"/></svg>回到封面</button>
       </section>
       <section id="hud">
         <div id="hint"></div>
         <div id="callout" aria-live="polite"></div>
+        <button id="flurry-action" hidden aria-keyshortcuts="Q" aria-label="向小满扬雪">
+          <svg><use href="#flurry"/></svg><b>扬雪</b><kbd>Q</kbd>
+        </button>
         <button id="grip" class="control" hidden aria-keyshortcuts="E" aria-label="按住 E 抓住铜把手">
           <span class="grip-verb">按住</span><kbd>E</kbd><strong>抓住</strong>
         </button>
@@ -116,6 +161,12 @@
               <svg aria-hidden="true"><use href="#expand" /></svg>全屏显示
               <input id="fullscreen" type="checkbox" role="switch" aria-keyshortcuts="F" />
             </label>
+            <label id="remember-choice">
+              <svg aria-hidden="true"><use href="#again"/></svg>记住这趟习惯
+              <input id="habits" type="checkbox" role="switch" checked />
+            </label>
+            <label id="open-letter"><svg><use href="#print"/></svg>打开好友雪迹<input id="letter" type="file" accept=".snow" /></label>
+            <output id="mail-error" hidden>无法读取这条雪迹，请选择游戏导出的 .snow 文件。</output>
             <output id="screen-note" hidden></output>
           </div>
         </details>

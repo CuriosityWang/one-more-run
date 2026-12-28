@@ -21,7 +21,7 @@ const GAME_CONFIG = {
   gameDescription: {
     gameName: '再来一次',
     gameIntro:
-      '约三分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。切弯超车、雪丘连跳、飞越木桥和峡谷列车、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手举指邀请他「再来一次」。',
+      '约三分钟的横屏滑雪叙事互动体验。操控蓝衣 36 号阿川，与橙衣 35 号小满从 11 岁一路较劲到 74 岁。主动扬雪、雪丘连跳、双人借风飞越峡谷列车、雪夜跟滑、在风雪葬礼追上脱钩雪橇，直到最后一次重返少年，亲手举指邀请他「再来一次」。通关后打开老友相册，穿上 35 号挑战自己的雪迹。',
     orientation: 'landscape',
     thirdPartyLibraries: ['three'],
     visualTheme:
@@ -209,10 +209,10 @@ async function buildReadableGameJs(audioNames) {
   // without altering default physics when values equal defaults.
   body = body
     .replace(
-      'var downhill = { period: 260, grade: -0.252, tree: 135, tear: 9 };',
-      'var downhill = { period: 260, grade: -0.252, tree: cfgNum("grabTreeDistance", 135, 100, 170), tear: 9 };'
+      'downhill = { period: 260, grade: -0.252, tree: 135, tear: 9 };',
+      'downhill = { period: 260, grade: -0.252, tree: cfgNum("grabTreeDistance", 135, 100, 170), tear: 9 };'
     )
-    .replace('var paceScale = 1;', 'var paceScale = cfgNum("paceScale", 1, 0.85, 1.15);')
+    .replace('paceScale = 1;', 'paceScale = cfgNum("paceScale", 1, 0.85, 1.15);')
     .replace(/this\.out\.gain\.value = 0\.76;/g, 'this.out.gain.value = masterVol;')
     .replace(
       /this\.enabled && !this\.paused \? 0\.76 : 0/g,
@@ -301,25 +301,29 @@ async function buildHtml() {
 async function buildCss() {
   const [rawCss, brushBuf, serifBuf] = await Promise.all([
     readFile(path.join(ROOT, 'src', 'style.css'), 'utf8'),
-    readFile(path.join(ART_DIR, 'brush.ttf')),
-    readFile(path.join(ART_DIR, 'serif.ttf'))
+    readFile(path.join(ART_DIR, 'brush.woff2')),
+    readFile(path.join(ART_DIR, 'serif.woff2'))
   ])
-  // Inline subsetted TTF fonts as base64 data URIs so target platforms never need font file uploads.
+  // Inline subsetted WOFF2 fonts as base64 data URIs so target platforms never need font file uploads.
   let css = rawCss
     .replace(
-      /url\(['"]?\.\/art\/brush\.ttf['"]?\)/g,
-      `url('data:font/ttf;base64,${brushBuf.toString('base64')}')`
+      /url\(['"]?\.\/art\/brush\.woff2['"]?\)/g,
+      `url('data:font/woff2;base64,${brushBuf.toString('base64')}')`
     )
     .replace(
-      /url\(['"]?\.\/art\/serif\.ttf['"]?\)/g,
-      `url('data:font/ttf;base64,${serifBuf.toString('base64')}')`
+      /url\(['"]?\.\/art\/serif\.woff2['"]?\)/g,
+      `url('data:font/woff2;base64,${serifBuf.toString('base64')}')`
     )
     .replace(/url\(['"]?\.\/art\/([^'")]+)['"]?\)/g, "url('./assets/art/$1')")
   return css
 }
 
 function buildReadme(artFiles, audioFiles) {
-  return `# 《再来一次 · One More Run》V3.0「老朋友」平台复刻与编辑包
+  return `# 《再来一次 · One More Run》V5.1 平台复刻与编辑包
+
+通关后选择「回到那一年」，在相册穿上 35 号挑战自己或好友的雪迹。主线贴近小满按 Q 或点「扬雪」，落日岭交换领滑可双人借风飞越列车，暮松镇灯坡松开俯身陪他滑一段会在重逢关呼应暖灯。挑战链接使用 URL 片段，离线可在封面设置里导入 .snow 雪迹。主线胜负规则不适用于相册内的换位赛。
+
+「给他留一招」只标记真实雪迹中的一个动作，需双方使用 V5.1。照片在本机按比赛时间取景。回寄时只分享挑战者的新雪迹。与旧版本交换时选择「普通雪迹」。
 
 本目录是完全去 Vite 化、可直接运行并直接编辑 JS 的标准静态游戏包（对齐 \`index.html\` + \`style.css\` + \`game.js\` + \`game.config.json\` 结构）。
 
@@ -353,7 +357,7 @@ function buildReadme(artFiles, audioFiles) {
 - **所有 ${artFiles.length} 张 WebP 图片 + ${audioFiles.length} 个 MP3** 的路径全部集中在 \`game.js\` 顶部唯一的 \`ASSETS\` 对象里：
   - \`ASSETS.art\`：替换 ${artFiles.length} 张 WebP 的 URL（含 \`cover\`，运行时会自动同步到 \`.cover-art\` 背景）；
   - \`ASSETS.audio\`：替换 ${audioFiles.length} 个 MP3 的 URL；
-- **字体无需上传**：马善政毛笔体（\`Ink\`）与思源宋体（\`Pines\`）子集已直接以 \`data:font/ttf;base64,...\` 内联在 \`style.css\` 中。
+- **字体无需上传**：马善政毛笔体（\`Ink\`）与思源宋体（\`Pines\`）子集已直接以 \`data:font/woff2;base64,...\` 内联在 \`style.css\` 中。
 - **无需改动 \`game.js\` 里的任何一行游戏逻辑代码。**
 
 ### 步骤 C：平台配置接入（\`game.config.json\`）

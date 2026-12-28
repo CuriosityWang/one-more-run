@@ -195,24 +195,28 @@ function plume() {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { seconds: { value: 0 } },
+    uniforms: { seconds: { value: 0 }, whistle: { value: 0 } },
     vertexShader: `varying vec2 v; varying float age; uniform float seconds;
+      uniform float whistle;
       void main() {
         age=fract(seconds*.66+float(gl_InstanceID)/${count}.);
         float phase=float(gl_InstanceID)*2.39;
         vec3 jet=vec3(-11.7*age+.54*cos(phase)*age, 6.*age+1.24*age*sin(phase), 2.1*cos(phase)*age);
+        jet.y+=whistle*17.*age;
+        jet.z+=whistle*2.7*age*cos(phase);
         vec4 c=modelViewMatrix*vec4(jet,1.);
         c.xy+=position.xy*(1.14+5.7*age+.47*sin(phase));
         gl_Position=projectionMatrix*c;
         v=uv;
       }`,
-    fragmentShader: `varying vec2 v; varying float age; uniform float seconds;
+    fragmentShader: `varying vec2 v; varying float age; uniform float seconds,whistle;
       ${noise}
       void main(){
         float clouds=brush(v*4.+vec2(2.*age,seconds*.33+4.1*age));
         float radius=length(v-.5)+.17*(clouds-.55);
         float alpha=(1.-smoothstep(.18,.48,radius))*smoothstep(0.,.09,age)*pow(1.-age,1.14);
-        gl_FragColor=vec4(mix(vec3(.44,.45,.54),vec3(1.,.989,.963),smoothstep(.24,.76,clouds+.47*(v.y-.46))),alpha*.94);
+        vec3 colour=mix(vec3(.44,.45,.54),vec3(1.,.989,.963),smoothstep(.24,.76,clouds+.47*(v.y-.46)));
+        gl_FragColor=vec4(mix(colour,vec3(1.,.924,.79),whistle*.55),alpha*.94);
       }`
   })
   const m = new T.InstancedMesh(geometry, material, count)
@@ -221,13 +225,52 @@ function plume() {
   return m
 }
 
-export function railway(paint: T.Material) {
-  const group = new T.Group(),
-    rolling = new T.Group()
-  group.position.set(mid, deck, -station)
-  const bridge = viaduct().draw(paint)
+// A row of passengers sits just behind the warm window frames. When the
+// whistle blows their mittens rise in sequence, from engine to last coach.
+function passengers(paint: T.Material) {
+  const crowd = new Paint(),
+    arm = new Paint()
+  const seats: number[] = []
+  for (let j = 0; j < 3; j++) {
+    const car = -8.18 - 8.82 * j
+    for (const place of [-2, 0, 1, 3]) {
+      const x = car + 1.085 * place - 0.11
+      const cap = seats.length % 2 ? 0x256aaa : 0xe84c12
+      crowd.oval([x, 2.18, 1.19], [0.22, 0.17, 0.096], slate, undefined, 7)
+      crowd.oval([x, 2.42, 1.21], [0.14, 0.16, 0.12], 0xaf5c3e, undefined, 7)
+      crowd.oval([x, 2.53, 1.21], [0.165, 0.1, 0.14], cap, undefined, 7)
+      crowd.oval([x, 2.64, 1.21], [0.052, 0.055, 0.046], snow, undefined, 6)
+      seats.push(x + 0.18)
+    }
+  }
+  arm.pole([0, 0, 0], [0, 0.39, 0], 0.072, slate, 0.055, 7)
+  arm.oval([0, 0.43, 0], [0.084, 0.11, 0.078], snow, undefined, 7)
+  const riders = crowd.draw(paint)
+  const arms = new T.InstancedMesh(arm.geometry(), paint, seats.length)
+  const pose = new T.Matrix4()
+  arms.frustumCulled = false
+  return {
+    riders,
+    arms,
+    wave(t: number, s: number, relay: boolean) {
+      arms.visible = relay && s > station - 51 && s < station + 48
+      if (!arms.visible) return
+      seats.forEach((x, index) => {
+        const u = s - station + 37 + 0.44 * x
+        const lift = smooth(u, 0, 9) * (1 - smooth(u, 33, 56))
+        const angle = -1.74 + lift * (1.39 + 0.53 * Math.sin(t * 10 + index * 2.4))
+        arms.setMatrixAt(index, pose.makeRotationZ(angle).setPosition(x, 2.25, 1.32))
+      })
+      arms.instanceMatrix.needsUpdate = true
+    }
+  }
+}
+
+export function steamTrain(paint: T.Material) {
+  const rolling = new T.Group()
   const body = train().draw(paint)
   const steam = plume()
+  const crowd = passengers(paint)
   const wheel = new Paint()
   for (const side of [-1, 1]) {
     wheel.pole([0, 0, 0.71 * side], [0, 0, 0.96 * side], wheelR, slate, wheelR, 16)
@@ -242,16 +285,12 @@ export function railway(paint: T.Material) {
   const rods = piston.draw(paint)
   const axle = new T.Matrix4()
   wheels.frustumCulled = false
-  rolling.add(body, wheels, rods, steam)
-  group.add(bridge, rolling)
+  rolling.add(body, wheels, rods, steam, crowd.riders, crowd.arms)
   return {
-    group,
-    update(t: number, s: number) {
-      group.visible = Math.abs(s - station) < 140
-      if (!group.visible) return
-      // Tie the crossing to the descent, keeping the engine in frame even during slow motion.
-      const x = 6.2 + 0.395 * (s - station)
+    group: rolling,
+    move(t: number, x: number, s = station, relay = false) {
       rolling.position.x = x
+      crowd.wave(t, s, relay)
       steam.visible = Math.abs(x + stackX) < 24.2
       const turn = -x / wheelR
       for (let i = 0; i < 5; i++)
@@ -259,12 +298,37 @@ export function railway(paint: T.Material) {
       wheels.instanceMatrix.needsUpdate = true
       rods.position.set(0.247 * Math.cos(turn), 0.21 + wheelR + 0.247 * Math.sin(turn), 0)
       steam.material.uniforms.seconds.value = t
+      // The whistle opens as the pair clears the lip. The wind bends the
+      // sunlit jet back across the jump, then the train rolls out from it.
+      steam.material.uniforms.whistle.value = relay
+        ? smooth(s, station - 38, station - 4) * (1 - smooth(s, station + 5, station + 35))
+        : 0
     },
     dispose() {
-      for (const m of [bridge, body, wheels, rods, steam]) m.geometry.dispose()
+      for (const m of [body, wheels, rods, steam, crowd.riders, crowd.arms]) m.geometry.dispose()
       steam.material.dispose()
       steam.dispose()
       wheels.dispose()
+      crowd.arms.dispose()
+    }
+  }
+}
+
+export function railway(paint: T.Material) {
+  const group = new T.Group()
+  group.position.set(mid, deck, -station)
+  const bridge = viaduct().draw(paint),
+    rolling = steamTrain(paint)
+  group.add(bridge, rolling.group)
+  return {
+    group,
+    update(t: number, s: number, relay: boolean) {
+      group.visible = Math.abs(s - station) < 140
+      if (group.visible) rolling.move(t, 6.2 + 0.395 * (s - station), s, relay)
+    },
+    dispose() {
+      bridge.geometry.dispose()
+      rolling.dispose()
     }
   }
 }

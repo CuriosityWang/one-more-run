@@ -413,11 +413,12 @@ function lanternLight(places: XYZ[]) {
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
-    vertexShader: `varying float amount;
+    uniforms: { shared: { value: 0 } },
+    vertexShader: `varying float amount;uniform float shared;
     void main(){
       vec4 v=modelViewMatrix*vec4(position,1.);
       amount=smoothstep(.5,3.,-v.z)*(1.-smoothstep(42.,151.,-v.z));
-      gl_PointSize=clamp(1296./-v.z,3.,230.);
+      gl_PointSize=clamp((1296.+shared*1640.)/-v.z,3.,340.);
       v.z+=.16;gl_Position=projectionMatrix*v;
     }`,
     fragmentShader: `varying float amount;
@@ -1240,7 +1241,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       update() {
         const t = run.time
         drifts?.update()
-        train?.update(t, run.blue.s)
+        if (bulbs) bulbs.material.uniforms.shared.value = run.lanterns
+        train?.update(t, run.blue.s, run.relay.flight)
         for (const { mesh, s } of surfaces) {
           mesh.material.uniforms.time.value = t
           mesh.visible = Math.abs(run.blue.s - s) < 145

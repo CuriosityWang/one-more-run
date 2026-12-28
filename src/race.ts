@@ -31,6 +31,9 @@ import {
 } from './course.ts'
 import { gripFrames as g, gripShot } from './grip.ts'
 import { PoleSalute, SnowPrank } from './friendship.ts'
+import { Wake } from './wake.ts'
+import { Relay } from './relay.ts'
+import { type GhostTape, type RunMemories, newMemories, followTape, recordedSpray } from './memories.ts'
 import { timing } from './story.ts'
 
 // The platform changes the tempo of competitive runs as a whole so it also
@@ -59,6 +62,7 @@ export interface Input {
   pressed?: boolean
   released?: boolean
   grab: boolean
+  prank?: boolean
 }
 export const inserts = [
   { at: 0.25, duration: 1.4, event: 'cutin_old', art: 'rejuv_old' },
@@ -73,6 +77,10 @@ export type Change =
   | 'pass'
   | 'snow_edge'
   | 'spray'
+  | 'echo_hit'
+  | 'relay_blue'
+  | 'relay_orange'
+  | 'relay_flight'
   | 'salute_blue'
   | 'salute_orange'
   | 'chuckle'
@@ -101,22 +109,6 @@ export type Change =
   | Insert['event']
 type Emit = (change: Change) => void
 
-// Mark the rival's actual line every metre. No physics step can skip a sample.
-class Wake {
-  private readonly samples: Float32Array
-  constructor(length: number, startX: number) {
-    this.samples = new Float32Array(length + 2)
-    this.samples[0] = startX
-  }
-  record(start: number, x: number, end: number, to: number) {
-    for (let s = Math.floor(start) + 1; s <= end && s < this.samples.length; s++)
-      this.samples[s] = mix(x, to, (s - start) / (end - start))
-  }
-  at(s: number) {
-    const k = Math.floor(clamp(s, 0, this.samples.length - 2))
-    return mix(this.samples[k], this.samples[k + 1], s - k)
-  }
-}
 export class Skier {
   s = 0
   x: number
@@ -269,7 +261,30 @@ export class Run {
   waited = false
   private rejoinedAt = -10
   readonly prank = new SnowPrank()
+  readonly relay = new Relay()
+  readonly memories: RunMemories
+  readonly recording?: GhostTape
+  get mirror() {
+    return !!this.recording
+  }
   readonly salute = new PoleSalute()
+  private recognitionAt = -1
+  private handSide = 0
+  // Remember the side of an actual childhood hit, or a successful
+  // rescue. This is a pose only. It cannot move a rival or win a race.
+  get recognition() {
+    if (
+      this.recognitionAt < 0 ||
+      this.memories.skipHabits ||
+      this.cutin ||
+      this.prank.active ||
+      this.orange.airDuration ||
+      this.salute.orange.look
+    )
+      return 0
+    const age = this.time - this.recognitionAt
+    return this.handSide * smooth(age, 0, 0.18) * (1 - smooth(age, 0.76, 1.12))
+  }
   private reserveUntil = 0
   private attack = 0
   private banked = 0
@@ -312,6 +327,35 @@ export class Run {
   releaseTime = 0
   torn = false
   private phaseTime = 0
+  brace = 0
+  private gripSide = 0
+  private brakingDelay = 0
+  echo = 0
+  echoFan?: { s: number; x: number; speed: number; side: number }
+  answer?: 'hit' | 'dodge' | 'far' | 'together' | 'apart'
+  get waveToFriend() {
+    const move = this.recording?.move
+    if (!move) return 0
+    const since = this.elapsed - move.time
+    return (move.side || 1) * smooth(since, -1.14, -0.91) * (1 - smooth(since, -0.62, -0.27))
+  }
+  private watchedCarves = 0
+  private shadowCharge = 0
+  private shadowAt = -10
+  get slingshot() {
+    const t = this.time - this.shadowAt
+    return smooth(t, 0, 0.24) * (1 - smooth(t, 0.78, 1.52))
+  }
+  learnedAt = -10
+  get lampPause() {
+    const t = this.time - this.lookedAt
+    return this.waited && this.index === 2 ? smooth(t, 0.6, 1.3) * (1 - smooth(t, 2.4, 3.4)) : 0
+  }
+  get lanterns() {
+    if (this.index === 2) return this.lampPause
+    const s = this.blue.s
+    return this.last && this.memories.waited ? smooth(s, 75, 106) * (1 - smooth(s, 145, 180)) : 0
+  }
   private releaseX = 0
   private releaseSledX = 0
   get chase() {
@@ -376,7 +420,10 @@ export class Run {
   }
   private slipAt = 0
   get gripFrame() {
-    if (this.chasePhase === 'grabbing') return g.first + (this.grabTime - 0.3) * g.fps
+    if (this.chasePhase === 'grabbing') {
+      // Snow drag buys a little more time. The open palm belongs to release.
+      return Math.min(g.empty - 1, g.first + (this.grabTime - this.brakingDelay - 0.3) * g.fps)
+    }
     return this.slipAt + this.releaseTime * g.fps
   }
   get shot() {
@@ -440,7 +487,13 @@ export class Run {
   get finalBend() {
     return this.stage.length - 6.9 * this.stage.pace
   }
-  constructor(index: number, retries = 0) {
+  constructor(index: number, retries = 0, memories: RunMemories = newMemories(), recording?: GhostTape) {
+    this.memories = memories
+    this.recording = recording
+    if (recording) {
+      this.blue.x = 1.54
+      this.orange.x = -1.54
+    }
     this.index = index
     this.retries = retries
     this.stage = runs[index]
@@ -491,7 +544,7 @@ export class Run {
       if (before === 0) emit('start')
       if (before < pursuitDelay && this.time >= pursuitDelay) emit('pursue')
     } else if (before < this.startAt) {
-      if (this.racing) pal.s = 0.51 * smooth(this.time / this.startAt, 0, 1)
+      if (this.racing && !this.mirror) pal.s = 0.51 * smooth(this.time / this.startAt, 0, 1)
       if (!this.playing) {
         if (this.index === 0) this.salute.tick(this, emit)
         return
@@ -542,7 +595,24 @@ export class Run {
     const previousLift = me.lift
     this.technique(dt, input, steer, emit)
     this.race(dt, emit)
-    this.prank.tick(this, emit)
+    if (!this.memories.skipHabits && !this.mirror && !this.retries && this.recognitionAt < 0) {
+      if (this.index === 1 && this.memories.prankSide && this.prank.available(this))
+        this.handSide = this.memories.prankSide
+      if (
+        this.last &&
+        this.memories.sharedPole &&
+        me.s > 460 &&
+        me.s < 674 &&
+        !this.prank.active &&
+        !me.airDuration &&
+        !pal.airDuration &&
+        Math.abs(this.gap) < 5.6
+      )
+        this.handSide = Math.sign(me.x - pal.x) || 1
+      if (this.handSide) this.recognitionAt = this.time
+    }
+    if (this.mirror) this.echoSpray(emit)
+    else this.prank.tick(this, emit, input.prank)
     this.salute.tick(this, emit)
     if (this.last) {
       const insert = inserts[this.insertIndex]
@@ -556,7 +626,13 @@ export class Run {
     // With no room for another pass, 35 skids to a halt short of the ribbon.
     const remaining = this.stage.length - pal.s
     const outOfReach = !me.finishTime && remaining < 7.4 && this.gap > 0.35 * remaining
-    if (this.racing && (outOfReach || (pal.finishTime && this.delta < 0))) {
+    if (this.recording) {
+      if (me.finishTime) {
+        pal.finishTime = this.recording.finish
+        this.done = true
+        emit('line')
+      }
+    } else if (this.racing && (outOfReach || (pal.finishTime && this.delta < 0))) {
       pal.s = Math.min(pal.s, this.stage.length - 0.14)
       this.done = true
       this.retry = true
@@ -566,12 +642,64 @@ export class Run {
       emit('line')
     }
   }
+  private echoSpray(emit: Emit) {
+    // Reproduce the recorded skier's cut in its original direction. Whether
+    // the new opponent catches the snow depends on where they are now.
+    const p = this.prank
+    const move = this.recording!.move
+    if (move && !this.answer && move.kind !== 'spray' && this.elapsed >= move.time) {
+      const close = Math.abs(this.gap) < 5 && Math.abs(this.blue.x - this.orange.x) < 5
+      const matched =
+        move.kind === 'wait' ||
+        (move.kind === 'jump' ? this.blue.lift > 0.46 : this.blue.lean * move.side > 0.32)
+      this.answer = close && matched ? 'together' : 'apart'
+    }
+    if ((this.echo === 1 || this.echo === 4) && this.time - p.sprayedAt > 1) {
+      // The recorded edge, including its sub-frame start, fixes the whole
+      // spray. Chuan cannot swivel towards the new player in mid-flight.
+      p.fanSide = p.side = this.echo === 4 ? -1 : 1
+      const spray = recordedSpray(this.recording!, this.elapsed, p.side)
+      this.echoFan = spray
+      p.sprayedAt = this.startAt + spray.time
+      p.result = undefined
+      emit('spray')
+    }
+    if (!this.echoFan) return
+    const age = this.time - p.sprayedAt
+    const shot = this.echoFan
+    if (!p.result && age >= 0.32) {
+      const lane = (this.blue.x - shot.x) * shot.side
+      p.result =
+        Math.abs(this.blue.s - shot.s - shot.speed * age) > 3.8
+          ? 'far'
+          : lane > 0.26 && lane < 3.97 && this.blue.lift < 1.12
+            ? 'hit'
+            : 'dodge'
+      if (p.result === 'hit') emit('echo_hit')
+      if (move?.kind === 'spray' && Math.abs(p.sprayedAt - this.startAt - move.time) < 0.08)
+        this.answer = p.result
+    }
+    p.since = age
+    p.cut = p.dip = smooth(age, 0, 0.09) * (1 - smooth(age, 0.29, 0.52))
+    p.fan = p.cut
+    p.flinch = p.result === 'hit' ? smooth(age, 0.25, 0.43) * (1 - smooth(age, 0.72, 0.92)) : 0
+  }
+
+  private learn(move: RunMemories['signature']) {
+    if (this.memories.signature || this.mirror || !this.racing || this.retries) return
+    this.memories.signature = move
+    this.learnedAt = this.time
+  }
+
   private technique(dt: number, input: Input, steer: number, emit: Emit) {
     const me = this.blue,
       pal = this.orange
     if ((input.released || (this.held && !input.tuck)) && me.tuck > 0.5) {
       this.releasedAt = this.time
-      if (me.release(this.index)) emit('pop')
+      if (me.release(this.index)) {
+        this.learn('jump')
+        emit('pop')
+      }
     }
     if ((input.pressed || (!this.held && input.tuck)) && me.airDuration) this.trickUntil = this.time + 0.32
     this.held = input.tuck
@@ -580,7 +708,7 @@ export class Run {
     const showOff = this.last
       ? pal.airTime > 0.26
       : me.trick > 0.08 || (this.winter === 24 && pal.airTime > 0.32)
-    if (showOff) pal.style(0, false)
+    if (showOff && !this.mirror) pal.style(0, false)
     this.dive = diveAt(me.s, this.index)
     this.nearMiss = Math.max(0, this.nearMiss - dt)
     this.carveBoost = Math.max(0, this.carveBoost - dt)
@@ -595,6 +723,7 @@ export class Run {
     } else if (edge < 0.24) {
       if (this.carveLoad >= 1) {
         this.carveBoost = 0.9
+        if (++this.watchedCarves >= 2) this.learn('carve')
         emit('carve')
       }
       this.carveLoad = 0
@@ -739,8 +868,21 @@ export class Run {
       line = mix(line, me.x + (pal.x >= me.x ? 1.94 : -1.94), meet)
       const entry = mix(-2.95, 3.8, smooth(p, 650, 681))
       line = mix(line, mix(entry, 0.34, smooth(p, 697, 741)), smooth(p, 578, 609))
+      // The last curve still belongs to Xiaoman. The way he enters it is Chuan's.
+      if (this.memories.signature === 'carve') {
+        line -= 2.6 * smooth(p, 628, 646) * (1 - smooth(p, 656, 675))
+      } else if (this.memories.signature === 'draft' && gap < 0) {
+        const wake = smooth(p, 575, 605) * (1 - smooth(p, 653, 679))
+        line = mix(line, me.x, wake)
+      }
+      if (this.memories.waited) {
+        // The lanterns echo the pause made in the night race.
+        const look = smooth(p, 113, 121) * (1 - smooth(p, 140, 147))
+        this.glance = Math.max(this.glance, look)
+        pal.speed -= 1.4 * look * dt
+      }
     } else {
-      const effort = this.challengeEffort()
+      const effort = this.mirror ? 0 : this.challengeEffort()
       const fall = this.dive * 3.2
       const chaseJump = i === 0 ? smooth(pal.s, 182, 210) * (1 - smooth(pal.s, 239, 254)) : 0
       const kidRush = i === 0 ? smooth(pal.s, 129, 147) * (1 - smooth(pal.s, 188, 210)) : 0
@@ -785,7 +927,7 @@ export class Run {
         const fork = smooth(pal.s, 268, 319) * (1 - smooth(pal.s, 438, 490))
         line = mix(line, this.rivalSide * 8, fork)
         const checked =
-          cutting *
+          (this.mirror ? 0 : cutting) *
           smooth(gap, 0.1, 1.85) *
           (1 - smooth(gap, 5, 11)) *
           (1 - smooth(Math.abs(me.x - pal.x), 0.74, 2.3))
@@ -838,15 +980,42 @@ export class Run {
       }
       me.speed = damp(me.speed, drive, 2.33, dt)
     }
-    this.steerRival(dt, line)
+    if (!this.mirror) this.steerRival(dt, line)
+    if (i === 1 && !this.mirror) this.relay.tick(this, dt, emit)
     const start = pal.s
     me.boost(2 * smooth(this.nearMiss, 0, 0.24) + 2.65 * smooth(this.carveBoost, 0, 0.34))
-    pal.advance(dt, t, i, false, i !== 2)
-    if (i === 2 && pal.landing === 1 && pal.launchS === nightJump.s) this.slippedAt = this.time
+    if (this.recording) {
+      // The recorded time never changes. The challenger can stay in the
+      // groove, then slingshot past, but has to earn each lift from scratch.
+      const tuckedIn =
+        gap >= 0.32 && gap <= 10 && !me.airDuration && me.tuck > 0.6 && Math.abs(me.x - this.wake.at(s)) < 1.7
+      if (this.time - this.shadowAt > 3 && tuckedIn) {
+        this.shadowCharge += dt
+        if (this.shadowCharge >= 0.36) {
+          this.shadowAt = this.time
+          this.shadowCharge = 0
+          emit('relay_blue')
+        }
+      } else this.shadowCharge = Math.max(0, this.shadowCharge - 2 * dt)
+      me.boost(8.2 * this.slingshot)
+      this.echo = followTape(this.recording, pal, t)
+    } else
+      pal.advance(
+        dt,
+        t,
+        i,
+        this.last && this.memories.signature === 'jump' && pal.s >= memoryJumps[2].s - 2,
+        i !== 2
+      )
+    if (!this.mirror && i === 2 && pal.landing === 1 && pal.launchS === nightJump.s)
+      this.slippedAt = this.time
     this.wake.record(start, pal.x - pal.lateral * dt, pal.s, pal.x)
     if (me.advance(dt, t, i, this.time - this.releasedAt <= 0.21, this.held)) {
       emit('launch')
-      if (me.pop) emit('pop')
+      if (me.pop) {
+        this.learn('jump')
+        emit('pop')
+      }
       if (this.last && me.launchS !== memoryJumps[0].s && Math.abs(this.gap) < 5) {
         this.pairSide = pal.x >= me.x ? 1 : -1
         // The shared glance in the cloud has its own cue. The creek just echoes their pose.
@@ -873,6 +1042,10 @@ export class Run {
       // the look back. Coasting into the jump doesn't count as waiting.
       if (recovery < 1.65 || this.waitLook > 0.15)
         this.waited ||= this.releasedAt >= this.slippedAt && !this.held && me.tuck < 0.24
+    }
+    if (this.index === 2 && !this.mirror) {
+      if (this.waited) this.memories.waited = true
+      if (this.banked > 7 && this.draft > 0.55) this.learn('draft')
     }
     if (this.racing && this.gap > 1.1) this.overtaken = false
     if (this.racing && !this.overtaken && this.gap < 0) {
@@ -1011,16 +1184,25 @@ export class Run {
         this.grabTime += dt
         // He digs his edges in, then the weight of the sled takes over again.
         const brake = smooth(this.grabTime, 0.27, 1.36) * (1 - smooth(this.grabTime, 1.36, 2.34))
-        me.speed = sled.speed = damp(sled.speed, 21.5 - 0.89 * brake, 9.8, dt)
+        // Lean a loaded edge into the snow. The resistance fades as his boots skid.
+        const effort = input.target === undefined ? input.steer : clamp((input.target - me.x) / 3, -1, 1)
+        const force = smooth(this.grabTime, 0.28, 0.79) * (1 - smooth(this.grabTime, 3, 5.3))
+        this.gripSide = damp(this.gripSide, effort * force, 6, dt)
+        this.brace = Math.abs(this.gripSide)
+        me.lean = this.gripSide * 0.54
+        const resistance = 3.9 * this.brace
+        this.brakingDelay += (resistance / 21.5) * dt
+        me.speed = sled.speed = damp(sled.speed, 21.5 - 0.89 * brake - resistance, 9.8, dt)
         sled.s += sled.speed * dt
         me.s = damp(me.s + me.speed * dt, sled.s - 2.21, 12, dt)
-        sled.x = damp(sled.x, 0.31 + 0.15 * Math.sin(this.grabTime * 6), 6, dt)
+        sled.x = damp(sled.x, 0.31 + 0.15 * Math.sin(this.grabTime * 6) + 1.68 * this.gripSide, 6, dt)
         me.x = damp(me.x, sled.x - 0.61, 11, dt)
         const remaining = this.obstacleTreeS - me.s
         const threat = clamp((94 - remaining) / (94 - downhill.tear), 0, 1)
         this.tension =
           0.12 * smooth(this.grabTime, 0, 1.82) + (0.88 * (Math.exp(threat * 2.3) - 1)) / Math.expm1(2.3)
         if (!held || remaining <= downhill.tear) {
+          this.brace = 0
           // A player who lets go earlier sees the fingers release immediately.
           // Never cut backwards to replay an action that already happened.
           this.slipAt =
