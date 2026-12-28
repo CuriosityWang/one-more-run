@@ -65,3 +65,13 @@ if (!page.includes('<style>') || !page.includes('<script type="module">') || pag
   throw Error('离线文件缺少内嵌资源')
 await writeFile('dist/index.html', page)
 console.log('离线游戏 dist/index.html  ' + (Buffer.byteLength(page) / 1024 / 1024).toFixed(2) + ' MiB')
+
+// Both offline entries run the same bundle. Only the trial starts at the meadow.
+if (process.argv.includes('--snowfield')) {
+  const trial = page
+    .replace('<html ', '<html data-snow-start ')
+    .replace('<title>', '<title>雪原试玩 · ')
+  if (!trial.includes('<html data-snow-start ')) throw Error('未生成雪原试玩入口')
+  await writeFile('dist/Play-Snowfield.html', trial)
+  console.log('雪原试玩 dist/Play-Snowfield.html')
+}

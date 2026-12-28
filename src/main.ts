@@ -15,6 +15,7 @@ import { chapterFor, chapterOpacity, meets, type Chapter } from './timeline'
 import { gallery, type Batch, type Frame } from './images'
 
 const el = (id: string) => document.getElementById(id)!
+const snowStart = document.documentElement.hasAttribute('data-snow-start')
 const app = el('app'),
   play = el('slope') as HTMLCanvasElement
 const settings = el('settings') as HTMLDetailsElement
@@ -56,7 +57,8 @@ let recorder: Recorder
 let film: Film
 let playSnow = false
 let field: ReturnType<Awaited<ReturnType<typeof slope>>['clearing']> | undefined
-let freePlay = false
+const fieldExit = { title: '封面', album: '返回相册', race: '继续比赛' }
+let fieldFrom: keyof typeof fieldExit
 let leftMeadow = false
 const book = album(playAsFriend, showAlbum, exposure=>world.photograph(exposure))
 let glimpse: Run
@@ -86,7 +88,7 @@ void Promise.all([
 ]).then(
   ([scene]) => {
     world = scene
-    startButton.querySelector('span')!.textContent = '开始滑雪'
+    startButton.querySelector('span')!.textContent = snowStart ? '去雪原玩' : '开始滑雪'
     startButton.disabled = false
     app.classList.add('loaded')
     music.preload('piano', 'laugh_tease', 'timpani')
@@ -242,8 +244,9 @@ function title() {
 function start() {
   if (mode !== 'title' || transition || startButton.disabled) return
   memories = newMemories()
-  memories.skipHabits=!remember.checked
-  enter(0)
+  memories.skipHabits = !remember.checked
+  if (snowStart) enterField('title')
+  else enter(0)
 }
 
 function showAlbum() {
@@ -285,7 +288,7 @@ function closeLoading() {
   clearInput()
 }
 
-function enterField(standalone: boolean) {
+function enterField(from: keyof typeof fieldExit) {
   if (transition || paused || field || buffering) return
   clearInput()
   const screen = el('load-field'),
@@ -305,7 +308,7 @@ function enterField(standalone: boolean) {
     ([{ meadow }]) => {
       if (pendingField !== request) return
       closeLoading()
-      startField(standalone, meadow)
+      startField(from, meadow)
     },
     (error) => {
       if (pendingField !== request) return
@@ -314,22 +317,22 @@ function enterField(standalone: boolean) {
       retry.hidden = false
       retry.onclick = () => {
         closeLoading()
-        enterField(standalone)
+        enterField(from)
       }
     }
   )
 }
 
-function startField(standalone: boolean, create: typeof import('./meadow').meadow) {
-  freePlay = standalone
+function startField(from: keyof typeof fieldExit, create: typeof import('./meadow').meadow) {
+  fieldFrom = from
   cut(
     () => {
       clearInput()
       field = world.clearing(create, (e, r, pan, weight) => music.meadow(e, r, pan, weight))
-      for(const key of fieldSwitches) field.options[key]=(el(key) as HTMLInputElement).checked
+      for (const key of fieldSwitches) field.options[key] = (el(key) as HTMLInputElement).checked
       showMode('race', 'meadow')
       music.stopSpeech()
-      music.enterField(standalone)
+      music.enterField(from !== 'race')
       drawField(0)
     },
     'sunset',
@@ -347,11 +350,12 @@ function disposeField() {
 }
 function leaveField() {
   if (!field || paused || transition) return
-  if(!freePlay && field.helped) memories.sharedPole=true
+  if (fieldFrom === 'race' && field.helped) memories.sharedPole = true
   cut(
     () => {
       disposeField()
-      if (freePlay) showAlbum()
+      if (fieldFrom === 'title') title()
+      else if (fieldFrom === 'album') showAlbum()
       else {
         leftMeadow = true
         showMode('race', 'memories')
@@ -387,7 +391,7 @@ function drawField(dt: number) {
   flurry.hidden = exit.hidden = false
   sledButton(field!.onSled)
   flurry.disabled = !field!.onSled && !field!.canSpray
-  const label = freePlay ? '返回相册' : '继续比赛'
+  const label = fieldExit[fieldFrom]
   if (exit.textContent !== label) exit.textContent = label
   tuck.hidden = !touch
   tuck.classList.toggle('held', keyHeld())
@@ -802,7 +806,7 @@ function raceTick(dt: number) {
     run.blue.x < -4.9 &&
     [472, 514].some((gate) => Math.abs(gate - run.blue.s) < 10)
   ) {
-    enterField(false)
+    enterField('race')
     return
   }
   if (field) {
@@ -1020,8 +1024,8 @@ function boot() {
   startButton.onclick = start
   el('field-photo').onclick = takePhoto
   el('post-back').onclick = () => cut(title, 'dim', 0.42)
-  el('post-plain').onclick = () => enterField(true)
-  exit.onclick = () => (field ? leaveField() : enterField(false))
+  el('post-plain').onclick = () => enterField('album')
+  exit.onclick = () => (field ? leaveField() : enterField('race'))
   flurry.onpointerdown = (e) => {
     if (e.button === 0 && !transition && !paused && !buffering && !flurry.disabled) {
       e.preventDefault()
@@ -1165,7 +1169,7 @@ function boot() {
       if (k === 'KeyC') takePhoto()
       if (k === 'KeyG') {
         if (field) leaveField()
-        else if (!leftMeadow && run.snowfieldExit) enterField(false)
+        else if (!leftMeadow && run.snowfieldExit) enterField('race')
       }
     }
     if (k === 'KeyM') {

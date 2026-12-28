@@ -103,6 +103,7 @@ npm run dev
 
 - `npm test` 运行赛道、追逐分支、逆龄和故事时序测试。
 - `npm run build` 检查 TypeScript，生成在线版 `dist/web/` 和可直接双击的离线单文件 `dist/index.html`。
+- `npm run build -- --snowfield` 额外生成 `dist/Play-Snowfield.html`。试玩版从封面直接去雪原，退出回到原来的入口。它与完整版共用同一个游戏脚本，在线版仍从少年赛开始。
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - `node --experimental-strip-types tests/replay-field.mjs roof 60` 输出屋顶路线的逐帧输入和物理事件。用 `short` 复现落短，用 `decline` 复现两次拒绝。
