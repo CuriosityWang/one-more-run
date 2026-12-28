@@ -219,6 +219,7 @@ function slide(hz, mode) {
     if (slide.pole.joined) {
       pressure += 1 / hz
       fore = slide.pole.leader.side
+      assert.ok(slide.pole.clasp >= 0.18, '接杖判定与握处绘制共用实际接触时间')
       assert.ok(distance(a, b) < 3 && a.reaching * b.reaching < 0)
     }
     assert.ok(!f.canSpray && !f.lift.riding)

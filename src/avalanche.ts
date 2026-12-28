@@ -19,7 +19,6 @@ export class Avalanche {
   private together = 0
   private passedAt = -100
   private armed = false
-  private contact = 0
   private lastShake = 0
   private finish = -100
   private side = 1
@@ -123,7 +122,7 @@ export class Avalanche {
     this.lastShake = run.time + 0.64
     this.front = ravine.crest
     this.entered = this.helped = this.wasHit = false
-    this.together = this.contact = 0
+    this.together = 0
     this.result = undefined
     this.side = Math.sign(across(a, b)) || 1
     f.action('slab', run, this.side * 0.27)
@@ -184,8 +183,7 @@ export class Avalanche {
     if (pole.active) {
       const hold = this.armed && tuck && pole.inReach(f.park)
       pole.pose(dt, hold || pole.joined)
-      this.contact = hold ? this.contact + dt : 0
-      if (!pole.joined && this.contact > 0.18) {
+      if (!pole.joined && pole.clasp > 0.18) {
         pole.joined = true
         this.helped = true
         this.rescuer = pole.leader!.side

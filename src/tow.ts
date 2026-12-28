@@ -82,6 +82,9 @@ export class Tow {
   pose(dt: number, holding: boolean) {
     const a = this.leader!,
       b = this.rear!
+    // Both the lake and the rescue use this contact time to seat the
+    // basket in the second glove. Keep it seated until the bond breaks.
+    if (!this.joined) this.clasp = holding ? this.clasp + dt : 0
     a.lending = true
     a.reaching = damp(a.reaching, this.hand, 12, dt)
     b.reaching = damp(b.reaching, holding ? -this.hand : 0, 14, dt)
@@ -174,7 +177,6 @@ export class Tow {
       return launch
     }
     if (!this.joined) {
-      this.clasp = tuck && close ? this.clasp + dt : 0
       if (this.clasp > 0.2 && t - this.reachAt > 0.27) {
         this.joined = true
         this.until = t + 2.65
