@@ -335,6 +335,28 @@ test('林间跷板由实际同时踩板触发，第一块弹小满，第二块�
       assert.ok(apex > (gas ? 5.3 : 3.1))
     }
 })
+test('两块跷板间横切后再转回来，小满只离队一次，接上第二跳仍会庆祝', () => {
+  for (const hz of rates) {
+    const { f, a, go, aim, calls } = play(hz)
+    let turn = 0,
+      changes = 0
+    for (let i = 0; i < 35 * hz && a.s < 255; i++) {
+      if (!turn && a.s >= 133) turn = f.run.time
+      const crossing = turn && f.run.time - turn < 0.88
+      const active = f.rockers.active
+      go(crossing ? 1 : aim(a.s < 39 ? 1.54 : a.s < 55 ? -30 : -54.76, 13))
+      if (turn && a.s < 195 && active !== f.rockers.active) changes++
+    }
+    assert.equal(changes, 2, hz)
+    assert.equal(calls.filter(({ e }) => e === 'springboard').length, 2, hz)
+    assert.deepEqual(
+      calls.filter(({ e, t }) => e.startsWith('salute_') && t > turn).map(({ e }) => e),
+      ['salute_orange', 'salute_blue'],
+      hz
+    )
+  }
+})
+
 test('跷板少一人、站同侧或有人已腾空，都不能隔空压出奖励', () => {
   const { f, a, b } = play(60, -54, 116, -7, 0, 18)
   const d = f.rockers.decks[0]

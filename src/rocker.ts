@@ -4,6 +4,7 @@ import type { FieldSkier } from './fieldSkier.ts'
 import type { MeadowPlay } from './meadowPlay.ts'
 
 const X = swings.x
+const pairWindow = 16
 const lane = (r: FieldSkier) => X + swings.lane * r.side
 
 // The two levers pivot along the run, not across it. On the first one
@@ -27,10 +28,15 @@ export class Rockers {
   }
   ski(f: MeadowPlay, dt: number) {
     const { chuan: a, xiao: b, run: r } = f
-    const inside = a.x < -38 && a.x > -72 && a.s > 51 && a.s < 219
-    const free =
-      inside && !a.rest && !f.duel.busy && !f.tow.active && !f.friend.pursuing && !a.recovery && a.dz < 0.14
-    if (!free || (this.active && (a.x > -47 || a.dz > -0.4) && a.s > 94)) {
+    // Use the same approach cone on entry and exit. Otherwise a skier
+    // traversing the run would recall and dismiss Xiaoman every other step.
+    const inside =
+      a.x > -72 &&
+      a.s > 51 &&
+      a.s < 219 &&
+      (a.s <= 94 ? a.x < -38 && a.dz < 0.14 : a.x <= -47 && a.dz <= -0.4)
+    const free = inside && !a.rest && !f.duel.busy && !f.tow.active && !f.friend.pursuing && !a.recovery
+    if (!free) {
       if (this.active) {
         b.rest = false
         b.point = 0
@@ -39,14 +45,14 @@ export class Rockers {
       this.active = false
       return false
     }
-    if (!this.active && ((a.x > -47 && a.s > 94) || distance(a, b) > 39)) return false
+    const first = a.s < swings.at[0] + 10
     if (!this.active) {
-      this.firstJump = -100
+      if (distance(a, b) > 39) return false
+      if (first || r.time - this.firstJump >= pairWindow) this.firstJump = -100
       f.friend.release(r.time)
       this.active = true
       this.approach = -1
     }
-    const first = a.s < swings.at[0] + 10
     const at = swings.at[first ? 0 : 1],
       left = at - a.s
     if (this.first !== first) this.approach = -1
@@ -120,7 +126,7 @@ export class Rockers {
       if (together && !deck.launched && age >= 0.167 && age < 0.19) {
         this.approach = 3
         if (deck.push > 0) this.firstJump = t
-        else this.completed = t - this.firstJump < 16
+        else this.completed = t - this.firstJump < pairWindow
         deck.launched = flying.side
         flying.rest = false
         flying.pose.speed = clamp(Math.max(flying.pose.speed + 4.4, pushing.pose.speed), 14.8, 29)
