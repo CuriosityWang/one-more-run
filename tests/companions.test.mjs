@@ -259,3 +259,31 @@ test('B03　自己先越过裂缝、关掉支线或留在雪人村都不启动�
     assert.ok(!f.slide.busy && f.slide.started < 0)
   }
 })
+
+test('B04　完整通过才记路线。相反岸边输入让次趟小满分别向湖面和松林指杖', () => {
+  for (const dir of [-1, 0, 1]) {
+    const { f, a, b, go } = play(60)
+    assert.equal(f.habits.route, 0)
+    const x = dir === -1 ? -14 : dir === 1 ? 27 : 48
+    for (let i = 0; i < 290; i++) {
+      a.x = x
+      a.z = -(68 + i * 0.55)
+      a.ice = +(dir < 0)
+      f.habits.watch(a, b, 1 / 60)
+    }
+    assert.equal(f.habits.route, 0)
+    f.habits.nextLap()
+    assert.equal(f.habits.route, dir)
+    a.x = 1.54
+    a.z = b.z = -51
+    f.friend.intent = 'coast'
+    for (let j = 0; j < 49; j++) go()
+    assert.equal(Math.sign(b.point), dir)
+    a.jump = 'wall'
+    a.pose.landing = 1
+    f.habits.watch(a, b, 1 / 120)
+    assert.equal(f.habits.flight, undefined)
+    f.habits.nextLap()
+    assert.equal(f.habits.flight, 'wall')
+  }
+})

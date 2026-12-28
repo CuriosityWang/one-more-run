@@ -10,6 +10,7 @@ import { Playmate } from './playmate.ts'
 import { Tow } from './tow.ts'
 import { Toboggan } from './toboggan.ts'
 import { Avalanche } from './avalanche.ts'
+import { FieldHabits } from './fieldHabits.ts'
 
 export type MeadowCue =
   | Change
@@ -47,6 +48,7 @@ export class MeadowPlay {
   readonly tow = new Tow()
   readonly sled = new Toboggan()
   readonly slide = new Avalanche()
+  readonly habits = new FieldHabits()
   readonly options = { pole: true, sled: true, rescue: true, habits: true }
   readonly duel: SnowDuel
   private charge = 0
@@ -157,6 +159,7 @@ export class MeadowPlay {
       if (!lift.riding) {
         this.cameraHeading = me.heading
         this.friend.release(t)
+        if (this.options.habits) this.habits.nextLap()
         this.action('arrive', r)
       }
       return
@@ -177,7 +180,7 @@ export class MeadowPlay {
       this.action('board', r)
       this.circle = this.turnArc = 0
       lift.board(t, me, pal)
-      this.friend.guide.arrived()
+      this.friend.guide.arrived(this.options.habits && this.habits.flight === 'wall')
       return
     }
     if (this.sled.approach(this, dt, axis, tuck, this.pendingPress)) {
@@ -238,7 +241,16 @@ export class MeadowPlay {
     else if (this.tow.active) this.tow.follow(dt, me, pal, this.park)
     else {
       const oldPal = pal.s
-      this.friend.tick(t, dt, this.hat === -1, this.circle, duel.busy, this.ball, this.options.pole)
+      this.friend.tick(
+        t,
+        dt,
+        this.hat === -1,
+        this.circle,
+        duel.busy,
+        this.ball,
+        this.options.pole,
+        this.options.habits ? this.habits : undefined
+      )
       if (me.s < 30 && me.x > 18) this.slide.enter(this, oldS, oldPal)
     }
     if (d < 1.45 && Math.abs(pal.y - me.y) < 1.5 && !pal.airborne && !me.airborne) {
@@ -272,6 +284,10 @@ export class MeadowPlay {
     )
     this.trees.tick(r, this.park, me, pal, duel.busy || this.ball.rolling, this.action)
     this.trackCircle(dt)
+    if (this.options.habits) {
+      this.habits.watch(me, pal, dt)
+      if (this.slide.result === 'saved' || this.slide.result === 'pulled') this.habits.held = true
+    }
     r.salute.blue.side = offset > 0 ? 1 : -1
     r.salute.orange.side = -r.salute.blue.side
     const hello = t - this.saluteAt

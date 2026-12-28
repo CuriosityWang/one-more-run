@@ -155,6 +155,15 @@
               <svg aria-hidden="true"><use href="#expand" /></svg>全屏显示
               <input id="fullscreen" type="checkbox" role="switch" aria-keyshortcuts="F" />
             </label>
+            <label id="remember-choice">
+              <svg aria-hidden="true"><use href="#again"/></svg>记住这趟习惯
+              <input id="habits" type="checkbox" role="switch" checked />
+            </label>
+            <div id="snow-choices">
+              <label>冰湖借杖<input id="pole" type="checkbox" role="switch" checked /></label>
+              <label>双人木橇<input id="sled" type="checkbox" role="switch" checked /></label>
+              <label>雪浪互救<input id="rescue" type="checkbox" role="switch" checked /></label>
+            </div>
             <label id="open-letter"><svg><use href="#print"/></svg>打开好友雪迹<input id="letter" type="file" accept=".snow" /></label>
             <output id="mail-error" hidden>无法读取这条雪迹，请选择游戏导出的 .snow 文件。</output>
             <output id="screen-note" hidden></output>

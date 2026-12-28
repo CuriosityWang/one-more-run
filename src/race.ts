@@ -267,6 +267,23 @@ export class Run {
     return !!this.recording
   }
   readonly salute = new PoleSalute()
+  private recognitionAt = -1
+  private handSide = 0
+  // Remember the side of an actual childhood hit, or a successful
+  // rescue. This is a pose only. It cannot move a rival or win a race.
+  get recognition() {
+    if (
+      this.recognitionAt < 0 ||
+      this.memories.skipHabits ||
+      this.cutin ||
+      this.prank.active ||
+      this.orange.airDuration ||
+      this.salute.orange.look
+    )
+      return 0
+    const age = this.time - this.recognitionAt
+    return this.handSide * smooth(age, 0, 0.18) * (1 - smooth(age, 0.76, 1.12))
+  }
   private reserveUntil = 0
   private attack = 0
   private banked = 0
@@ -572,6 +589,22 @@ export class Run {
     const previousLift = me.lift
     this.technique(dt, input, steer, emit)
     this.race(dt, emit)
+    if (!this.memories.skipHabits && !this.mirror && !this.retries && this.recognitionAt < 0) {
+      if (this.index === 1 && this.memories.prankSide && this.prank.available(this))
+        this.handSide = this.memories.prankSide
+      if (
+        this.last &&
+        this.memories.sharedPole &&
+        me.s > 460 &&
+        me.s < 674 &&
+        !this.prank.active &&
+        !me.airDuration &&
+        !pal.airDuration &&
+        Math.abs(this.gap) < 5.6
+      )
+        this.handSide = Math.sign(me.x - pal.x) || 1
+      if (this.handSide) this.recognitionAt = this.time
+    }
     if (this.mirror) this.echoSpray(emit)
     else this.prank.tick(this, emit, input.prank)
     this.salute.tick(this, emit)

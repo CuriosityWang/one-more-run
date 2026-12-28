@@ -3,6 +3,9 @@ import type { Run, Skier } from './race.ts'
 
 export interface RunMemories {
   childhood?: 'hit' | 'counter' | 'far' | 'dodge'
+  prankSide?: number
+  sharedPole?: boolean
+  skipHabits?: boolean
   waited: boolean
   prankCount: number
   signature: 'carve' | 'jump' | 'draft' | undefined

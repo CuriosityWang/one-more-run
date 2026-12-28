@@ -493,6 +493,9 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const prank = field?.gesture ?? run.prank
     const seated = field?.seated ?? 0
     const tap = field?.tap ?? 0
+    const recall = !field && !activeBlue ? run.recognition : 0
+    const guard = field?.guard ?? (run.index === 1 ? Math.abs(recall) : 0)
+    const protectSide = field?.guardSide || Math.sign(recall)
     const topple = field ? smooth(field.recovery, 0, 0.43) : 0
     const pushBall = field?.pushing ?? 0
     const ageOfSnow = field ? run.time - field.buriedAt : 10
@@ -724,6 +727,12 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       head.rotation.x -= 0.38 * buried
       upper.rotation.x -= 0.1 * buried
     }
+    if (recall) {
+      const amount = Math.abs(recall)
+      upper.rotation.y -= recall * 0.53
+      upper.rotation.x = mix(upper.rotation.x, -0.36, amount)
+      head.rotation.y = mix(head.rotation.y, -Math.sign(recall) * 1.21, amount)
+    }
     if (field) {
       if (field.reaching) {
         const tell = Math.abs(field.reaching)
@@ -925,15 +934,22 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         const height = mix(0.2 + 0.15 * glide, h + 1.46 + 0.24 * snap, lift)
         posePole(arm, stick, s, glance, height, 0.12 + 0.64 * lift, 0.92 - 0.59 * lift)
       }
-      if (field && field.guard > 0.01 && s === (field.guardSide || signal.side)) {
+      if (guard > 0.01 && s === (protectSide || signal.side)) {
         local.copy(upper.quaternion).invert()
         const hand = axis.set(0.021 * s, -0.386, -0.349).normalize()
         const brim = folded
           .set(-0.095 * s, 0.49, -0.133)
           .normalize()
           .applyQuaternion(local)
-        arm.quaternion.slerp(reach.setFromUnitVectors(hand, brim), field.guard)
-        posePole(arm, stick, s, field.guard, h + 1.54, 0.93, 0.6)
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, brim), guard)
+        posePole(arm, stick, s, guard, h + 1.54, 0.93, 0.6)
+      }
+      if (run.last && recall * s > 0) {
+        const amount = Math.abs(recall)
+        const hand = axis.copy(stick.position).normalize()
+        const give = folded.set(s * 0.34, -0.04, 0.44).applyQuaternion(local.copy(upper.quaternion).invert())
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, give.normalize()), amount)
+        posePole(arm, stick, s, amount, h + 0.32, 0.79, 0.88)
       }
       if (tap * s > 0.02) {
         local.copy(upper.quaternion).invert()

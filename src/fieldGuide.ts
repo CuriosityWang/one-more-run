@@ -16,6 +16,7 @@ export class FieldGuide {
   private ridden = false
   private pushed = false
   private jumped = false
+  private repeatWall = false
   private passes = 0
   private atPipe = -1
   private lastTip = -10
@@ -40,7 +41,8 @@ export class FieldGuide {
     return t - this.lastTip < 2.5 ? this.line : ''
   }
 
-  arrived() {
+  arrived(wall = false) {
+    this.repeatWall = wall
     this.ridden = true
     this.line = ''
     this.demo = false
@@ -82,7 +84,7 @@ export class FieldGuide {
     if (free && !me.airborne && !pal.airborne && d < 9) {
       const next = side > 0 ? pipe.end - me.s : me.s - pipe.start
       if (
-        !this.jumped &&
+        (!this.jumped || this.repeatWall) &&
         !this.demo &&
         !quiet &&
         inBowl &&
@@ -95,6 +97,7 @@ export class FieldGuide {
         pipeStrength(pal.s) > 0.74
       ) {
         this.demo = true
+        this.repeatWall = false
         this.started = t
         this.inbound = side
         this.target = Math.sign(pal.x - pipe.x) || side

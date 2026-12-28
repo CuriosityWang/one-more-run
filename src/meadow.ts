@@ -697,6 +697,9 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       return model.nearby
     },
     options: model.options,
+    get helped() {
+      return model.options.habits && model.habits.held
+    },
     get canSpray() {
       return model.canSpray
     },

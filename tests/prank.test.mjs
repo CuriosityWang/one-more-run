@@ -38,7 +38,12 @@ function slide(index, drive, rate = 90, memories = newMemories()) {
 test('前三场减少主动扬雪，重逢后仍可多次交手，剧情和竞速保持不变', () => {
   for (const hz of [30, 60, 90, 144]) {
     // Press at every opportunity on the same route at each frame rate.
-    for (const [i, expected] of [[0, 1], [1, 2], [2, 2], [4, 5]]) {
+    for (const [i, expected] of [
+      [0, 1],
+      [1, 2],
+      [2, 2],
+      [4, 5]
+    ]) {
       // Follow the inside of the youth fork to stay in range after the reunion.
       const route = ({ blue: { s } }) => {
         if (i !== 1) return {}
@@ -172,4 +177,84 @@ test('回放的蓝衣角色根据录制回头、举杖，不能替橙衣玩家�
   assert.equal(watched, 1)
   assert.equal(raised, 1)
   assert.equal(r.salute.watch + r.salute.orange.lift, 0)
+})
+
+test('B04　少年从哪侧扬中过，青年首次可交手才护哪侧，关闭或新故事不预判', () => {
+  const line = ({ blue: { s } }) => ({
+    target:
+      s < 29
+        ? -1.34
+        : s < 108
+          ? 3.79
+          : s < 149
+            ? 1.26
+            : s < 268
+              ? -3.59
+              : s < 462
+                ? -3.5
+                : s < 628
+                  ? -3.3
+                  : s < 856
+                    ? 3.2
+                    : s < 977
+                      ? -4
+                      : 3.56
+  })
+  const baseline = slide(1, line).run
+  for (const side of [-1, 1, 0]) {
+    const memories = newMemories()
+    slide(0, (r) => ({ target: side * 3, prank: !!side && r.prank.available(r) }), 90, memories)
+    assert.equal(memories.prankSide, side || undefined)
+    const guard = []
+    const { run } = slide(
+      1,
+      (r) => {
+        if (r.recognition) {
+          assert.ok(!r.prank.active && !r.cutin && !r.orange.airDuration)
+          guard.push(r.recognition)
+        }
+        return line(r)
+      },
+      90,
+      memories
+    )
+    assert.equal(run.blue.finishTime, baseline.blue.finishTime)
+    assert.equal(run.orange.finishTime, baseline.orange.finishTime)
+    if (side) assert.ok(guard.length > 54 && guard.every((g) => Math.sign(g) === side))
+    else assert.equal(guard.length, 0)
+    memories.skipHabits = true
+    slide(
+      1,
+      (r) => {
+        assert.equal(r.recognition, 0)
+        return line(r)
+      },
+      90,
+      memories
+    )
+  }
+  assert.equal(newMemories().prankSide, undefined)
+})
+
+test('B04　雪原互助过才伸杖回望。第五场两条时间线和胜负不变', () => {
+  let pose = 0
+  const compare = (sharedPole) => {
+    const m = newMemories()
+    m.sharedPole = sharedPole
+    const { run } = slide(
+      4,
+      (r) => {
+        if (r.recognition) {
+          assert.ok(r.blue.s > 460 && !r.cutin && !r.prank.active && sharedPole)
+          pose++
+        }
+        return {}
+      },
+      90,
+      m
+    )
+    return [run.blue.finishTime, run.orange.finishTime, run.delta]
+  }
+  assert.deepEqual(compare(false), compare(true))
+  assert.ok(pose > 52 && pose < 108)
 })

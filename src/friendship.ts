@@ -239,6 +239,7 @@ export class SnowPrank {
       if (this.throwing) {
         this.fanSide = orange.x < blue.x ? -1 : 1
         this.result = 'counter'
+        if (run.index === 0 && !memories.skipHabits && blue.x !== orange.x) memories.prankSide = -this.fanSide
         memories.prankCount++
         this.replyDue = true
       } else {

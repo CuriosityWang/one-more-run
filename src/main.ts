@@ -20,6 +20,8 @@ const app = el('app'),
 const settings = el('settings') as HTMLDetailsElement
 const audioSwitch = el('sound') as HTMLInputElement
 const screenSwitch = el('fullscreen') as HTMLInputElement
+const remember = el('habits') as HTMLInputElement
+const fieldSwitches = ['pole','sled','rescue','habits'] as const
 const still = el('still'),
   answer = el('answer'),
   insertLayer = el('cutin'),
@@ -240,6 +242,7 @@ function title() {
 function start() {
   if (mode !== 'title' || transition || startButton.disabled) return
   memories = newMemories()
+  memories.skipHabits=!remember.checked
   enter(0)
 }
 
@@ -323,6 +326,7 @@ function startField(standalone: boolean, create: typeof import('./meadow').meado
     () => {
       clearInput()
       field = world.clearing(create, (e, r, pan, weight) => music.meadow(e, r, pan, weight))
+      for(const key of fieldSwitches) field.options[key]=(el(key) as HTMLInputElement).checked
       showMode('race', 'meadow')
       music.stopSpeech()
       music.enterField(standalone)
@@ -343,6 +347,7 @@ function disposeField() {
 }
 function leaveField() {
   if (!field || paused || transition) return
+  if(!freePlay && field.helped) memories.sharedPole=true
   cut(
     () => {
       disposeField()
@@ -1014,6 +1019,13 @@ function boot() {
     if (!e.detail && !transition && !paused && !buffering) playSnow = true
   }
   audioSwitch.onchange = sound
+  for(const key of fieldSwitches){
+    const control=el(key) as HTMLInputElement
+    control.onchange=()=>{
+      if(field)field.options[key]=control.checked
+      if(key==='habits')memories.skipHabits=!control.checked
+    }
+  }
   screenSwitch.onchange = fullscreen
   document.addEventListener('fullscreenchange', () => refreshFullscreen())
   // A mouse click on the summary should leave Space available for skiing.

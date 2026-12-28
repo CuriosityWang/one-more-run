@@ -15,6 +15,7 @@ import {
   type Spot
 } from './snowPark.ts'
 import type { Snowball } from './snowball.ts'
+import type { FieldHabits } from './fieldHabits.ts'
 import { FieldGuide } from './fieldGuide.ts'
 
 type Intent = 'meet' | 'invite' | 'lead' | 'hunt' | 'find' | 'wait' | 'quiet' | 'coast' | 'ambush' | 'roll'
@@ -260,7 +261,16 @@ export class Playmate {
     pal.glide(dt, push ? turn : this.avoid(turn), pace, !push && reaction > 0.63, this.park)
   }
 
-  tick(t: number, dt: number, holding: boolean, turns: number, busy: boolean, ball: Snowball, bend: boolean) {
+  tick(
+    t: number,
+    dt: number,
+    holding: boolean,
+    turns: number,
+    busy: boolean,
+    ball: Snowball,
+    bend: boolean,
+    habits?: FieldHabits
+  ) {
     const me = this.me,
       pal = this.pal
     this.guide.step(
@@ -275,6 +285,20 @@ export class Playmate {
     )
     if (ball.rolling) return this.followBall(t, dt, ball)
     if (this.intent === 'roll') this.release(t)
+    if (
+      habits &&
+      !busy &&
+      !this.reply &&
+      this.intent !== 'quiet' &&
+      !pal.airborne &&
+      !me.rest &&
+      -me.dz > 0.67
+    ) {
+      if (me.s > 47 && me.s < 78 && habits.route)
+        pal.point = habits.route * smooth(me.s, 47, 56) * (1 - smooth(me.s, 66, 78))
+      if (habits.waited && me.s > 108 && me.s < 137 && me.x < -16)
+        pal.point = -smooth(me.s, 108, 115) * (1 - smooth(me.s, 126, 137))
+    }
     const d = distance(me, pal)
     const longitudinal = ahead(me, pal)
     const acrossNow = across(me, pal)
@@ -341,7 +365,12 @@ export class Playmate {
       me.x > -23 &&
       me.x < 13
     ) {
-      this.crossing = pace < 13 || me.x + me.dx * 14 < -4 ? 'bridge' : 'roof'
+      this.crossing =
+        habits?.flight === 'roof' && pace > 14
+          ? 'roof'
+          : pace < 13 || me.x + me.dx * 14 < -4
+            ? 'bridge'
+            : 'roof'
     }
     const returningAcrossLake = me.s > 156 && me.x < 0 && me.dx > 0 && me.dz < 0
     const onCourse = -me.dz > 0.38 || returningAcrossLake
@@ -490,10 +519,11 @@ export class Playmate {
       speed = clamp(pace + (this.yields ? -3 : 1.55) - 1.5 * longitudinal, 5, 22)
     } else if (this.fork) {
       const next = pal.s + Math.max(7, pace * 0.56)
-      dest.x = pineLine(next)
+      const lake = habits?.route === -1
+      dest.x = lake ? -14 * smooth(next, 60, 114) * (1 - smooth(next, 168, 220)) : pineLine(next)
       dest.z = -next
       speed = clamp(pace + (me.s + 9 - pal.s) * 0.55, 8.5, 24.2)
-      this.lane = 1
+      this.lane = lake ? -1 : 1
     } else if (this.crossing && pal.s < rail.s + 50) {
       const upper = this.crossing === 'roof'
       const center = upper ? roof.x + 4.1 + 1.8 * smooth(pal.s, roof.eave - 15, roof.eave) : 7
