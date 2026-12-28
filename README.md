@@ -6,7 +6,7 @@
 
 [正式站](https://onemore.curiosity.wang/)　·　[GitHub Pages](https://curiositywang.github.io/one-more-run/)　·　[本机试玩](http://127.0.0.1:5286/)
 
-正式站跟随 main。要体验本分支，请用下方的开发命令或交付包。
+正式站跟随 main。要体验本分支，请用下方的开发命令或交付包。[V5.1 交付与复测](QA-v5.1.md) 记录了路线、双人配合、好友雪迹样例、已修复问题和待验项。
 
 游戏截图：[封面](preview/cover.jpg)　·　[阿川追雪橇](preview/grip.jpg)　·　[松树前的分岔](preview/fork.jpg)　·　[两人并肩起跳](preview/together.jpg)
 
