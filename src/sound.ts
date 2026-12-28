@@ -842,7 +842,19 @@ export class Score {
       case 'snow_edge':
         this.sound('snow_edge', 0.57, run.index === 0 ? 1 : 0.94, 0, 0, undefined, -0.55 * run.prank.side)
         break
+      case 'echo_hit':
+        this.sound('snow_glove', 0.79, 1, 0, 0.17, 0.42)
+        break
       case 'spray': {
+        if (run.mirror) {
+          const side = run.prank.fanSide * 0.68
+          this.sound('snow_fan', Math.abs(run.gap) > 10 ? 0.09 : 0.55, 1, 0, 0, undefined, {
+            from: -side,
+            to: side,
+            seconds: 0.32
+          })
+          break
+        }
         if (run.index < 2 || run.prank.manual) return this.snowFan(run)
         const side = run.prank.fanSide
         const weight = run.index === 2 ? 0.64 : 1

@@ -77,6 +77,28 @@ export function snowFan(stage: T.Scene, blue: Rider, orange: Rider) {
   return (run: Run, camera: T.PerspectiveCamera, frameHeight: number) => {
     const { prank: p } = run
     const elapsed = p.since
+    if (run.echoFan) {
+      cloud.visible = elapsed >= 0 && elapsed < 0.66
+      if (!cloud.visible) return
+      const spray = run.echoFan
+      let count = 0
+      for (const seed of seeds) {
+        const age = elapsed - 0.12 * seed.release
+        if (age < 0 || age > 0.53) continue
+        const u = clamp(age / (0.28 + seed.speed * 0.118), 0, 1)
+        const s = spray.s + spray.speed * elapsed - 0.48 + u * seed.depth * 4.65
+        const lane = spray.x + spray.side * (0.22 + (0.52 + 3.4 * seed.angle) * u)
+        const h = 0.09 + u * (0.13 + seed.speed * 1.68) - 6 * Math.max(0, age - 0.35)
+        positions.setXYZ(count, centre(s, run.index) + lane, surface(s, lane, run.index) + h, -s)
+        sizes.setXY(count++, seed.radius * (0.48 + u), smooth(age, 0, 0.048) * (1 - smooth(age, 0.28, 0.53)))
+      }
+      geometry.setDrawRange(0, count)
+      cloud.material.uniforms.pixels.value = frameHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))
+      cloud.material.uniforms.water.value = +(run.index === 2 && spray.s > 510 && spray.s < 558)
+      cloud.material.uniforms.crystal.value = 0
+      positions.needsUpdate = sizes.needsUpdate = true
+      return
+    }
     const missed = p.result === 'dodge'
     cloud.visible =
       (run.index < 2 || p.manual) &&

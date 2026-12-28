@@ -285,12 +285,17 @@ h1 {
   backdrop-filter: blur(10px);
   font-size: 15px;
   max-height: calc(100dvh - 98px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  overflow-y:auto;
-  touch-action:pan-y;
+  overflow-y: auto;
+  touch-action: pan-y;
 }
 #app:not([data-scene='meadow']) #snow-choices,
-#app[data-scene='challenge'] #remember-choice {display:none}
-#snow-choices, #open-letter {border-top:1px solid #18395521}
+#app[data-scene='challenge'] #remember-choice {
+  display: none;
+}
+#snow-choices,
+#open-letter {
+  border-top: 1px solid #18395521;
+}
 #options label {
   display: flex;
   align-items: center;
@@ -1462,8 +1467,66 @@ h2 {
 }
 .post-extras button {
   font-size: 13px;
-  min-height: 36px;
+  min-height: 44px;
   letter-spacing: 0.02em;
+}
+#bookmark {
+  margin-top: 10px;
+}
+#pick-move,
+#keepsake button,
+#post-tricks button {
+  font: 680 14px var(--serif);
+  color: #23465e;
+  min-height: 44px;
+}
+#pick-move {
+  color: #a34223;
+}
+#pick-move::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-3px) rotate(45deg);
+  margin-left: 12px;
+}
+#pick-move[aria-expanded='true']::after {
+  transform: rotate(225deg);
+}
+#post-tricks,
+#keepsake {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#keepsake {
+  justify-content: space-between;
+}
+#keepsake #dismiss-photo {
+  margin-left: auto;
+  color: #815348;
+}
+#post-tricks button {
+  padding: 0 12px;
+  border-radius: 2em;
+  background: #1839550a;
+}
+#post-tricks button[aria-pressed='true'] {
+  color: #fff9ed;
+  background: var(--navy);
+}
+#bookmark + .post-extras {
+  margin-top: 5px;
+}
+#post-status {
+  display: block;
+  min-height: 1.75em;
+}
+#post-years button {
+  min-height: 44px;
 }
 #post-back {
   position: absolute;

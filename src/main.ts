@@ -58,7 +58,7 @@ let playSnow = false
 let field: ReturnType<Awaited<ReturnType<typeof slope>>['clearing']> | undefined
 let freePlay = false
 let leftMeadow = false
-const book = album(playAsFriend, showAlbum)
+const book = album(playAsFriend, showAlbum, exposure=>world.photograph(exposure))
 let glimpse: Run
 let launchAge = -1
 let gripping = false
@@ -682,6 +682,16 @@ function updateHUD() {
     if (t < 3.5) hint = touch ? '你是橙衣 35 号　横拖转向，按住俯身' : '你是橙衣 35 号　← → 转向，空格俯身'
     else if (run.slingshot > 0.1) hint = '借风超车！'
     else if (t < 6.5) hint = '跟住蓝色雪痕，俯身借风'
+    const move = run.recording?.move
+    if (move) {
+      const age=run.elapsed-move.time
+      if (age>=-1.36 && age<0) {
+        const dir=move.side>0?'向右':'向左'
+        hint=move.kind==='spray'?'他要'+dir+'扬雪了':move.kind==='carve'?'一起'+dir+'压弯':move.kind==='jump'?'跟他一起飞！':'他在等你'
+      }else if (age>=0 && age<1.48){
+        hint=run.answer==='dodge'?'躲过了！':run.answer==='hit'?'又被你扬了一身！':run.answer==='together'?'好默契！':''
+      }
+    }
   } else if (run.racing && !run.retry) {
     if (run.retries && t < 2.7) {
       if (run.assisted) hint = touch ? '转向辅助已开启　按住「俯身」' : '转向辅助已开启　按住空格加速'
@@ -749,7 +759,7 @@ function event(e: Change) {
   if (e.startsWith('cutin_')) music.insert(e)
   if (e === 'line') {
     if (run.racing) {
-      book.record(recorder.finish(run), run, film.jpeg())
+      book.record(recorder.finish(run), run, run.mirror?'':film.jpeg())
       if (run.mirror) {
         cut(() => book.finish(run), 'dim', 0.44)
         return
@@ -864,7 +874,7 @@ function raceTick(dt: number) {
   }
   updateHUD()
   world.draw(run, dt, keys.has('KeyR'))
-  if (run.racing && !run.retries) film.expose(play, run)
+  if (run.racing && !run.retries && !run.mirror) film.expose(play, run)
 }
 function dialog(open: boolean) {
   settings.open = false

@@ -1,4 +1,5 @@
-import { decodeTape, encodeTape, type GhostTape } from './memories'
+import { decodeTape, encodeTape, moves, sharedMoment, type GhostTape, type TrailMove } from './memories'
+import type { Exposure } from './postcard'
 import { runs, type Run } from './race'
 import { meets } from './timeline'
 
@@ -56,7 +57,7 @@ function download(href: string, name: string) {
   link.click()
 }
 
-export function printCard(photo: HTMLCanvasElement | HTMLImageElement, label: string) {
+export function printCard(photo: HTMLCanvasElement | HTMLImageElement, label: string, numbers = '35 & 36') {
   const canvas = document.createElement('canvas')
   const w = photo instanceof HTMLImageElement ? photo.naturalWidth : photo.width
   const h = photo instanceof HTMLImageElement ? photo.naturalHeight : photo.height
@@ -75,11 +76,26 @@ export function printCard(photo: HTMLCanvasElement | HTMLImageElement, label: st
   pen.fillStyle = '#b04c2c'
   pen.font = '30px Pines, serif'
   pen.textAlign = 'right'
-  pen.fillText(label + '   ·   35 & 36', canvas.width - 44, height + 132)
+  pen.fillText(label + '   ·   ' + numbers, canvas.width - 44, height + 132)
   download(canvas.toDataURL('image/jpeg', 0.94), '再来一次·' + label.replace(' / ', '-') + '.jpg')
 }
 
-export function album(play: (t: GhostTape) => void, show: () => void) {
+const moveName = (move: TrailMove) => {
+  const side = move.side < 0 ? '向左' : '向右'
+  return move.kind === 'spray'
+    ? side + '扬雪'
+    : move.kind === 'carve'
+      ? side + '压弯'
+      : move.kind === 'wait'
+        ? '回头等你'
+        : '腾空'
+}
+const preview = (t: GhostTape) => ({
+  blue: t,
+  time: Math.min(t.finish, t.move!.time + (t.move!.kind === 'spray' ? 0.31 : 0)),
+  preview: true
+})
+export function album(play: (t: GhostTape) => void, show: () => void, shoot: (shot: Exposure) => string) {
   const open = el('book') as HTMLButtonElement
   const message = el('post-status')
   const photo = el('post-photo') as HTMLImageElement
@@ -114,8 +130,93 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
   let reel: Print[] = []
   let selected: GhostTape
   let guest: GhostTape | undefined
-  let result: Print | undefined
+  let result: GhostTape | undefined
   let draft = ''
+  let marked = false
+  const picker = el('pick-move')
+  const choices = el('post-tricks')
+  const flip = el('flip-photo')
+  const savePhoto = el('post-print') as HTMLButtonElement
+  let prints: { photo: string; note: string; numbers: string }[] = []
+  let face = 0
+  const challenges = new Map<number, string>()
+  function showPrint() {
+    const print = prints[face]
+    savePhoto.hidden = photo.hidden = !print
+    savePhoto.disabled = true
+    if (print) {
+      photo.alt = print.note
+      photo.onload = () => {
+        savePhoto.disabled = false
+      }
+      photo.src = print.photo
+      savePhoto.textContent = print.numbers === '35 & 36' ? '存合影' : '存照片'
+    } else photo.removeAttribute('src')
+    el('post-note').textContent = print?.note ?? '老朋友寄来了一条雪迹。'
+    el('keepsake').hidden = !print || !result
+    flip.hidden = prints.length < 2
+    flip.textContent = face === 0 ? '看蓝衣 36 号' : '看橙衣 35 号'
+    el('dismiss-photo').textContent = prints.length === 2 ? '放弃照片' : '放弃合影'
+  }
+  flip.onclick = () => {
+    face = 1 - face
+    showPrint()
+  }
+  el('dismiss-photo').onclick = () => {
+    prints = []
+    showPrint()
+    el('post-note').textContent = '这一次，记在心里。'
+    message.textContent = '照片已放弃，雪迹不含照片。'
+  }
+  function pick(t: GhostTape, move?: TrailMove) {
+    marked = !!move
+    const sample = { ...t, move }
+    draft = encodeTape(sample)
+    if (!result) selected = sample
+    picker.textContent = move ? moveName(move) + '　·　换一招' : '给他留一招'
+    for (const node of choices.querySelectorAll('button'))
+      node.setAttribute('aria-pressed', String(node.dataset.pick === (move?.kind ?? '')))
+    el('post-copy').hidden = true
+    if (!move) {
+      showPrint()
+      message.textContent = '已选普通雪迹，旧版也能打开。'
+      return
+    }
+    if (!challenges.has(move.frame)) challenges.set(move.frame, shoot(preview(sample)))
+    photo.hidden = false
+    photo.alt = moveName(move)
+    photo.src = challenges.get(move.frame)!
+    el('post-note').textContent = seconds(move.time) + '　' + Math.round(move.s) + ' 米　' + moveName(move)
+    el('keepsake').hidden = savePhoto.hidden = true
+    message.textContent = '预览中。下载或复制时只带雪迹和这一招。'
+  }
+  function setupPicker(t: GhostTape | undefined) {
+    marked = false
+    challenges.clear()
+    choices.hidden = true
+    choices.replaceChildren()
+    picker.setAttribute('aria-expanded', 'false')
+    picker.textContent = result ? '回敬一招' : '给他留一招'
+    const list = t ? moves(t) : []
+    el('bookmark').hidden = !list.length
+    if (!t || !list.length) return
+    for (const move of [...list, undefined]) {
+      const option = document.createElement('button')
+      option.textContent = move ? moveName(move) : '普通雪迹'
+      option.dataset.pick = move?.kind ?? ''
+      option.setAttribute('aria-pressed', String(!move))
+      option.onclick = () => pick(t, move)
+      choices.append(option)
+    }
+    picker.onclick = () => {
+      choices.hidden = !choices.hidden
+      picker.setAttribute('aria-expanded', String(!choices.hidden))
+      if (choices.hidden) {
+        showPrint()
+        message.textContent = marked ? '已留招，下载或复制就能分享。' : ''
+      }
+    }
+  }
 
   function record(tape: GhostTape, run: Run, photo: string) {
     const note =
@@ -127,7 +228,7 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
             ? '你一回头，我就知道。'
             : notes[run.index]
     const print = { code: encodeTape(tape), photo, note }
-    if (run.mirror) result = print
+    if (run.mirror) result = tape
     else reel[tape.stage] = print
   }
 
@@ -144,27 +245,45 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     }
   }
 
-  function display(tape: GhostTape, delta?: number) {
+  function display(tape: GhostTape, delta?: number, answer?: Run['answer']) {
     selected = tape
     const i = tape.stage
-    const row = result ?? (guest === tape ? undefined : saved[i])
+    const row = result || guest === tape ? undefined : saved[i]
     const isResult = delta !== undefined
     const exact = isResult && Math.abs(delta) < 0.005
     el('post-name').textContent = runs[i].name
     el('post-year').textContent = String(meets[i].year)
     el('post-number').textContent = isResult ? '35  /  36' : '36  /  35'
-    photo.hidden = !row
-    if (row) {
-      const print = el('post-print') as HTMLButtonElement
-      print.disabled = true
-      photo.onload = () => {
-        print.disabled = false
+    face = 0
+    prints = []
+    if (result) {
+      const time = sharedMoment(tape, result)
+      if (time !== undefined) {
+        prints.push({
+          photo: shoot({ blue: tape, orange: result, time }),
+          note: '同一刻的我们　·　' + seconds(time),
+          numbers: '35 & 36'
+        })
+      } else {
+        for (const friend of [false, true]) {
+          const route = friend ? tape : result
+          const time = route.finish * 0.84
+          const numbers = friend ? '36' : '35'
+          prints.push({
+            photo: shoot(friend ? { blue: tape, time } : { orange: result, time }),
+            note: numbers + ' 号的瞬间　·　' + seconds(time),
+            numbers
+          })
+        }
       }
-      photo.src = row.photo
-    }
-    el('post-note').textContent = isResult
-      ? '和你一起滑过的那一年。'
-      : (row?.note ?? '老朋友寄来了一条雪迹。')
+    } else if (row) prints.push({ ...row, numbers: '35 & 36' })
+    else if (tape.move)
+      prints.push({
+        photo: shoot(preview(tape)),
+        note: seconds(tape.move.time) + '　' + moveName(tape.move),
+        numbers: '36'
+      })
+    showPrint()
     el('post-title').textContent = isResult
       ? exact
         ? '一起到了！'
@@ -180,16 +299,26 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
         '目标 ' +
         seconds(tape.finish) +
         '。'
+    if (isResult && answer) {
+      const reply = {
+        hit: '你扬的雪，我可记住了！',
+        dodge: '这回躲过去了！',
+        far: '这一把雪，隔得有点远。',
+        together: '这一招，咱俩想到一块去了。',
+        apart: '下次再试试这一招。'
+      }
+      el('post-story').textContent += '　' + reply[answer]
+    }
     el('post-race').textContent = isResult ? '再比一次' : '出发'
     el('post-years').hidden = !saved.length
     chapters.forEach((b, j) => b.setAttribute('aria-pressed', String(!guest && i === j)))
     el('post-plain').hidden = !saved.length
-    el('post-print').hidden = !row
-    el('post-file').hidden = !row
-    el('post-link').hidden = !row || !/^https?:$/.test(location.protocol)
+    el('post-file').hidden = !row && !result
+    el('post-link').hidden = (!row && !result) || !/^https?:$/.test(location.protocol)
     el('post-copy').hidden = true
     message.textContent = warning
-    draft = row?.code ?? ''
+    draft = result ? encodeTape(result) : (row?.code ?? '')
+    setupPicker(result ?? (row ? tape : undefined))
   }
 
   function selectYear(index: number) {
@@ -201,7 +330,7 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     show()
   }
   function finish(r: Run) {
-    display(r.recording!, r.delta)
+    display(r.recording!, r.delta, r.answer)
     show()
   }
   function invitation(code: string) {
@@ -209,6 +338,9 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
     if (!tape) {
       const settings = el('settings') as HTMLDetailsElement
       settings.open = true
+      el('mail-error').textContent = code.includes('.')
+        ? '无法读出留招，请让朋友重发或选择普通雪迹。'
+        : '雪迹不完整或版本不符，请选择游戏导出的 .snow 文件。'
       el('mail-error').hidden = false
       return
     }
@@ -230,7 +362,7 @@ export function album(play: (t: GhostTape) => void, show: () => void) {
   })
   el('post-race').onclick = () => play(selected)
   el('post-print').onclick = () => {
-    printCard(photo, meets[selected.stage].year + ' / ' + runs[selected.stage].name)
+    printCard(photo, meets[selected.stage].year + ' / ' + runs[selected.stage].name, prints[face].numbers)
   }
   el('post-file').onclick = () => {
     download('data:text/plain;charset=utf-8,' + draft, runs[selected.stage].name + '.snow')

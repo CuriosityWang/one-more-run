@@ -20,6 +20,52 @@ export interface GhostTape {
   stage: number
   finish: number
   frames: number[]
+  move?: TrailMove
+}
+
+export interface TrailMove {
+  kind: 'spray' | 'carve' | 'jump' | 'wait'
+  frame: number
+  time: number
+  side: number
+  s: number
+  x: number
+}
+
+// No descriptive text, coordinates or times supplied by the sender. A
+// bookmark can only point to a gesture demonstrably present on the tape.
+export function moves(tape: GhostTape): TrailMove[] {
+  const frames = tape.frames
+  const candidates = new Map<string, TrailMove>()
+  let lift = 4,
+    lean = 3.5,
+    lastUpright = -hz
+  for (let k = stride; k < frames.length - stride; k += stride) {
+    const pose = frames[k + 5] >> 5
+    const frame = k / stride
+    const s = metres(frames, k)
+    if (s < 25) continue
+    const x = (frames[k + 2] - 128) / 10
+    const add = (kind: TrailMove['kind'], side: number) => {
+      candidates.set(kind, { kind, frame, time: frame / hz, side, s, x })
+    }
+    if ((pose === 1 || pose === 4) && !candidates.has('spray')) add('spray', pose === 1 ? 1 : -1)
+    // The master straightens up before looking over. A glance on its
+    // own, while tucked all the way through town, isn't a wait.
+    if (!frames[k + 3] && (frames[k + 4] & 15) <= 3) lastUpright = frame
+    if (tape.stage === 2 && pose === 2 && frame - lastUpright <= hz * 0.45 && !candidates.has('wait'))
+      add('wait', 0)
+    if (frames[k + 3] > lift) {
+      lift = frames[k + 3]
+      add('jump', 0)
+    }
+    const turn = (frames[k + 4] >> 4) - 7.5
+    if (!frames[k + 3] && !pose && Math.abs(turn) > lean) {
+      lean = Math.abs(turn)
+      add('carve', Math.sign(turn))
+    }
+  }
+  return [...candidates.values()].sort((a, b) => a.time - b.time)
 }
 
 function push(frames: number[], s: number, x: number, f: Skier, gesture: number) {
@@ -36,6 +82,38 @@ function push(frames: number[], s: number, x: number, f: Skier, gesture: number)
 }
 
 const metres = (data: number[], k: number) => (data[k] * 256 + data[k + 1]) / 50
+export function recordedSpray(tape: GhostTape, t: number, side: number) {
+  const frame = Math.floor(t * hz),
+    k = frame * stride,
+    a = tape.frames
+  const s = metres(a, k)
+  return { s, x: (a[k + 2] - 128) / 10, speed: (metres(a, k + stride) - s) * hz, side, time: frame / hz }
+}
+
+// Choose a real simultaneous frame, never align two independent
+// finishes. Riders several seconds apart keep individual photographs.
+export function sharedMoment(blue: GhostTape, orange: GhostTape) {
+  if (blue.stage !== orange.stage || Math.abs(blue.finish - orange.finish) > 0.74) return
+  let best = -Infinity,
+    frame: number | undefined
+  const a = blue.frames,
+    b = orange.frames
+  const n = Math.min(a.length, b.length) - stride
+  for (let k = stride; k < n; k += stride) {
+    const rel = metres(a, k) / metres(a, a.length - stride)
+    if (rel < 0.66 || rel > 0.97) continue
+    const dz = Math.abs(metres(a, k) - metres(b, k))
+    const dx = Math.abs(a[k + 2] - b[k + 2]) / 10
+    const height = Math.abs(a[k + 3] - b[k + 3]) / 7
+    if (dx > 4.8 || dx < 0.85 || dz > 3.4 || height > 2.1) continue
+    const score = 4 * rel - Math.abs(dx - 2.6) - 0.84 * dz - height + Math.min(a[k + 3], b[k + 3], 7) * 0.17
+    if (score > best) {
+      best = score
+      frame = k / stride
+    }
+  }
+  return frame === undefined ? undefined : frame / hz
+}
 
 export class Recorder {
   private frames: number[] = []
@@ -140,19 +218,23 @@ export function followTape(tape: GhostTape, f: Skier, t: number) {
     f.lateral = 0
     f.speed = 24.3 * Math.exp(-coast * 2.7)
   }
-  return a[k + 5] >> 5
+  return t >= tape.finish ? 0 : a[k + 5] >> 5
 }
 
-// A challenge carries only motion and the finish time. No personal or server data.
+// Untagged files are byte-identical to V4. A tagged file adds a short
+// revision suffix, never a photograph, arbitrary payload or second track.
 export function encodeTape(tape: GhostTape) {
   const ms = Math.round(tape.finish * 1000)
   const data = String.fromCharCode(tape.stage, ms >> 8, ms & 255, ...tape.frames)
-  return btoa(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  const base = btoa(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  return tape.move ? base + '.5' + tape.move.kind[0] + tape.move.frame.toString(36) : base
 }
 
 export function decodeTape(code: string, lengths: number[]): GhostTape | undefined {
-  if (!/^[\w-]{120,8100}$/.test(code) || code.length % 4 === 1) return
-  const data = atob(code.replaceAll('-', '+').replaceAll('_', '/'))
+  if (code.length > 8100) return
+  const match = /^([\w-]{120,8100})(?:\.5([scjw])([0-9a-z]{1,2}))?$/.exec(code)
+  if (!match || match[1].length % 4 === 1) return
+  const data = atob(match[1].replaceAll('-', '+').replaceAll('_', '/'))
   const stage = data.charCodeAt(0)
   const finish = (data.charCodeAt(1) * 256 + data.charCodeAt(2)) / 1000
   const frames = Array.from(data.slice(3), (c) => c.charCodeAt(0))
@@ -173,5 +255,11 @@ export function decodeTape(code: string, lengths: number[]): GhostTape | undefin
     if (s < previous || s - previous > 6 || !frames[k + 2] || frames[k + 5] >= 160) return
     previous = s
   }
-  return { stage, finish, frames }
+  const tape: GhostTape = { stage, finish, frames }
+  if (match[2]) {
+    const move = moves(tape).find((m) => m.kind[0] === match[2] && m.frame.toString(36) === match[3])
+    if (!move) return
+    tape.move = move
+  }
+  return tape
 }

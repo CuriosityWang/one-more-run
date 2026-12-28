@@ -9,7 +9,8 @@ import { relayScene } from './relayScene'
 import type { meadow } from './meadow'
 import type { MeadowAction } from './meadowPlay'
 import { snowFan } from './snowFan'
-import type { Run, Skier } from './race'
+import { Run, type Skier } from './race'
+import { developPrint, posePrint, type Exposure } from './postcard'
 import {
   clamp,
   centre,
@@ -346,6 +347,7 @@ function effects(stage: T.Object3D, rnd: () => number) {
     // to follow a skier who went around it.
     const { prank } = run
     if (
+      !run.mirror &&
       ((run.index >= 2 && !prank.manual) || prank.result === 'far') &&
       prank.fan > 0 &&
       player === (prank.result === 'counter')
@@ -494,6 +496,7 @@ export async function slope(canvas: HTMLCanvasElement) {
   const snow = flakes(scene),
     wake = wakeRibbon(scene)
   let track: ReturnType<typeof course>
+  let printRun: Run | undefined
   let fit = pairFraming()
   const target = new T.Vector3(),
     across = new T.Vector3(1, 0, 0)
@@ -515,6 +518,7 @@ export async function slope(canvas: HTMLCanvasElement) {
   }
   resize()
   function begin(run: Run) {
+    printRun = undefined
     if (run.mirror !== swapped) {
       swapped = run.mirror
       const previous = player
@@ -1159,5 +1163,26 @@ export async function slope(canvas: HTMLCanvasElement) {
   function clearing(create: typeof meadow, action: MeadowAction) {
     return create(renderer, sky, evergreen, action)
   }
-  return { resize, begin, draw, memorial, reunion, clearing }
+  function photograph(shot: Exposure) {
+    const tape = (shot.blue ?? shot.orange)!
+    if (printRun?.index !== tape.stage) {
+      const staged = new Run(tape.stage, 0, undefined, { ...tape, move: undefined })
+      begin(staged)
+      printRun = staged
+    }
+    const visible = scene.children.filter((o) => o.visible)
+    const lens = posePrint(shot, printRun, pal, player, companion)
+    // Race effects are transient. Suppress old trails, even if a different
+    // year was open when the album was displayed.
+    for (const o of visible)
+      if (o !== world.stage && o !== track.stage && o !== companion && o !== player.root) o.visible = false
+    world.sky.position.copy(lens.position)
+    world.light.value = 0
+    track.update()
+    cast(printRun, lens, 720)
+    const jpeg = developPrint(renderer, scene, lens, post, tape.stage)
+    for (const o of scene.children) o.visible = visible.includes(o)
+    return jpeg
+  }
+  return { resize, begin, draw, memorial, reunion, clearing, photograph }
 }

@@ -33,7 +33,7 @@ import { gripFrames as g, gripShot } from './grip.ts'
 import { PoleSalute, SnowPrank } from './friendship.ts'
 import { Wake } from './wake.ts'
 import { Relay } from './relay.ts'
-import { type GhostTape, type RunMemories, newMemories, followTape } from './memories.ts'
+import { type GhostTape, type RunMemories, newMemories, followTape, recordedSpray } from './memories.ts'
 import { timing } from './story.ts'
 
 // The platform changes the tempo of competitive runs as a whole so it also
@@ -77,6 +77,7 @@ export type Change =
   | 'pass'
   | 'snow_edge'
   | 'spray'
+  | 'echo_hit'
   | 'relay_blue'
   | 'relay_orange'
   | 'relay_flight'
@@ -330,6 +331,14 @@ export class Run {
   private gripSide = 0
   private brakingDelay = 0
   echo = 0
+  echoFan?: { s: number; x: number; speed: number; side: number }
+  answer?: 'hit' | 'dodge' | 'far' | 'together' | 'apart'
+  get waveToFriend() {
+    const move = this.recording?.move
+    if (!move) return 0
+    const since = this.elapsed - move.time
+    return (move.side || 1) * smooth(since, -1.14, -0.91) * (1 - smooth(since, -0.62, -0.27))
+  }
   private watchedCarves = 0
   private shadowCharge = 0
   private shadowAt = -10
@@ -640,15 +649,39 @@ export class Run {
     // Reproduce the recorded skier's cut in its original direction. Whether
     // the new opponent catches the snow depends on where they are now.
     const p = this.prank
+    const move = this.recording!.move
+    if (move && !this.answer && move.kind !== 'spray' && this.elapsed >= move.time) {
+      const close = Math.abs(this.gap) < 5 && Math.abs(this.blue.x - this.orange.x) < 5
+      const matched =
+        move.kind === 'wait' ||
+        (move.kind === 'jump' ? this.blue.lift > 0.46 : this.blue.lean * move.side > 0.32)
+      this.answer = close && matched ? 'together' : 'apart'
+    }
     if ((this.echo === 1 || this.echo === 4) && this.time - p.sprayedAt > 1) {
-      p.sprayedAt = this.time
+      // The recorded edge, including its sub-frame start, fixes the whole
+      // spray. Chuan cannot swivel towards the new player in mid-flight.
       p.fanSide = p.side = this.echo === 4 ? -1 : 1
-      const dx = (this.blue.x - this.orange.x) * p.side
-      p.result = Math.abs(this.gap) > 5 ? 'far' : dx > 0 && dx < 4 ? 'hit' : 'dodge'
+      const spray = recordedSpray(this.recording!, this.elapsed, p.side)
+      this.echoFan = spray
+      p.sprayedAt = this.startAt + spray.time
+      p.result = undefined
       emit('spray')
     }
-    if (!p.result) return
+    if (!this.echoFan) return
     const age = this.time - p.sprayedAt
+    const shot = this.echoFan
+    if (!p.result && age >= 0.32) {
+      const lane = (this.blue.x - shot.x) * shot.side
+      p.result =
+        Math.abs(this.blue.s - shot.s - shot.speed * age) > 3.8
+          ? 'far'
+          : lane > 0.26 && lane < 3.97 && this.blue.lift < 1.12
+            ? 'hit'
+            : 'dodge'
+      if (p.result === 'hit') emit('echo_hit')
+      if (move?.kind === 'spray' && Math.abs(p.sprayedAt - this.startAt - move.time) < 0.08)
+        this.answer = p.result
+    }
     p.since = age
     p.cut = p.dip = smooth(age, 0, 0.09) * (1 - smooth(age, 0.29, 0.52))
     p.fan = p.cut

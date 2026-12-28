@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Run, runs } from '../src/race.ts'
-import { decodeTape, encodeTape, followTape, newMemories, Recorder } from '../src/memories.ts'
+import {
+  decodeTape,
+  encodeTape,
+  moves,
+  sharedMoment,
+  followTape,
+  newMemories,
+  Recorder
+} from '../src/memories.ts'
 import { lowRoad, memoryJumps } from '../src/course.ts'
 
 const lengths = runs.map((r) => r.length)
@@ -203,4 +211,115 @@ test('用力横刹延长拉扯时，手指脱离镜头不能抢在松手前或�
       assert.equal(sequence.filter((s) => s === 'slip_hand').length, 1)
       assert.equal(r.torn, hold === Infinity)
     }
+})
+
+test('C01　旧雪迹原样可读，留招从实际轨迹挑选，只添加一个有效标记', () => {
+  for (const stage of [0, 1, 2]) {
+    const { tape, code } = record(stage, 90)
+    const list = moves(tape)
+    assert.ok(
+      list.some((m) => m.kind === 'jump') &&
+        list.some((m) => m.kind === 'carve') &&
+        list.some((m) => m.kind === 'spray')
+    )
+    for (const move of list) {
+      const text = encodeTape({ ...tape, move, photo: 'never transmitted', note: 'never transmitted' })
+      assert.equal(text.slice(0, code.length), code)
+      assert.ok(text.length <= code.length + 5 && text.length <= 8100)
+      const sent = decodeTape(text, lengths)
+      assert.deepEqual(sent, { ...tape, move })
+      assert.equal(encodeTape({ ...sent, move: undefined }), code)
+      assert.equal(decodeTape(text.slice(0, -1), lengths), undefined)
+    }
+    for (const tail of [
+      '.5s0',
+      '.5t1',
+      '.5wzz',
+      '.6s2',
+      '.5c000',
+      '.5j4/?.',
+      '.5j22.5s4',
+      '<script>',
+      '.5%2F'
+    ])
+      assert.equal(decodeTape(code + tail, lengths), undefined)
+  }
+})
+test('C01　只回头不等人，不能冒充灯下等待', () => {
+  for (const wait of [true, false]) {
+    const r = new Run(2),
+      rec = new Recorder()
+    while (!r.done) {
+      ski(r, 90, { target: line(r), tuck: !wait || !(r.blue.s > 419 && r.blue.s < 430) })
+      rec.record(r)
+    }
+    const tape = rec.finish(r)
+    assert.equal(r.waited, wait)
+    assert.equal(
+      moves(tape).some((m) => m.kind === 'wait'),
+      wait
+    )
+  }
+})
+
+test('C01　换侧雪打空，接招雪扑脸。扬雪轨迹、旧雪迹时间、带招的到达时间均一致', () => {
+  const { tape } = record(0, 90)
+  const move = moves(tape).find((m) => m.kind === 'spray')
+  for (const hz of [20, 30, 60, 90, 120, 144]) {
+    const fans = []
+    for (const target of [-3, 1]) {
+      let finish
+      for (const marked of [false, true]) {
+        const echo = decodeTape(encodeTape({ ...tape, move: marked ? move : undefined }), lengths)
+        const r = new Run(0, 0, undefined, echo)
+        const sound = []
+        let forewarned = false
+        while (!r.done && r.time < 48) {
+          const choice = r.elapsed < move.time - 1.3 ? line(r) : target
+          for (let left = 1 / hz; left > 1e-7; left -= 1 / 90)
+            r.tick(Math.min(left, 1 / 90), { tuck: true, steer: 0, target: choice, grab: false }, (e) => {
+              if (e === 'spray') fans.push({ ...r.echoFan })
+              if (e === 'echo_hit') sound.push(r.elapsed)
+            })
+          if (Math.abs(r.waveToFriend) > 0.95) forewarned = true
+        }
+        assert.equal(forewarned, marked)
+        assert.equal(r.answer, marked ? (target === 1 ? 'hit' : 'dodge') : undefined, [hz, target, r.answer])
+        assert.equal(sound.length, +(target === 1))
+        assert.equal(r.orange.finishTime, tape.finish)
+        if (marked) assert.equal(r.blue.finishTime, finish)
+        finish = r.blue.finishTime
+      }
+    }
+    assert.equal(fans.length, 4)
+    for (const fan of fans) assert.deepEqual(fan, fans[0])
+  }
+})
+
+test('C02　两条不同时钟的雪迹不拼合。近身冲刺同一帧可以合影，返程只带挑战者自己的动作', () => {
+  const { tape } = record(0, 90)
+  const full = { ...tape, move: moves(tape).find((m) => m.kind === 'spray') }
+  for (const hold of [true, false]) {
+    const follow = new Run(0, 0, newMemories(), full),
+      reel = new Recorder()
+    while (!follow.done && follow.time < 49) {
+      ski(follow, 90, { target: follow.elapsed < full.move.time - 1.3 ? line(follow) : 1, tuck: hold })
+      reel.record(follow)
+    }
+    const back = reel.finish(follow)
+    const photo = sharedMoment(full, back)
+    if (hold) {
+      assert.ok(photo && photo < back.finish && photo < full.finish)
+      followTape(full, follow.orange, photo)
+      followTape(back, follow.blue, photo)
+      assert.ok(Math.abs(follow.gap) < 3.42 && Math.abs(follow.orange.x - follow.blue.x) > 0.81)
+    } else assert.equal(photo, undefined)
+    const reply = moves(back).find((m) => m.kind === 'jump')
+    const file = encodeTape({ ...back, move: reply })
+    const decoded = decodeTape(file, lengths)
+    assert.ok(decoded)
+    assert.equal(decoded.move.kind, 'jump')
+    assert.deepEqual(decoded.frames, back.frames)
+    assert.notDeepEqual(decoded.frames, tape.frames)
+  }
 })

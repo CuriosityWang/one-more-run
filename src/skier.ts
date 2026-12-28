@@ -494,6 +494,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const seated = field?.seated ?? 0
     const tap = field?.tap ?? 0
     const recall = !field && !activeBlue ? run.recognition : 0
+    const pennant = run.mirror && !activeBlue ? run.waveToFriend : 0
     const guard = field?.guard ?? (run.index === 1 ? Math.abs(recall) : 0)
     const protectSide = field?.guardSide || Math.sign(recall)
     const topple = field ? smooth(field.recovery, 0, 0.43) : 0
@@ -727,6 +728,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       head.rotation.x -= 0.38 * buried
       upper.rotation.x -= 0.1 * buried
     }
+    if (pennant) {
+      upper.rotation.y -= 0.38 * pennant
+      head.rotation.y = mix(head.rotation.y, -Math.sign(pennant) * 1.34, Math.abs(pennant))
+    }
     if (recall) {
       const amount = Math.abs(recall)
       upper.rotation.y -= recall * 0.53
@@ -950,6 +955,11 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         const give = folded.set(s * 0.34, -0.04, 0.44).applyQuaternion(local.copy(upper.quaternion).invert())
         arm.quaternion.slerp(reach.setFromUnitVectors(hand, give.normalize()), amount)
         posePole(arm, stick, s, amount, h + 0.32, 0.79, 0.88)
+      }
+      if (pennant * s > 0) {
+        const salute = Math.abs(pennant)
+        arm.rotation.z += s * 1.33 * salute
+        posePole(arm, stick, s, salute, h + 1.72, 0.62, 0.13)
       }
       if (tap * s > 0.02) {
         local.copy(upper.quaternion).invert()

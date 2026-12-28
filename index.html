@@ -88,6 +88,10 @@
           <figure id="postcard">
             <div id="photo-window"><img id="post-photo" alt="赛道上的合影" hidden/></div>
             <figcaption><span id="post-note"></span><b id="post-year"></b></figcaption>
+            <div id="keepsake" hidden>
+              <button id="flip-photo" hidden></button>
+              <button id="dismiss-photo">放弃合影</button>
+            </div>
           </figure>
           <div id="post-invite">
             <div class="post-mark"><svg><use href="#peak"/></svg> ONE MORE RUN <span id="post-number"></span></div>
@@ -98,6 +102,10 @@
             <h3 id="post-title"></h3>
             <p id="post-story"></p>
             <div class="post-actions"><button id="post-race" class="go"></button><button id="post-plain" class="link">去雪原玩</button></div>
+            <div id="bookmark" hidden>
+              <button id="pick-move" aria-expanded="false" aria-controls="post-tricks">给他留一招</button>
+              <div id="post-tricks" hidden></div>
+            </div>
             <div class="post-extras">
               <button id="post-print"><svg><use href="#print"/></svg>存合影</button>
               <button id="post-link">复制挑战链接</button>
