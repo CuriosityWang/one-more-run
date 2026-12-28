@@ -16,6 +16,9 @@ export const newMemories = (): RunMemories => ({ prankCount: 0, waited: false, s
 // Each sample packs distance (2 cm), track offset, elevation, lean/tuck, trick and gesture.
 const hz = 15
 const stride = 6
+// A bookmark is frame / 15. Multiplying back can land a few ulps below
+// its integer (245 becomes 244.999…), which would hide the first glance.
+const frameAt = (t: number) => Math.floor(t * hz + 1e-8)
 export interface GhostTape {
   stage: number
   finish: number
@@ -83,7 +86,7 @@ function push(frames: number[], s: number, x: number, f: Skier, gesture: number)
 
 const metres = (data: number[], k: number) => (data[k] * 256 + data[k + 1]) / 50
 export function recordedSpray(tape: GhostTape, t: number, side: number) {
-  const frame = Math.floor(t * hz),
+  const frame = frameAt(t),
     k = frame * stride,
     a = tape.frames
   const s = metres(a, k)
@@ -139,7 +142,7 @@ export class Recorder {
     const f = run.blue
     const time = this.offset + run.elapsed
     if (run.elapsed < 0 || f.finishTime) return
-    if (time * hz + 1e-8 >= this.frames.length / stride) {
+    if (frameAt(time) >= this.frames.length / stride) {
       const pose =
         run.prank.fan && run.prank.result === 'counter'
           ? run.prank.fanSide < 0
@@ -188,7 +191,7 @@ export class Recorder {
 
 export function followTape(tape: GhostTape, f: Skier, t: number) {
   const a = tape.frames
-  const k = Math.min(Math.floor(t * hz) * stride, a.length - stride * 2)
+  const k = Math.min(frameAt(t) * stride, a.length - stride * 2)
   const start = k / (hz * stride)
   const dt = clamp(tape.finish - start, 1 / 1000, 1 / hz)
   const u = clamp((t - start) / dt, 0, 1)

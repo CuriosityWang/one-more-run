@@ -47,7 +47,7 @@ export function posePrint(shot: Exposure, r: Run, blue: Rider, orange: Rider, ho
   p.since = -10
   p.cut = p.fan = p.flinch = 0
   if (shot.preview && move?.kind === 'spray') {
-    r.echoFan = recordedSpray(route, move.time + 0.001, move.side)
+    r.echoFan = recordedSpray(route, move.time, move.side)
     p.since = time - move.time
     p.fanSide = p.side = move.side
     p.cut = p.fan = 0.94

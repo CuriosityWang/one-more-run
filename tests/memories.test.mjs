@@ -323,3 +323,19 @@ test('C02　两条不同时钟的雪迹不拼合。近身冲刺同一帧可以�
     assert.notDeepEqual(decoded.frames, tape.frames)
   }
 })
+
+test('C01　等待帧的时间往返不取到前一帧，回头预览与好友重放一致', () => {
+  const { tape } = record(2, 90)
+  const { blue } = new Run(2)
+  for (const frame of [245, 246, 247]) {
+    const k = frame * 6
+    tape.frames[k - 1] = 0
+    tape.frames[k + 4] &= 240
+    tape.frames[k + 5] = 2 << 5
+    const move = moves(tape).find((m) => m.kind === 'wait')
+    assert.equal(move.frame, frame)
+    assert.equal(followTape(tape, blue, move.time), 2)
+    assert.notEqual(followTape(tape, blue, move.time - 0.001), 2)
+    tape.frames[k + 5] = 0
+  }
+})
