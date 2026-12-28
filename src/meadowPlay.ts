@@ -252,6 +252,8 @@ export class MeadowPlay {
     }
     if (Math.abs(me.s - rail.s) > 126) this.whistle = false
     const d = distance(me, pal)
+    const fromX = pal.x,
+      fromZ = pal.z
     this.ball.tick(dt, r, me, pal, !duel.busy, this.action)
     if (this.slide.busy) this.slide.ski(this, dt, tuck, oldS)
     else if (this.sled.waiting) this.sled.comeOver(this, dt)
@@ -270,12 +272,24 @@ export class MeadowPlay {
       )
       if (me.s < 30 && me.x > 18) this.slide.enter(this, oldS, oldPal)
     }
-    if (d < 1.45 && Math.abs(pal.y - me.y) < 1.5 && !pal.airborne && !me.airborne) {
+    if (d < 1.65 && Math.abs(pal.y - me.y) < 2 && pal.onRoof === me.onRoof) {
+      // Let shoulders brush during a paired jump. If the separation is
+      // postponed until both bindings land, the first ground frame has
+      // to correct up to a full metre in a single step.
       const reach = distance(me, pal)
-      if (reach < 1.07 && reach > 0) {
-        const scale = 1.07 / reach - 1
+      const width = 1.07 * (1 - smooth(Math.abs(me.y - pal.y), 0.83, 2))
+      if (reach < width && reach > 0) {
+        const scale = (width - reach) / reach
         pal.x += (pal.x - me.x) * scale
         pal.z += (pal.z - me.z) * scale
+        // A steep wall or a landing can consume the vertical clearance
+        // faster than the partners can move sideways in one substep.
+        const travel = Math.hypot(pal.x - fromX, pal.z - fromZ)
+        if (travel > 36 * dt) {
+          pal.x = fromX + ((pal.x - fromX) * 36 * dt) / travel
+          pal.z = fromZ + ((pal.z - fromZ) * 36 * dt) / travel
+        }
+        if (!pal.airborne) pal.y = pal.ground = pal.surface(pal.x, pal.z)
       }
     }
     this.rockers.contact(this, dt)

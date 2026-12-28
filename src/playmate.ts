@@ -8,6 +8,8 @@ import {
   distance,
   lookout,
   pineLine,
+  pipe,
+  pipeStrength,
   rail,
   roof,
   type Bough,
@@ -346,6 +348,7 @@ export class Playmate {
         me.s > rail.s + 56 ||
         pal.s > rail.s + 57 ||
         -me.dz < 0.12 ||
+        ((me.x < roof.x - roof.half - 5 || me.x > chute.x - 3) && !pal.onRoof && !pal.airborne) ||
         Math.abs(me.s - pal.s) > 40)
     ) {
       this.crossing = undefined
@@ -567,7 +570,7 @@ export class Playmate {
     }
     const error = angleDelta(Math.atan2(dest.x - pal.x, pal.z - dest.z), pal.heading)
     if (!this.fork && !this.crossing && Math.abs(error) > 0.75)
-      speed = Math.min(speed, Math.max(4.2, 27 - 19 * Math.abs(error)))
+      speed = Math.min(speed, Math.max(this.lost && d > 20 ? 5.7 : 4.2, 27 - 19 * Math.abs(error)))
     let steer = clamp(error * 2, -1, 1)
     // For a sustained turn aim tangentially around the same centre. Advance
     // under our own edges, including the longer distance on the outside arc.
@@ -585,8 +588,22 @@ export class Playmate {
       steer = clamp(me.yaw * 0.43 + 1.6 * angleDelta(tangent + dir * bank, pal.heading), -1, 1)
       speed = clamp(Math.abs(me.yaw) * parallel + dir * angleDelta(me.heading, tangent) * 3.4 + 1.06, 4, 26)
     }
+    // Once Chuan has left the halfpipe, coast across the rim below
+    // launch speed. Charging after him at full tilt repeatedly throws
+    // the skis back into the same wall.
+    if (
+      this.lost &&
+      pipeStrength(pal.s) > 0.24 &&
+      Math.abs(me.x - pipe.x) > pipe.wall + 1.6 &&
+      Math.abs(pal.x - pipe.x) < pipe.wall &&
+      (me.x - pipe.x) * pal.dx > 0
+    )
+      speed = Math.min(speed, 8.7)
+    const circleBack = this.lost && pal.pose.speed < 6 && d > 16
     const axis =
-      Math.abs(error) > (this.lost ? 0.66 : 1.75) || pal.onRoof || pal.airborne ? steer : this.avoid(steer)
+      Math.abs(error) > (this.lost && !circleBack ? 0.66 : 1.75) || pal.onRoof || pal.airborne
+        ? steer
+        : this.avoid(steer)
     const still = waiting && speed < 0.5
     pal.rest = still
     if (this.crossing === 'roof' && pal.onRoof && !pal.airborne && pal.s > roof.eave - 1) pal.release()

@@ -98,6 +98,7 @@ export class Avalanche {
       a.x < 13 ||
       a.x > 78 ||
       a.dz > 0.9 ||
+      (a.dz > 0.4 && distance(a, b) > 23) ||
       (a.dx < -0.45 && a.x < 39) ||
       run.time - this.invitedAt > 16
     ) {

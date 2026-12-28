@@ -20,7 +20,20 @@ const durations = {
   ball: 28,
   dodge: 28,
   friend: 28,
-  lift: 44
+  lift: 44,
+  lever: 16,
+  leverSlow: 33,
+  joint: 13,
+  pass: 14,
+  pull: 19,
+  save: 19,
+  escape: 18,
+  flurry: 18,
+  wood: 45,
+  woodMiss: 45,
+  off: 40,
+  sunrise: 52,
+  watch: 20
 }
 if (!Object.hasOwn(durations, name) || ![20, 30, 60, 90, 120, 144].includes(hz))
   throw Error('请选择 ' + Object.keys(durations).join(' / ') + ' 及 20、30、60、90、120、144 Hz')
@@ -52,7 +65,9 @@ let held = false,
   turnUntil = -1,
   side = 1,
   old = '',
-  kicked = false
+  kicked = false,
+  loaded = -1,
+  boarded = false
 for (let i = 0; i < hz * durations[name]; i++) {
   const t = i / hz,
     s = a.s
@@ -60,6 +75,68 @@ for (let i = 0; i < hz * durations[name]; i++) {
     tuck = false,
     prank = false
   switch (name) {
+    case 'lever':
+    case 'leverSlow':
+      steer = aim(s < 39 ? 1.54 : s < 55 ? -30 : -54.76, 13, 1.86)
+      tuck = name === 'lever'
+      break
+    case 'joint':
+    case 'pass': {
+      const swing = field.tow
+      const entry = name === 'joint' ? 29 : 54
+      steer = swing.active
+        ? swing.joined
+          ? swing.turn * 0.59
+          : 0
+        : aim(s < entry ? 1.54 : s < 87 ? -19 : -24, 13, 1.93)
+      if (swing.charged && loaded < 0) loaded = t
+      tuck = loaded < 0 || t - loaded < 0.115
+      break
+    }
+    case 'pull':
+    case 'save':
+    case 'escape':
+    case 'flurry': {
+      const age = t - field.slide.started
+      const h = a.x < 43 ? 1.55 : Math.atan2(58 - a.x, Math.max(10, 32 - s))
+      steer = field.slide.running
+        ? name === 'escape' && age > 0.55
+          ? Math.max(-1, Math.min(1, angleDelta(1.25, a.heading) * 2.14))
+          : 0
+        : Math.max(-1, Math.min(1, angleDelta(h, a.heading) * 1.96))
+      if (field.slide.running)
+        tuck = name === 'save' ? age > 1.18 : name === 'pull' && (age < 1.05 || age > 1.45)
+      break
+    }
+    case 'wood':
+    case 'woodMiss':
+    case 'off': {
+      const sled = field.sled
+      if (sled.riding) {
+        boarded = true
+        tuck = name === 'wood' && sled.raised > 0.21
+        prank = name === 'off' && sled.progress > 32
+      } else if (!boarded) {
+        steer = s > 600 ? 0 : aim(s < 245 ? 1.54 : s < 404 ? 7 : s < 511 ? -3 : 8)
+        if (sled.ready && loaded < 0) loaded = t
+        tuck = s < 539 || (loaded >= 0 && t - loaded > 0.72)
+      }
+      break
+    }
+    case 'watch':
+      steer = s > 131 ? 0 : aim(s < 44 ? 1.54 : s < 92 ? -32 : -42, 12)
+      tuck = s < 70
+      break
+    case 'sunrise':
+      if (field.lift.riding) boarded = true
+      else if (boarded) {
+        tuck = true
+        steer = aim(s < 44 ? 1.54 : s < 84 ? -25 : -40, 12)
+      } else {
+        steer = s > 593 ? 0 : aim(s < 248 ? 1.54 : s < 400 ? 7 : s < 505 ? -3 : s < 566 ? 6 : 18.5)
+        tuck = s < 543
+      }
+      break
     case 'hat':
     case 'miss':
     case 'clash':
@@ -123,7 +200,13 @@ for (let i = 0; i < hz * durations[name]; i++) {
     field.duel.throws.at(-1)?.outcome || '',
     a.airborne ? a.jump : a.onRoof ? 'deck' : 'snow',
     field.ball.hit,
-    field.lift.riding
+    field.lift.riding,
+    field.tow.joined,
+    field.sled.riding,
+    field.slide.result || '',
+    field.park.light,
+    field.rockers.decks.map((d) => d.launched).join(':'),
+    field.lift.atStop || ''
   ].join('/')
   if (status !== old || i % Math.round(hz / 10) === 0) {
     paths.push([round(field.run.time), ...at(a), ...at(b), round(a.pose.speed), round(a.pose.spin), status])

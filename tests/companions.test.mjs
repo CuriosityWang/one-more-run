@@ -389,3 +389,35 @@ test('C03　鹿只在观景台确实停留后出现，经过、腾空、扬雪�
     assert.equal(a.rest, stop)
   }
 })
+
+test('掉头回追时小满能从两侧收速出槽，不在同一面雪墙反复弹回', () => {
+  for (const hz of rates)
+    for (const side of [-1, 1])
+      for (const back of [true, false]) {
+        const { f, a, b, go } = play(hz, -3 + 33 * side, 478, -27 * side, 0, 17)
+        a.heading = a.travel = back ? Math.PI : 0
+        b.heading = b.travel = side * (back ? 1.97 : 1.1)
+        let reunited = false
+        for (let k = 0; k < hz * 3; k++) {
+          go()
+          assert.ok(!b.airborne || b.jump !== 'wall')
+          reunited ||= distance(a, b) < 7
+        }
+        assert.ok(reunited && (b.x + 3) * side > 16)
+      }
+})
+
+test('空中收拢时逐步错肩，落地前后都不会一帧跳开一米', () => {
+  const { a, b, go } = play(120, 1, 82, -2.25, 0, 16)
+  a.heading = a.travel = -0.08
+  b.heading = b.travel = 0.03
+  a.liftOff()
+  b.liftOff()
+  for (let i = 0; i < 208; i++) {
+    const prev = { x: b.x, z: b.z }
+    go()
+    assert.ok(distance(prev, b) < 0.31)
+    if (Math.abs(a.y - b.y) < 0.64) assert.ok(distance(a, b) > 0.91)
+  }
+  assert.ok(!a.airborne && !b.airborne)
+})
