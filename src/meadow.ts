@@ -622,7 +622,10 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       view.position.y += (0.57 + weight * 0.35) * sledView
       // Keep the two faces separated. On the eastern approach the lift
       // canopy limits how far sideways we can track the two seats.
-      const boarding = sledView * (1 - smooth(weight, 0.42, 1)) * (1 - smooth(sled.progress, 0.1, 3))
+      // Wait for the runners to clear the terminal before moving behind
+      // the sled. A portrait lens sits further back, inside the canopy
+      // if the move starts as soon as the riders sit down.
+      const boarding = sledView * (1 - smooth(sled.progress, 1.4, 8.2))
       const bayEye = Math.min(sled.x + 3.4, midX + restSign * 4.6)
       view.position.lerp(railView.set(bayEye, y + 5.5 + narrow * 1.5, midZ + 7.4 + narrow * 2.4), boarding)
       look.lerp(railView.set((me.x + sled.x) / 2, y + 0.76, (me.z + sled.z) / 2), boarding)
