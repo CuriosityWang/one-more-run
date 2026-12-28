@@ -10,6 +10,25 @@ export const distance = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z)
 export const angleDelta = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 export const station = { x: 22, z: -610 }
 export const swings = { x: -58, y: 22.48, half: 6, lane: 3.24, at: [117, 207] }
+// Cross the trail past the landing, not at the apex. Heights are measured
+// from each footing, including the sag between the two anchor points.
+export const lanternPoles = [
+  [-24, 6.9, 40],
+  [-67, 8.8, 89],
+  [-67, 9.4, 163],
+  [-67, 9.6, 202],
+  [-67, 11.5, 254],
+  [-33, 8.35, 251]
+]
+export function lanternWire(j: number, u: number): [number, number, number] {
+  const [x0, h0, s0] = lanternPoles[j - 1],
+    [x1, h1, s1] = lanternPoles[j]
+  return [
+    mix(x0, x1, u),
+    mix(floorY(x0, -s0) + h0, floorY(x1, -s1) + h1, u) - 3.8 * u * (1 - u),
+    -mix(s0, s1, u)
+  ]
+}
 export function onSwing(x: number, s: number, at: number) {
   return Math.abs(x - swings.x) <= swings.half && Math.abs(s - at) <= swings.half
 }
@@ -214,6 +233,7 @@ for (const side of [-1, 1])
   for (let d = 0; d <= roof.eave - roof.front; d += 9)
     beams.push({ x: roof.x + side * (roof.half - 0.8), z: -roof.front - d, rx: 0.38, rz: 0.38 })
 export const buildings: Block[] = [
+  ...lanternPoles.slice(1, -1).map(([x, , s]) => ({ x, z: -s, rx: 0.14, rz: 0.14 })),
   { ...tower, rx: 3.1, rz: 3.1 },
   { x: lookout.x - 6.5, z: lookout.z, rx: 0.6, rz: 3.5 },
   ...sheaves.map((z) => ({ x: cableX(z) + 3.6, z, rx: 0.48, rz: 0.48 })),

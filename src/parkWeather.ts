@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mix, smooth } from './course'
-import { Paint, noise, type XYZ } from './paint'
-import { floorY, station } from './snowPark'
+import { Paint, noise } from './paint'
+import { floorY, station, lanternPoles as poles, lanternWire } from './snowPark'
 import type { MeadowPlay } from './meadowPlay'
 
 // A thin curtain in sky coordinates, never attached to the screen. The
@@ -69,31 +69,18 @@ function lamps(scene: T.Scene, mat: T.Material) {
     p.pole([x, y + 0.21, z], [x, y + 0.32, z], 0.17, 0x603829, 0.089)
     p.oval([x, y + 0.32, z], [0.12, 0.059, 0.12], 0xf9f2df, [0, 0, 0], 7)
   }
-  const poles: XYZ[] = [
-    [-24, 5.6, 40],
-    [-67, 7.5, 89],
-    [-67, 8.7, 163],
-    [-67, 8.6, 202],
-    [-67, 10.5, 239],
-    [-43, 6, 244]
-  ]
   for (const [x, h, s] of poles.slice(1, -1)) {
     const y = floorY(x, -s)
     p.pole([x, y - 0.33, -s], [x, y + h + 0.22, -s], 0.136, 0x805443, 0.09)
     p.oval([x, y + h + 0.23, -s], [0.21, 0.156, 0.21], 0xfffdf6)
   }
   for (let j = 1; j < poles.length; j++) {
-    const [x0, h0, s0] = poles[j - 1],
-      [x1, h1, s1] = poles[j]
+    const [x0, , s0] = poles[j - 1],
+      [x1, , s1] = poles[j]
     const n = Math.ceil(Math.hypot(x0 - x1, s0 - s1) / 3.75)
-    const point = (u: number): XYZ => [
-      mix(x0, x1, u),
-      mix(floorY(x0, -s0) + h0, floorY(x1, -s1) + h1, u) - 3.8 * u * (1 - u),
-      -mix(s0, s1, u)
-    ]
     for (let i = 0; i < n; i++) {
-      const a = point(i / n)
-      p.pole(a, point((i + 1) / n), 0.028, 0x584035, 0.028, 5)
+      const a = lanternWire(j, i / n)
+      p.pole(a, lanternWire(j, (i + 1) / n), 0.028, 0x584035, 0.028, 5)
       light(a[0], a[1] - 0.3, a[2])
     }
   }

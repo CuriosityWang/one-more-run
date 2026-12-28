@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MeadowPlay } from '../src/meadowPlay.ts'
-import { distance, floorY, angleDelta } from '../src/snowPark.ts'
+import { distance, floorY, angleDelta, lanternPoles, lanternWire } from '../src/snowPark.ts'
 
 const rates = [20, 30, 60, 90, 120, 144]
 const clamp = (n) => Math.min(1, Math.max(-1, n))
@@ -299,10 +299,22 @@ test('林间跷板由实际同时踩板触发，第一块弹小满，第二块�
       const contact = [],
         jumps = []
       let apex = 0
-      for (let i = 0; i < hz * 38 && a.s < 249; i++) {
+      for (let i = 0; i < hz * 38 && a.s < 262; i++) {
         const s = a.s,
           active = calls.length
         go(aim(s < 39 ? 1.54 : s < 55 ? -30 : -54.76, 13), gas, hz === 30)
+        for (const skier of [a, b])
+          for (let j = 1; j < lanternPoles.length; j++) {
+            const [x, , base] = lanternPoles[j - 1],
+              [end, , last] = lanternPoles[j]
+            const dx = end - x,
+              ds = last - base
+            const v = ((skier.x - x) * dx + (skier.s - base) * ds) / (dx * dx + ds * ds)
+            if (v < 0 || v > 1) continue
+            const [wx, wy, wz] = lanternWire(j, v)
+            if (Math.hypot(skier.x - wx, skier.z - wz) < 1.06)
+              assert.ok(wy - skier.y > 3.2, [hz, j, skier.s, wy - skier.y])
+          }
         for (const call of calls.slice(active)) {
           if (call.e === 'rocker') {
             assert.ok(a.plank && a.plank === b.plank && a.x > b.x, [hz, gas, s])
