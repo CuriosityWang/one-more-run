@@ -184,3 +184,78 @@ test('B02　下站的木橇和候车线不重叠，俯身经过时不停，不�
     }
   }
 })
+
+function slide(hz, mode) {
+  const { f, a, b, go, calls } = play(hz)
+  const slide = f.slide
+  f.options.rescue = mode !== 'off'
+  let reached = false,
+    fore = 0,
+    pressure = 0,
+    front = 0
+  for (let i = 0; i < hz * 20 && !slide.result && a.s < 151; i++) {
+    const age = f.run.time - slide.started
+    const heading = a.x < 43 ? 1.55 : Math.atan2(58 - a.x, Math.max(10, 32 - a.s))
+    const turn =
+      mode === 'edge' && age > 0.55 && age < 6
+        ? clamp(angleDelta(1.25, a.heading) * 2.14)
+        : clamp(angleDelta(heading, a.heading) * 1.96)
+    const tuck =
+      slide.running &&
+      (mode === 'help' ? age > 1.18 : mode === 'fast' ? age < 1.05 || age > 1.45 : mode === 'dash')
+    go(slide.running && mode !== 'edge' ? 0 : turn, tuck, hz === 30 || hz === 90)
+    if (!slide.running) continue
+    if (!reached) {
+      assert.ok(a.s <= b.s && b.s >= 43)
+      reached = true
+    }
+    assert.ok(slide.front >= front)
+    front = slide.front
+    if (age < 0.5 && age > 0) assert.ok(slide.warning)
+    if (slide.pole.joined) {
+      pressure += 1 / hz
+      fore = slide.pole.leader.side
+      assert.ok(distance(a, b) < 3 && a.reaching * b.reaching < 0)
+    }
+    assert.ok(!f.canSpray && !f.lift.riding)
+  }
+  return { f, a, b, go, calls, fore, pressure, reached }
+}
+
+test('B03　同一个裂雪口，等小满来拉、抢到前面拉他、从侧边滑走和一起被埋', () => {
+  for (const hz of rates) {
+    for (const [mode, result, role] of [
+      ['help', 'saved', -1],
+      ['fast', 'pulled', 1],
+      ['edge', 'safe', 0],
+      ['dash', 'safe', 0],
+      ['fail', 'powder', 0]
+    ]) {
+      const { f, a, b, go, calls, fore, pressure } = slide(hz, mode)
+      assert.equal(f.slide.result, result, [hz, mode, f.slide.result])
+      assert.equal(fore, role)
+      assert.equal(calls.filter((x) => x.e === 'grip_pole').length, role ? 1 : 0)
+      const sound = calls.find((x) => x.e === 'slab')
+      assert.ok(sound && calls.find((x) => x.e === 'slide').t - sound.t >= 0.63)
+      assert.ok(!f.slide.busy && !a.reaching && !b.reaching)
+      if (role) assert.ok(pressure > 0.72 && a.s > 140)
+      if (mode === 'edge') assert.ok(a.x > 68 && a.s < 70)
+      if (mode === 'fail') {
+        assert.equal(calls.filter((c) => c.e === 'burst').length, 1)
+        assert.ok(a.buriedAt > 0 && b.buriedAt > 0)
+        const dir = a.heading
+        for (let i = 0; i < hz; i++) go(0.86, true)
+        assert.ok(!a.recovery && !b.recovery && Math.abs(a.heading - dir) > 0.45)
+      } else assert.ok(!calls.some((c) => c.e === 'burst'))
+    }
+  }
+})
+test('B03　自己先越过裂缝、关掉支线或留在雪人村都不启动雪浪', () => {
+  const { f } = slide(60, 'off')
+  assert.equal(f.slide.started, -100)
+  for (const x of [1.54, 58]) {
+    const { f, go } = play(60, x, 33, 2, -3)
+    for (let i = 0; i < 210; i++) go()
+    assert.ok(!f.slide.busy && f.slide.started < 0)
+  }
+})

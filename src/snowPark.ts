@@ -24,6 +24,16 @@ export function sledSlope(x: number, z: number) {
   )
 }
 export const tower = { x: -20, z: -248 }
+export const ravine = { x: 58, entry: 43, crest: 35, end: 142, half: 10.8 }
+// Heavy snow above the eastern saddle drains into a separate hollow.
+function snowShelf(x: number, s: number) {
+  if (x < 31 || x > 94 || s > 181) return 0
+  const off = Math.abs(x - ravine.x)
+  const peak = 6.8 * (1 - smooth(s, ravine.crest, 120))
+  const lip = 1.34 * (1 - smooth(Math.abs(s - ravine.crest), 0, 6))
+  const rim = 1.56 * smooth(off, 7, 15)
+  return (peak + lip + rim) * (1 - smooth(off, 15, 27)) * (1 - smooth(s, 117, 181))
+}
 export const summit = { x: -2, z: 24 }
 export const lookout = { x: -42, z: -142 }
 export const lake = { x: -17, z: -157, rx: 22, rz: 66 }
@@ -123,7 +133,8 @@ export function floorY(x: number, z: number) {
     Math.hypot(x - summit.x, z - summit.z),
     Math.hypot(x - lookout.x, z - lookout.z)
   )
-  const snow = 21 + top + hills + ridge + mix(ripple * smooth(platform, 9, 15), -0.4, iceAt(x, z))
+  const snow =
+    21 + top + hills + ridge + snowShelf(x, s) + mix(ripple * smooth(platform, 9, 15), -0.4, iceAt(x, z))
   if (s < 254) return snow
   // The western shore is a long, gentle traverse back to the lake.
   const valley = smooth(s, 265, 355)
@@ -248,7 +259,11 @@ export function makeMarks() {
     if (marks.some((m) => (m.x - x) ** 2 + (m.z + s) ** 2 < 25)) continue
     plant(x, s, 7 + rnd() * 12)
   }
-  return marks.filter((m) => m.x > 13 || m.x < -89 || Math.abs(m.z - sledLine(toboggan.x - m.x)) > 13)
+  return marks.filter((m) => {
+    if (m.x > 18 && m.x < 76 && m.z > -28 && m.z < 34) return false
+    if (Math.abs(m.x - ravine.x) < 17 && -m.z < ravine.end + 24) return false
+    return m.x > 13 || m.x < -89 || Math.abs(m.z - sledLine(toboggan.x - m.x)) > 13
+  })
 }
 
 export class Park {

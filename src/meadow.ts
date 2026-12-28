@@ -9,6 +9,7 @@ import { parkLift } from './parkLift'
 import { snowChute } from './parkBall'
 import { sharedPole } from './parkTow'
 import { woodenSled } from './parkSled'
+import { snowSlide } from './parkSlide'
 import { rideTime } from './chairlift'
 import { trail } from './fieldTracks'
 import { fieldFans } from './snowFan'
@@ -372,6 +373,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   const ballArt = snowChute(scene, mat, model, ballShade)
   const pole = sharedPole(scene, mat, a, b)
   const toboggan = woodenSled(scene, mat, model)
+  const front = snowSlide(scene, mat, model)
   scene.add(world.stage, a.root, b.root)
   landmarks(scene, mat)
   const tracks = crossing(scene, mat, model)
@@ -575,6 +577,14 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       )
       look.lerp(railView.set(me.x + 3.6, y + 0.62, me.z - 0.55), sideView)
     }
+    const wave = model.slide.level(t)
+    if (wave > 0) {
+      const close = wave * (1 - smooth(me.s - model.slide.front, 4, 24))
+      view.position.y += 1.45 * wave + (low ? 0 : 2.6) * close
+      view.position.x -= forward * wave * 2.4
+      view.position.z += right * wave * 2.4
+      look.y -= close * 0.36
+    }
     const sled = model.sled
     sledView = mix(sledView, +(sled.riding || sled.waiting), 1 - Math.exp(-dt * 6))
     if (sledView > 0.001) {
@@ -615,7 +625,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     view.updateProjectionMatrix()
     body(a, me, true)
     body(b, pal, false)
-    pole(model.tow)
+    pole(model.slide.running ? model.slide.pole : model.tow)
     toboggan()
     shadowA(me, run.blue.lift)
     shadowB(pal, run.orange.lift)
@@ -629,6 +639,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     chairs()
     branches(me.x, me.z, t, h)
     ballArt()
+    front(height)
     for (let j = 0; j < balloons.length; j++) {
       const flight = balloons[j]
       const angle = -0.74 + j * 2.38 + t * 0.008

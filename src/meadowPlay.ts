@@ -9,6 +9,7 @@ import { SnowDuel } from './snowDuel.ts'
 import { Playmate } from './playmate.ts'
 import { Tow } from './tow.ts'
 import { Toboggan } from './toboggan.ts'
+import { Avalanche } from './avalanche.ts'
 
 export type MeadowCue =
   | Change
@@ -30,6 +31,8 @@ export type MeadowCue =
   | 'sling'
   | 'grip_pole'
   | 'runner_land'
+  | 'slab'
+  | 'slide'
 export type MeadowAction = (event: MeadowCue, body: Run, pan?: number, weight?: number) => void
 
 export class MeadowPlay {
@@ -43,6 +46,7 @@ export class MeadowPlay {
   readonly ball = new Snowball()
   readonly tow = new Tow()
   readonly sled = new Toboggan()
+  readonly slide = new Avalanche()
   readonly options = { pole: true, sled: true, rescue: true, habits: true }
   readonly duel: SnowDuel
   private charge = 0
@@ -81,6 +85,7 @@ export class MeadowPlay {
   }
   get canSpray() {
     return (
+      !this.slide.busy &&
       !this.sled.riding &&
       !this.tow.joined &&
       !this.ball.rolling &&
@@ -91,6 +96,7 @@ export class MeadowPlay {
   }
   get hint() {
     const t = this.run.time
+    if (this.slide.busy) return this.slide.invitation(t) || this.slide.hint
     if (this.lift.riding) return this.lift.phase > 0.8 && this.lift.phase < 3.5 ? '俯身直接到山顶' : ''
     if (this.sled.riding || this.sled.waiting) return this.sled.hint
     if (this.chuan.rest || this.ball.rolling || this.chuan.recovery) return ''
@@ -111,6 +117,7 @@ export class MeadowPlay {
     return this.friend.guide.hint(t)
   }
   get nearby() {
+    if (this.slide.busy) return '看清谁在前面。靠近横过来的雪杖再按俯身，也能从两旁滑出去。'
     if (this.sled.riding) return '左右掌舵，小满举杖时按住俯身。想提前下车，点「下车」。'
     if (this.sled.waiting) return '停在木雪橇边，等小满拍座位，再点一下俯身上车。'
     if (this.tow.active) return '贴近伸来的雪杖，按住俯身。一起压弯，再松手把外侧的人送出去。'
@@ -193,10 +200,12 @@ export class MeadowPlay {
         this.friend.intent !== 'quiet',
       axis
     )
-    if (!consumed && !flick && this.pendingJump && (this.charge > 0.27 || flying)) me.release()
+    if (!consumed && !flick && !this.slide.pole.active && this.pendingJump && (this.charge > 0.27 || flying))
+      me.release()
     if (flying) me.style(axis, !consumed && this.pendingPress)
     this.charge = tuck ? this.charge + dt : 0
-    me.glide(dt, axis, me.rest ? 0 : 8.2 + 12.2 * a.tuck, tuck, this.park)
+    const oldS = me.s
+    me.glide(dt, axis, me.rest ? 0 : 8.2 + 12.2 * a.tuck + this.slide.boost, tuck, this.park)
     if (!flying && me.airborne) {
       if (me.jump === 'flat') this.friend.mirrorJump(t)
       if (me.jump === 'wall' && t - this.crossedAt < 6) {
@@ -224,9 +233,14 @@ export class MeadowPlay {
     if (Math.abs(me.s - rail.s) > 126) this.whistle = false
     const d = distance(me, pal)
     this.ball.tick(dt, r, me, pal, !duel.busy, this.action)
-    if (this.sled.waiting) this.sled.comeOver(this, dt)
+    if (this.slide.busy) this.slide.ski(this, dt, tuck, oldS)
+    else if (this.sled.waiting) this.sled.comeOver(this, dt)
     else if (this.tow.active) this.tow.follow(dt, me, pal, this.park)
-    else this.friend.tick(t, dt, this.hat === -1, this.circle, duel.busy, this.ball, this.options.pole)
+    else {
+      const oldPal = pal.s
+      this.friend.tick(t, dt, this.hat === -1, this.circle, duel.busy, this.ball, this.options.pole)
+      if (me.s < 30 && me.x > 18) this.slide.enter(this, oldS, oldPal)
+    }
     if (d < 1.45 && Math.abs(pal.y - me.y) < 1.5 && !pal.airborne && !me.airborne) {
       const reach = distance(me, pal)
       if (reach < 1.07 && reach > 0) {
@@ -243,7 +257,12 @@ export class MeadowPlay {
     if (duel.canThrow && this.hat === -1) this.freeTime += dt
     if (this.freeTime > 1.32 && this.tipAt === Infinity) this.tipAt = t
     if (this.pendingThrow && this.canSpray) this.discovered = true
-    duel.tick(t, this.pendingThrow, !tuck, this.ball.rolling || this.tow.joined || this.sled.waiting)
+    duel.tick(
+      t,
+      this.pendingThrow,
+      !tuck,
+      this.ball.rolling || this.tow.joined || this.sled.waiting || this.slide.busy
+    )
     if (this.canSpray) this.friend.offer(dt)
     me.guard = damp(
       me.guard,

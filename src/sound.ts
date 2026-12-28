@@ -722,6 +722,15 @@ export class Score {
         this.sound('snow_glove', 0.54, 1.18, 0, 0.12, 0.41, pan)
         this.scrape([620, 1620], 0.13, 0.18, 0.025, pan)
         break
+      case 'slab':
+        this.duckBacking(0.53, 0.77)
+        this.scrape([164, 54], 0.62, 1.19, 0, pan)
+        this.scrape([1352, 244], 0.22, 0.58, 0.22, -pan)
+        break
+      case 'slide':
+        this.scrape([102, 212], 0.46, 0.91 * weight, 0, pan)
+        this.scrape([980, 532], 0.4, 0.42 * weight, 0.06, -pan)
+        break
       case 'runner_land':
         this.scrape([216, 85], 0.34, 0.87)
         this.sound('snow_fan', 0.47, 0.91, 0, 0.11, 0.5)
