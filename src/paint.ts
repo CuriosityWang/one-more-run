@@ -110,12 +110,16 @@ export const noise = `
   }
 `
 
-export function enamel(people = false, visibility?: { value: number }) {
+export function enamel(people = false, visibility?: { value: number }, fire?: T.Vector4) {
   return new T.ShaderMaterial({
     vertexColors: true,
     side: T.DoubleSide,
     transparent: !!visibility,
-    uniforms: { grey: { value: 0 }, visibility: visibility ?? { value: 1 } },
+    uniforms: {
+      grey: { value: 0 },
+      visibility: visibility ?? { value: 1 },
+      ...(fire ? { hearth: { value: fire } } : {})
+    },
     vertexShader: `
     varying vec3 tint,n,world,p;
     void main(){
@@ -131,6 +135,7 @@ export function enamel(people = false, visibility?: { value: number }) {
     fragmentShader: `
     varying vec3 tint,n,world,p;
     uniform float grey,visibility;
+    ${fire ? 'uniform vec4 hearth;' : ''}
     ${noise}
     void main(){
       vec3 N=normalize(n),V=normalize(cameraPosition-world);
@@ -171,12 +176,28 @@ export function enamel(people = false, visibility?: { value: number }) {
           : ''
       }
       if(base.r>.99 && base.g>.63 && base.b<.44)c=base;
-      gl_FragColor=vec4(haze(c,world),visibility);
+      float cover=visibility;
+      ${
+        fire
+          ? `
+      if(hearth.w>0.){
+        vec3 toFire=hearth.xyz-world;
+        float d=dot(toFire,toFire);
+        float facing=dot(N,normalize(toFire));
+        float falloff=hearth.w*18./(18.+d);
+        float rim=glow*smoothstep(-.28,.57,facing);
+        float bounce=.09+.78*smoothstep(-.24,.8,facing)+1.85*rim;
+        c+=vec3(1.,.434,.128)*falloff*bounce;
+        cover*=1.-clamp(falloff*(.66*rim+.45*bounce),0.,.88);
+      }`
+          : ''
+      }
+      gl_FragColor=vec4(haze(c,world),cover);
     }`
   })
 }
 
-export function vignette() {
+export function vignette(preserveFire = false) {
   const target = new T.WebGLRenderTarget(1, 1, { samples: 4 })
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
@@ -222,7 +243,8 @@ export function vignette() {
         vec2 q=gl_FragCoord.xy;
         float sparkle=hash(q);
         vec2 uv=p+(sparkle-.5)*pixel*.68;
-        vec3 c=texture2D(image,uv).rgb;
+        vec4 source=texture2D(image,uv);
+        vec3 c=source.rgb;
         float edge=length(texture2D(image,uv+vec2(.0,pixel.y)*1.5).rgb-c)+length(texture2D(image,uv+vec2(pixel.x,.0)*1.5).rgb-c);
         c=mix(c,c*vec3(.31,.39,.52),min(.57,edge*.49));
         float l=dot(c,vec3(.30,.54,.16));
@@ -232,6 +254,7 @@ export function vignette() {
         vec3 dusk=c*vec3(.346,.517,.73)+vec3(.025,.042,.107)+vec3(.14,.05,.03)*smoothstep(.8,1.,l);
         dusk=mix(dusk,c*vec3(1.18,1.06,.86),warm);
         c=mix(c,dusk,night);
+        ${preserveFire ? 'c=mix(c,source.rgb,1.-source.a);' : ''}
         vec3 ash=vec3(l)*vec3(.87,.921,.99)+vec3(.043,.051,.064);
         c=mix(c,mix(ash,c,.19+warm*.77),cold);
         c+=vec3(.021,.033,.049)*cold*(1.-smoothstep(.15,.58,l))*(1.-warm);

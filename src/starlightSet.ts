@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { clamp, mix, random, smooth } from './course'
 import { Paint, tau, noise, type XYZ } from './paint'
+import { hearth } from './campfire'
 import type { MeadowPlay } from './meadowPlay'
 import {
   baseHeight,
@@ -291,45 +292,9 @@ function owls(scene: T.Scene, mat: T.Material) {
   }
 }
 
-function camp(scene: T.Scene, mat: T.Material) {
-  const p = new Paint(),
-    lantern = new Paint()
-  const s = finishLine + 31,
-    [x, y, z] = foot(s, 0)
-  for (let j = 0; j < 10; j++) {
-    const a = (tau * j) / 10
-    p.oval([x + 2.25 * Math.sin(a), y + 0.1, z + 2.25 * Math.cos(a)], [0.76, 0.41, 0.69], 0x756568)
-    p.pole([x + 1.42 * Math.sin(a), y, z + 1.42 * Math.cos(a)], [x, y + 1.9, z], 0.28, pine)
-  }
-  scene.add(p.draw(mat))
-  const glow = new Paint()
-  glow.contour(
-    [
-      [0, 0.71, 0.54],
-      [0.52, 0.81, 0.79],
-      [1.4, 0.53, 0.52],
-      [2.05, 0.24, 0.25],
-      [2.36, 0.01, 0.01]
-    ],
-    0xff8421,
-    9
-  )
-  glow.oval([0, 0.6, 0.38], [0.61, 0.88, 0.54], 0xffd866, undefined, 8)
-  const fire = new T.InstancedMesh(glow.geometry(), mat, 11)
-  const pool = new T.Mesh(
-    new T.PlaneGeometry(18, 18).rotateX(-Math.PI / 2),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-      blending: T.AdditiveBlending,
-      vertexShader: `varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 p;void main(){float r=length(p-.5);gl_FragColor=vec4(1.,.41,.064,.81*(1.-smoothstep(.02,.5,r)));}`
-    })
-  )
-  pool.position.set(x, y + 0.28, z)
-  pool.rotation.x = -0.13
-  scene.add(pool)
+function skyLanterns(scene: T.Scene, mat: T.Material) {
+  const lantern = new Paint()
+  const { x, y, z } = hearth
   lantern.pole([0, 0, 0], [0, 0.96, 0], 0.244, 0xff993b, 0.41, 8)
   lantern.oval([0, 1, 0], [0.41, 0.19, 0.41], 0xffcf66, undefined, 8)
   lantern.oval([0, 0, 0], [0.236, 0.16, 0.236], 0xffeb81, undefined, 8)
@@ -342,23 +307,11 @@ function camp(scene: T.Scene, mat: T.Material) {
     1.2 + rnd() * 2.5
   ])
   const tmp = new T.Object3D()
-  fire.frustumCulled = lamps.frustumCulled = false
-  scene.add(fire, lamps)
+  lamps.frustumCulled = false
+  scene.add(lamps)
   return (m: MeadowPlay, low: boolean) => {
-    const t = m.run.time
-    fire.visible = m.progressS > finishLine - 165
+    const t = low ? 0 : m.run.time
     lamps.visible = m.finished
-    if (fire.visible) {
-      for (let j = 0; j < 11; j++) {
-        const a = (j * tau) / 11
-        tmp.position.set(x + Math.sin(a) * 0.88, y + 0.71, z + Math.cos(a) * 0.88)
-        tmp.rotation.z = 0.16 * Math.sin(a + t * 2)
-        tmp.scale.set(0.73, 0.55 + 0.54 * Math.sin(j * 13.4 + (low ? 0 : t * 6)) ** 2, 0.74)
-        tmp.updateMatrix()
-        fire.setMatrixAt(j, tmp.matrix)
-      }
-      fire.instanceMatrix.needsUpdate = true
-    }
     if (!lamps.visible) return
     tmp.scale.setScalar(1.24)
     lamps.count = m.director.lanterns
@@ -382,13 +335,13 @@ export function starlightSet(scene: T.Scene, mat: T.Material) {
   const lanes = highLanes(scene, mat),
     bridge = thinBridge(scene, mat),
     birds = owls(scene, mat),
-    fire = camp(scene, mat)
+    lanterns = skyLanterns(scene, mat)
   lakeRings(scene, mat)
   return (m: MeadowPlay, low: boolean) => {
     lanes(m)
     bridge(m, low)
     birds(m, low)
-    fire(m, low)
+    lanterns(m, low)
   }
 }
 

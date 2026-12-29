@@ -5,7 +5,6 @@ import type { FieldSkier } from './fieldSkier'
 import type { MeadowPlay } from './meadowPlay'
 import {
   finishLine,
-  aurora,
   trainSteam,
   railPose,
   baseHeight,
@@ -708,25 +707,6 @@ export function buildInteractiveVisuals(
         }
       }
     }
-    if (model.progressS > aurora.end) {
-      const s = finishLine + 31,
-        x = trackCenter(s)
-      addGlow(x, groundY(s, x) + 2.1, -s, 1, 0.43, 0.07, 11)
-      for (let j = 0; j < 60; j++) {
-        const [a, b, c] = seeds[j],
-          age = (a + t * 0.5) % 1
-        addGlow(
-          x + (b - 0.5) * (2 + age * 5),
-          groundY(s, x) + 1 + age * (5 + c * 4),
-          -s + Math.sin(j) * age * 2,
-          1,
-          0.54 + b * 0.3,
-          0.13,
-          2 * (1 - age)
-        )
-      }
-    }
-
     // Grand Starlight Plaza Fireworks at finish!
     if (model.finished) {
       const cycle = (t - model.finishedAt) % 2.1

@@ -44,20 +44,20 @@ export function meadow(
   const scene = new T.Scene()
   const viewBlue = new T.PerspectiveCamera(58, 1, 0.31, 1000)
   const viewOrange = new T.PerspectiveCamera(58, 1, 0.31, 1000)
-  const postBlue = vignette(),
-    postOrange = vignette()
+  const postBlue = vignette(true),
+    postOrange = vignette(true)
   const world = landscape(sky)
-  const mat = enamel(),
-    fabric = enamel(true)
+  const mat = enamel()
+  const scenery = buildStarlightWorld(scene, mat, trees)
+  const fabric = enamel(true, undefined, scenery.fireLight)
   const a = skier(true, fabric),
     b = skier(false, fabric)
   scene.add(world.stage, a.root, b.root)
 
-  const scenery = buildStarlightWorld(scene, mat, trees)
   const visuals = buildInteractiveVisuals(scene, mat, model, scenery.overheadLamps)
   const props = movingProps(scene, mat, model, snowmanMesh(mat))
   const portrait = new T.PerspectiveCamera(50, 1.6, 0.35, 1000)
-  const paperPost = vignette()
+  const paperPost = vignette(true)
   paperPost.resize(576, 360)
   const trailA = skiTrail(scene, 0x3596e8)
   const trailB = skiTrail(scene, 0xf27d29)
@@ -100,7 +100,9 @@ export function meadow(
         air * 0.22 * side -
         0.67 * side * smooth(at.s, finishLine + 12, finishLine + 25),
       -r.lean * 0.16 * (1 - air),
-      'YXZ'
+      // At the hearth yaw around the slope normal. Rotating about the
+      // upright axis would bury the inside ski tip in the illuminated snow.
+      at.s > finishLine + 12 ? 'XYZ' : 'YXZ'
     )
     const age = run.time - at.buriedAt
     const dust = smooth(age, 0.08, 0.24) * (1 - smooth(age, 0.28, 0.6))

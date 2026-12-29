@@ -2,6 +2,7 @@ import * as T from 'three'
 import { clamp, mix, smooth } from './course'
 import { noise, Paint, tau, type XYZ } from './paint'
 import { starlightSet } from './starlightSet'
+import { campfire } from './campfire'
 import { cliffViews } from './cliffViews'
 import { canyonRail } from './canyonRail'
 import type { MeadowPlay } from './meadowPlay'
@@ -124,9 +125,9 @@ function balloonMesh(color: number, mat: T.Material) {
   return p.draw(mat)
 }
 
-function buildSlopeFloor(scene: T.Scene) {
+function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
   const mat = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms: { time: { value: 0 }, hearth: { value: light }, boots: { value: new T.Vector4() } },
     vertexShader: `
       attribute float ice, offset;
       varying float lane;
@@ -141,7 +142,15 @@ function buildSlopeFloor(scene: T.Scene) {
       varying vec3 v, N;
       varying float vIce, vAurora;
       uniform float time; varying float lane;
+      uniform vec4 hearth,boots;
       ${noise}
+      float shadow(vec2 rel,vec2 foot){
+        vec2 dir=foot-hearth.xz;
+        float u=dot(rel,dir)/dot(dir,dir);
+        float across=length(rel-u*dir);
+        return smoothstep(.97,1.09,u)*(1.-smoothstep(1.19,1.96,u))
+          *(1.-smoothstep(.18,.48+.67*max(0.,u-1.),across));
+      }
       void main(){
         if(v.z< -${breakaway.start}. && v.z> -${breakaway.end}. && abs(lane)<15.44)discard;
         vec2 p = v.xz;
@@ -170,7 +179,20 @@ function buildSlopeFloor(scene: T.Scene) {
           float shimmer = .5 + .5 * sin(p.y * .06 + time * 1.1 + p.x * .08);
           snow += vAurora * mix(vec3(.02, .14, .11), vec3(.08, .05, .14), shimmer) * .55;
         }
-        gl_FragColor = vec4(haze(snow, v), 1.);
+        float warmth=0.;
+        if(hearth.w>0.){
+          vec2 rel=p-hearth.xz;
+          float d2=dot(rel,rel);
+          float flicker=hearth.w*(.95+.1*ripple);
+          warmth=min(1.,flicker*(1.-smoothstep(22.,132.,d2))/(1.+.045*d2));
+          float shade=max(shadow(rel,boots.xy),shadow(rel,boots.zw));
+          warmth*=1.-shade*.89;
+          float soot=1.-smoothstep(1.7,6.2,d2);
+          snow=mix(snow,vec3(1.19,.76,.34)+.16*(grain-.5),warmth*.96);
+          snow=mix(snow,vec3(.23,.12,.081),soot*.96);
+          snow*=1.-.21*shade*(1.-smoothstep(121.,289.,d2));
+        }
+        gl_FragColor = vec4(haze(snow, v), 1. - warmth*.79);
       }`
   })
 
@@ -221,7 +243,8 @@ function buildSlopeFloor(scene: T.Scene) {
     scene.add(new T.Mesh(g, mat))
   }
   scene.add(new T.Mesh(tunnelBank(), mat))
-  return (t: number) => {
+  return (t: number, m: MeadowPlay) => {
+    mat.uniforms.boots.value.set(m.chuan.x, m.chuan.z, m.xiao.x, m.xiao.z)
     mat.uniforms.time.value = t
   }
 }
@@ -589,7 +612,8 @@ export function buildForest(
 
 export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: T.Texture) {
   const layout = buildSceneryLayout()
-  const tickFloor = buildSlopeFloor(scene)
+  const fire = campfire(scene)
+  const tickFloor = buildSlopeFloor(scene, fire.light)
   const skyDome = buildSkyDome(scene)
   const tickDeer = buildDeerHerd(scene, mat)
   const tickTrain = canyonRail(scene, mat)
@@ -644,10 +668,12 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
 
   return {
     overheadLamps,
+    fireLight: fire.light,
     grove,
     updateShared(model: MeadowPlay, low = false) {
       const t = model.run.time
-      tickFloor(t)
+      fire.update(model.progressS, t, low)
+      tickFloor(t, model)
       roofs.visible = model.progressS > 211 && model.progressS < 558
       tickDeer(model)
       skyDome.material.uniforms.wonder.value = model.wonder
