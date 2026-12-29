@@ -21,8 +21,7 @@ export function railBank(s: number, x: number, ground: number) {
   return ground + bank * Math.max(0, deck - 0.22 + hill - ground)
 }
 
-function portal(stone: Paint, side: number) {
-  const x = 24.5 * side
+export function railPortal(stone: Paint, side: number, x: number, depth: number) {
   const vault = new T.Shape()
   vault.moveTo(-3.32, -4)
   vault.lineTo(-1.89, -4)
@@ -34,7 +33,7 @@ function portal(stone: Paint, side: number) {
   vault.lineTo(-3.32, 5.68)
   vault.closePath()
   stone.add(
-    new T.ExtrudeGeometry(vault, { depth: 13, curveSegments: 10, bevelEnabled: false })
+    new T.ExtrudeGeometry(vault, { depth, curveSegments: 10, bevelEnabled: false })
       .rotateY((side * Math.PI) / 2)
       .translate(x, 0, 0),
     0x685464
@@ -45,12 +44,18 @@ function portal(stone: Paint, side: number) {
     const a = ((k + 0.5) * Math.PI) / 13
     stone.box([x, 3 + 2.21 * Math.sin(a), 2.21 * Math.cos(a)], [0.43, 0.49, 0.63], 0xd9bb94, [-a, 0, 0])
   }
+  for (const z of [-1, 1]) {
+    stone.box([x, 1.43, 2.21 * z], [0.43, 3.12, 0.66], 0xbca088)
+    stone.oval([x - 0.24 * side, 2.68, 2.36 * z], [0.154, 0.22, 0.19], gold)
+  }
+}
+
+function portal(stone: Paint, side: number) {
+  railPortal(stone, side, 24.5 * side, 13)
   // The mouth is just visible under a drift which continues over the bore.
   const rand = random(203 + side)
   stone.oval([side * 31.8, 6.75, 0], [5.46, 1.94, 5.04], snow, [0.07, 0, side * 0.28], 16)
   for (const z of [-1, 1]) {
-    stone.box([x, 1.43, 2.21 * z], [0.43, 3.12, 0.66], 0xbca088)
-    stone.oval([x - 0.24 * side, 2.68, 2.36 * z], [0.154, 0.22, 0.19], gold)
     for (let k = 0; k < 7; k++) {
       const a = side * (21.2 + 1.25 * k + rand() * 1.7),
         b = z * (4.6 + rand() * 1.82 + k * 0.19)
@@ -194,7 +199,7 @@ function plume() {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { seconds: { value: 0 }, whistle: { value: 0 } },
+    uniforms: { seconds: { value: 0 }, whistle: { value: 0 }, density: { value: 1 } },
     vertexShader: `varying vec2 v; varying float age; uniform float seconds;
       uniform float whistle;
       void main() {
@@ -208,7 +213,7 @@ function plume() {
         gl_Position=projectionMatrix*c;
         v=uv;
       }`,
-    fragmentShader: `varying vec2 v; varying float age; uniform float seconds,whistle;
+    fragmentShader: `varying vec2 v; varying float age; uniform float seconds,whistle,density;
       ${noise}
       void main(){
         float clouds=brush(v*4.+vec2(2.*age,seconds*.33+4.1*age));
@@ -216,7 +221,7 @@ function plume() {
         float alpha=(1.-smoothstep(.18,.48,radius))*smoothstep(0.,.09,age)*pow(1.-age,1.14-.5*whistle);
         vec3 colour=mix(vec3(.44,.45,.54),vec3(1.,.989,.963),smoothstep(.24,.76,clouds+.47*(v.y-.46)));
         vec3 amber=mix(vec3(1.,.54,.11),vec3(1.,.93,.65),clouds);
-        gl_FragColor=vec4(mix(colour,amber,whistle*.87),alpha*(.48+.48*whistle));
+        gl_FragColor=vec4(mix(colour,amber,whistle*.87),density*alpha*(.48+.48*whistle));
       }`
   })
   const m = new T.InstancedMesh(geometry, material, count)
@@ -288,6 +293,7 @@ export function steamTrain(paint: T.Material) {
   rolling.add(body, wheels, rods, steam, crowd.riders, crowd.arms)
   return {
     group: rolling,
+    steam,
     move(t: number, x: number, s = station, relay = false, gold = relay, distance = x) {
       rolling.position.x = x
       crowd.wave(t, s, relay)

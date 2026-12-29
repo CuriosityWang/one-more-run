@@ -6,7 +6,7 @@ import type { MeadowPlay } from './meadowPlay'
 import {
   finishLine,
   aurora,
-  canyonRoof,
+  trainSteam,
   snowBarrier,
   lake,
   groundY,
@@ -504,12 +504,9 @@ export function buildInteractiveVisuals(
         addGlow(x, y, -snowBarrier + e * clear * 4, 1, 0.67 + 0.28 * c, 0.16, 1.6 * (1 - clear / 1.52))
       }
     }
-    if (
-      model.progressS > d.trainS &&
-      model.progressS - d.trainS < 120 &&
-      model.engineS > canyonRoof.start - 20
-    ) {
-      const s = model.engineS
+    const s = model.engineS
+    const plume = trainSteam(s)
+    if (model.progressS > d.trainS && model.progressS - d.trainS < 120 && plume > 0) {
       for (let j = 0; j < 64; j++) {
         const [a, b, c] = seeds[j],
           age = (a + t * 1.5) % 1
@@ -520,7 +517,7 @@ export function buildInteractiveVisuals(
           1,
           0.69,
           0.2,
-          (1 - age) * 2.3
+          (1 - age) * 2.3 * plume
         )
       }
     }

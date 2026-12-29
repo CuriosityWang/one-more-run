@@ -81,9 +81,29 @@ export const scenicJumps: JumpRamp[] = [
   { s: 1770, length: 22, height: 2.3, minOff: -5, maxOff: 16 }
 ]
 
-export const trainCrossing = { s: 1222, x: 7.4 }
+// The whole 34 m train fits inside either gallery. All distances are
+// downhill metres, before the grade is applied to the train and rails.
+export const trainCrossing = { s: 1222, x: 7.4, emerge: 1084, enter: 1292, tunnel: 40 }
+export const railStart = trainCrossing.emerge - trainCrossing.tunnel
+export const railEnd = trainCrossing.enter + trainCrossing.tunnel
+// Keep the same seam on every chunk. A single 12 m triangle on the
+// right bank would bridge over the cutting at the uphill portal.
+export const slopeOffsets = [
+  -115,
+  -72,
+  -46,
+  -34,
+  ...Array.from({ length: 57 }, (_, i) => (i - 28) * 1.15),
+  ...Array.from({ length: 9 }, (_, i) => 34 + i * 1.5),
+  72,
+  115
+]
+export const slopeStep = 2.5
 export const railGrade = 0.155
 export const railHeight = (s: number) => 230.5 - 0.138 * trainCrossing.s - railGrade * (s - trainCrossing.s)
+export const trainSteam = (s: number) =>
+  smooth(s, trainCrossing.emerge, trainCrossing.emerge + 9) *
+  (1 - smooth(s, trainCrossing.enter - 13, trainCrossing.enter - 3))
 export const canyonRoof = { start: 1092, end: 1278, offset: 9.4, nodes: [1166, 1195, 1224, 1254] }
 export const skyways = [
   { start: 306, end: 426, offset: -9.4, nodes: [338, 353, 368, 383, 398, 413] },
@@ -167,14 +187,10 @@ export function groundY(s: number, worldX: number) {
   const absOff = Math.abs(off)
   const base = baseHeight(s)
   // Soft snowbanks outside trackHalf keep players naturally guided into the valley.
-  const rail =
-    smooth(s, 1028, 1072) *
-    (1 - smooth(s, 1348, 1380)) *
-    (1 - smooth(Math.abs(worldX - trainCrossing.x), 3, 7))
   // Only the immediate shoulder banks up. Extending a power function to
   // the far edge raises a 400-metre wall and hides the entire mountain.
   const margin = absOff - half
-  const bank = (1 - rail) * (2.4 * smooth(margin, 0, 9) + 3.7 * smooth(margin, 6, 26))
+  const bank = 2.4 * smooth(margin, 0, 9) + 3.7 * smooth(margin, 6, 26)
   const canyon =
     -32 *
     smooth(s, breakaway.start - 9, breakaway.start + 10) *
@@ -192,7 +208,18 @@ export function groundY(s: number, worldX: number) {
     }
   }
   const ripple = 0.14 * Math.sin(s * 0.12 + off * 0.25) * (1 - lakeIceAt(s, off))
-  return base + bank + canyon + auroraCurve + ramp + ripple
+  const hill =
+    absOff > 34 ? 6.5 * Math.sin(worldX * 0.04 + s * 0.03) * smooth(absOff, 34, 46) + 0.16 * (absOff - 34) : 0
+  const snow = base + bank + canyon + auroraCurve + ramp + ripple + hill
+  if (s < railStart - 10 || s > railEnd + 10 || margin <= 0) return snow
+  // Cut the actual surface, including the distant hillside. Leave the
+  // skier's piste untouched and feather the cut into the outer bank.
+  const cut =
+    smooth(s, railStart - 10, railStart - 3) *
+    (1 - smooth(s, railEnd + 3, railEnd + 10)) *
+    (1 - smooth(Math.abs(worldX - trainCrossing.x), 4.3, 8)) *
+    smooth(margin, 0, 1.35)
+  return snow - Math.max(0, snow - (railHeight(s) - 1.1)) * cut
 }
 
 // Partner Star Gates: passing your color gate unlocks a golden boost lane + jump for your partner!
@@ -397,7 +424,12 @@ export function buildSceneryLayout() {
         if (s >= 1025 && s <= 1380 && Math.abs(x - trainCrossing.x) < 5.5) continue
         if (cabins.some((h) => Math.abs(h.x - x) < h.w * 0.7 + 3.5 && Math.abs(h.z - z) < h.d * 0.7 + 3.5))
           continue
-        trees.push({ x, z, y: groundY(-z, x), size: 9.5 + rng() * 11 })
+        const size = 9.5 + rng() * 11
+        // The widest spruce crown can rotate almost half its height
+        // towards the rail. Reserve that space, not just the trunk.
+        if (-z >= railStart - 12 && -z <= railEnd + 12 && Math.abs(x - trainCrossing.x) < 3.4 + size * 0.48)
+          continue
+        trees.push({ x, z, y: groundY(-z, x), size })
       }
     }
   }

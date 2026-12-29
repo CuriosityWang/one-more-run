@@ -9,7 +9,14 @@ import {
   skyHeight,
   skyOffset,
   trackCenter,
+  buildSceneryLayout,
+  groundY,
+  railEnd,
   railHeight,
+  railStart,
+  slopeOffsets,
+  slopeStep,
+  trainSteam,
   trainCrossing
 } from '../src/starlightCourse.ts'
 import { decodeTape, encodeTape } from '../src/memories.ts'
@@ -152,6 +159,31 @@ test('长坡分幕给配合留出时间，铁桥从蒸汽列车上方经过，�
     }
   }
   assert.ok(above > 80)
+})
+
+test('列车峡谷的雪面网格和树冠让开整座铁路，车头出洞后冒汽，入洞前收汽', () => {
+  // A low centre sample alone misses triangles spanning the cutting.
+  // The rail is straight, so clearance at all corners bounds the entire face.
+  for (let s = Math.floor(railStart / slopeStep) * slopeStep; s < railEnd; s += slopeStep) {
+    const a = trackCenter(s),
+      b = trackCenter(s + slopeStep)
+    for (let i = 1; i < slopeOffsets.length; i++) {
+      const left = slopeOffsets[i - 1],
+        right = slopeOffsets[i]
+      if (Math.min(a, b) + left > trainCrossing.x + 2.06 || Math.max(a, b) + right < trainCrossing.x - 2.06)
+        continue
+      for (const z of [s, s + slopeStep])
+        for (const offset of [left, right])
+          assert.ok(railHeight(z) - groundY(z, trackCenter(z) + offset) > 0.75, '雪面侵入桥底 ' + z)
+    }
+  }
+  for (const tree of buildSceneryLayout().trees) {
+    if (-tree.z < railStart || -tree.z > railEnd) continue
+    assert.ok(Math.abs(tree.x - trainCrossing.x) - tree.size * 0.48 > 3.32)
+  }
+  assert.equal(trainSteam(trainCrossing.emerge), 0)
+  assert.equal(trainSteam(trainCrossing.s), 1)
+  assert.equal(trainSteam(trainCrossing.enter - 3), 0)
 })
 
 test('旧星光长坡 1525 米来信原字节可读。重现时统一缩放距离和时钟，回信使用新雪道', () => {

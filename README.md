@@ -112,6 +112,7 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
+- [V6.1 雪原操作与复测](QA-v6.1.md) 记录两种模式的按键、配合时机和雪迹互寄。
 - [V6 交付记录](QA-v6.0.md)、[V3.0 产品与演出规格](PRD-v3.0.md)、[V3 验收记录](QA-v3.0.md)、[V4 玩法与复测](QA-v4.0.md) 和下面的技术说明包含结局。
 
 ## 在线加载
