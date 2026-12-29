@@ -1,0 +1,218 @@
+import * as T from 'three'
+import { clamp, damp, mix, random, smooth } from './course'
+import { enamel, vignette } from './paint'
+import { landscape } from './valley'
+import { skier } from './skier'
+import { pairFraming } from './framing'
+import { disposeViews, shadowDisk } from './fieldView'
+import { skiTrail, buildPartnerRibbon } from './starlightEffects'
+import type { FieldSkier } from './fieldSkier'
+import type { DualInput, MeadowAction } from './meadowPlay'
+import { ZenPlay, cliffAt, sector, season, zenNames } from './zenCourse'
+import { zenScenery } from './zenScenery'
+
+function spindrift(scene: T.Scene) {
+  const rnd = random(361)
+  const g = new T.BufferGeometry()
+  const pos = new T.BufferAttribute(new Float32Array(320 * 3), 3)
+  const sizes = new T.BufferAttribute(new Float32Array(320), 1)
+  const seeds = Array.from({ length: 320 }, () => [rnd(), rnd(), rnd() - 0.5])
+  g.setAttribute('position', pos)
+  g.setAttribute('radius', sizes)
+  const p = new T.Points(
+    g,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { gold: { value: 0 } },
+      vertexShader: `attribute float radius; varying float a;void main(){
+      vec4 v=modelViewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*v;
+      gl_PointSize=clamp(radius*690./-v.z,.1,26.);
+      a=smoothstep(0.,.05,radius)*smoothstep(1.6,3.5,-v.z);
+    }`,
+      fragmentShader: `varying float a;uniform float gold;void main(){
+      vec3 tint=mix(vec3(.87,.94,1.),vec3(1.,.87,.47),gold);
+      gl_FragColor=vec4(tint,a*(1.-smoothstep(.02,.5,length(gl_PointCoord-.5))));
+    }`
+    })
+  )
+  p.frustumCulled = false
+  scene.add(p)
+  return (m: ZenPlay, low: boolean) => {
+    let j = 0
+    p.material.uniforms.gold.value = smooth(m.run.flow.level, 1, 3) * 0.67
+    for (const f of m.pair) {
+      if (f.airborne) continue
+      const n = low ? 48 : 156
+      const amount = 0.54 + Math.abs(f.pose.lean) * 0.71 + f.pose.landing * 1.43
+      for (let i = 0; i < n; i++) {
+        const [start, b, z] = seeds[j]
+        const age = (start + m.run.time * 2.4) % 1
+        const s = f.s - 0.48 - age * 6.7
+        const x =
+          m.course.center(s) + f.offset + (i % 2 ? 0.21 : -0.21) + z * 3.3 * age * amount - 0.22 * age * f.vx
+        pos.setXYZ(
+          j,
+          x,
+          m.course.height(s) - m.originY + 0.073 + age * (1 - age) * b * 2.3 * amount,
+          m.origin - s
+        )
+        sizes.setX(j++, (0.042 + 0.071 * b * amount) * (1 - age))
+      }
+    }
+    g.setDrawRange(0, j)
+    sizes.needsUpdate = pos.needsUpdate = true
+  }
+}
+
+export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Texture, action: MeadowAction) {
+  const model = new ZenPlay(action)
+  const { course: c, run, chuan: a, xiao: b } = model
+  const scene = new T.Scene()
+  const world = landscape(sky)
+  scene.add(world.stage)
+  const props = zenScenery(scene, enamel(), trees, model)
+  const clothes = enamel(true)
+  const blue = skier(true, clothes),
+    orange = skier(false, clothes)
+  props.subjects.add(blue.root, orange.root)
+  const cam = new T.PerspectiveCamera(56, 1, 0.23, 1000)
+  const post = vignette()
+  const ribbon = buildPartnerRibbon(scene)
+  const dust = spindrift(scene)
+  const trails = [skiTrail(scene, 0x4b8697), skiTrail(scene, 0xd9753f)]
+  const floor = (s: number, x: number) => c.surface(s, x - c.center(s))
+  const shadows = [shadowDisk(scene, floor), shadowDisk(scene, floor)]
+  const gaze = new T.Vector3()
+  let fit = pairFraming()
+  let frameTime = 0
+  let energy = 0
+  let full = model.soloAssist
+  let vista = -1
+  const label = renderer.domElement.getAttribute('aria-label')!
+  function tick(dt: number, input: DualInput) {
+    const y = model.originY,
+      origin = model.origin
+    frameTime = dt
+    model.tick(dt, input)
+    for (let j = 0; j < 2; j++) {
+      if (origin !== model.origin) trails[j].shift(y - model.originY, model.origin - origin)
+      trails[j].push(model.pair[j])
+    }
+  }
+  function pose(f: FieldSkier, other: FieldSkier, actor: typeof blue, own: boolean) {
+    const p = f.pose,
+      t = run.time
+    const air = f.airborne ? Math.sin(Math.PI * clamp(p.airTime / p.airDuration, 0, 1)) : 0
+    const pitch = f.airborne ? p.pitch : Math.atan((c.height(f.s + 0.45) - c.height(f.s - 0.45)) / 0.9)
+    const side = other.offset > f.offset ? 1 : -1
+    const look =
+      (0.12 + 0.57 * smooth(Math.sin(0.59 * t + (own ? 0 : 0.71)), 0.37, 0.95)) *
+      (1 - smooth(Math.abs(f.s - other.s), 3, 8))
+    actor.root.position.set(f.x, f.y + 0.02, f.z)
+    actor.root.rotation.set(pitch, -f.heading - 0.18 * side * air, -p.lean * 0.106, 'YXZ')
+    actor.pose(run, t + (own ? 0 : 0.58), -side * look, air, 0, 0, 0, undefined, own, f)
+  }
+  function aim(f: FieldSkier, aspect: number, low: boolean) {
+    const s = full ? model.progressS : f.s
+    const i = sector(s)
+    const d = season(i) === 1 ? s - cliffAt(i) : -200
+    const over = smooth(d, -14, 21) * (1 - smooth(d, 38, 82))
+    const mid = full ? (a.x + b.x) * 0.5 : f.x
+    const offset = full ? (a.offset + b.offset) * 0.5 : f.offset
+    const ref = full ? Math.max(a.y, b.y) : f.y
+    const slope = c.heading(s)
+    const close = full ? smooth(Math.abs(a.s - b.s), 1, 6) : 0
+    const distance = (full ? 7.55 : 6.55) + 2.5 * close + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9
+    const behind = s - distance
+    const cx = mid - distance * slope + over * (low ? 3.6 : 6.5)
+    const eye = Math.max(floor(behind, cx) - model.originY + 1.61, ref + 3.1 + distance * 0.072 + over * 4.4)
+    cam.position.set(cx, eye, model.origin - behind)
+    const down = full ? (a.y + b.y) * 0.5 : f.y
+    // Keep the horizon and both silhouettes in frame as the ground falls away.
+    gaze.set(
+      mix(mid + slope * 10, c.center(s + 10) + offset, 0.68),
+      down + 0.04 - 5.48 * over,
+      model.origin - s - 10 + 8.2 * over
+    )
+    cam.aspect = aspect
+    cam.fov = 56 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : energy * 3.4 + 3.2 * f.pose.tuck + 3.6 * over)
+    cam.lookAt(gaze)
+    if (!low) cam.rotateZ(-0.032 * f.pose.lean)
+    if (full) fit(cam, blue, orange, frameTime, 1)
+    cam.updateProjectionMatrix()
+    cam.updateMatrixWorld()
+    world.sky.position.copy(cam.position)
+    props.focus(cam, mid, model.origin - s)
+  }
+  function draw(_aspect: number, low: boolean) {
+    const next = season(sector(model.progressS))
+    if (vista !== next) {
+      vista = next
+      renderer.domElement.setAttribute('aria-label', '无尽冬夜 · ' + zenNames[vista])
+    }
+    if (full !== model.soloAssist) {
+      full = model.soloAssist
+      fit = pairFraming()
+    }
+    pose(a, b, blue, true)
+    pose(b, a, orange, false)
+    shadows[0](a)
+    shadows[1](b)
+    ribbon(model, 0, -99)
+    dust(model, low)
+    energy = damp(energy, run.flow.level / 3, 2.3, frameTime)
+    const sun = props.update(low)
+    world.light.value = 0.39 * sun.day + 0.065 * sun.dusk
+    const u = post.u
+    u.night.value = 0.76 * sun.lake + 0.59 * sun.veil
+    u.sunset.value = 0.87 * sun.dusk + 0.14 * sun.day + 0.08 * sun.veil
+    u.memory.value = 0.14 + 0.21 * sun.dusk
+    u.glow.value = 0.23 + 0.36 * energy + 0.35 * sun.dusk
+    u.fog.value = 0.099 * sun.day
+    u.gliding.value = energy * 3
+    u.rush.value = 0
+    const { width: w, height: h } = renderer.domElement
+    const pane = full ? w : Math.floor(w / 2)
+    if (post.target.width !== pane || post.target.height !== h) post.resize(pane, h)
+    for (let j = 0; j < (full ? 1 : 2); j++) {
+      const f = model.pair[j]
+      const width = j ? w - pane : pane
+      aim(f, width / h, low)
+      u.speed.value = low ? 0 : 0.19 * f.pose.tuck + 0.095 * energy
+      u.travel.value = f.s
+      renderer.setScissorTest(false)
+      props.reflect(renderer, cam)
+      renderer.setRenderTarget(post.target)
+      renderer.render(scene, cam)
+      renderer.setRenderTarget(null)
+      renderer.setViewport(j * pane, 0, width, h)
+      renderer.setScissor(j * pane, 0, width, h)
+      renderer.setScissorTest(!full)
+      renderer.render(post.scene, post.camera)
+    }
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, w, h)
+  }
+  function dispose() {
+    vista = -1
+    renderer.domElement.setAttribute('aria-label', label)
+    props.dispose()
+    post.target.dispose()
+    disposeViews(scene, post.scene)
+  }
+  return {
+    kind: 'zen' as const,
+    run,
+    model,
+    draw,
+    tick,
+    dispose,
+    get nearby() {
+      return model.nearby
+    },
+    resetControls: () => model.resetControls(),
+    toggleSoloAssist: () => model.toggleSoloAssist()
+  }
+}

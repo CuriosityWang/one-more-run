@@ -1,6 +1,6 @@
 import { clamp, cliffs, random, smooth } from './course'
 import type { MeadowCue } from './meadowPlay'
-import type { Change, Run } from './race'
+import type { Change, Run, Skier } from './race'
 
 import { gripFrames as g } from './grip'
 import { timing } from './story'
@@ -8,6 +8,7 @@ import { vocals, type Vocal } from './voices'
 import { funeral } from './funeral'
 type Cue =
   | 'cover'
+  | 'zen'
   | 'slope'
   | 'win'
   | 'snow'
@@ -122,6 +123,11 @@ export class Score {
   }
   preload(...families: string[]) {
     void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
+  }
+  prepareWinter() {
+    const notes = ['piano', 'soft', 'cello', 'pluck', 'bow']
+    if (!this.enabled) return this.preload(...notes)
+    return this.load(notes)
   }
   prepareField() {
     const sounds = [
@@ -695,9 +701,10 @@ export class Score {
   }
   // Music and the two continuous wind/edge layers are shared with the
   // race. Only cut short, locally scheduled effects when leaving the park.
-  enterField(standalone: boolean) {
+  enterField(standalone: boolean, winter = false) {
     this.fieldSources = new Set()
-    if (standalone) this.play('return')
+    if (winter) this.play('zen')
+    else if (standalone) this.play('return')
   }
   private trackEffect(source: AudioScheduledSourceNode) {
     const sources = this.fieldSources
@@ -742,6 +749,10 @@ export class Score {
   }
   meadow(event: MeadowCue, run: Run, pan = 0, weight = 1) {
     if (!this.live) return
+    if (this.cue === 'zen' && event === 'launch') {
+      this.scrape([750, 340], 0.86, 0.085)
+      return
+    }
     switch (event) {
       case 'charge':
         this.chime(440, 0.55, 0.054, 0, -0.2, 'sine')
@@ -821,14 +832,18 @@ export class Score {
         this.sound('snow_glove', 0.68, 1.08, 0, 0.14, 0.45, pan)
         this.scrape([480, 140], 0.19, 0.35, 0, pan, this.out)
         break
+      case 'chuckle':
+        this.duckBacking(0.48, 0.62)
+        this.sound('laugh_tease', 0.7, 1.1, 0.04, 0, 0.94, pan)
+        break
       case 'train':
         this.action('relay_flight', run)
         break
       default:
-        this.action(event, run)
+        this.action(event, run, pan > 0 ? run.orange : run.blue)
     }
   }
-  action(event: Change, run: Run) {
+  action(event: Change, run: Run, actor = run.blue) {
     if (!this.live) return
     switch (event) {
       case 'relay_blue':
@@ -967,18 +982,17 @@ export class Score {
         this.scrape([450, 1750], 0.44, 0.16, 0.044)
         break
       case 'launch':
-        if (run.blue.airDuration >= 1.1)
-          this.sound('ski_air', 0.28, 1.1 / Math.min(1.6, run.blue.airDuration))
+        if (actor.airDuration >= 1.1) this.sound('ski_air', 0.28, 1.1 / Math.min(1.6, actor.airDuration))
         this.scrape(988, 0.25, 0.19)
         this.scrape(367, 0.65, 0.169, 0.085)
         break
       case 'land': {
         // Stomp follows land on the same physics frame. Play the touchdown only once.
-        const cliff = cliffs[run.index].some((lip) => lip.s === run.blue.launchS)
-        const weight = (cliff ? 0.82 : 0.52) * (run.blue.stomp ? 1 : 0.65)
-        const rate = (cliff ? 1.08 : 1.26) - 0.2 * smooth(run.blue.speed, 18, 43)
+        const cliff = cliffs[run.index].some((lip) => lip.s === actor.launchS)
+        const weight = (cliff ? 0.82 : 0.52) * (actor.stomp ? 1 : 0.65)
+        const rate = (cliff ? 1.08 : 1.26) - 0.2 * smooth(actor.speed, 18, 43)
         this.sound('ski_landing', weight, rate)
-        if (run.blue.stomp) break
+        if (actor.stomp) break
         this.scrape(159, 0.365, 0.386)
         this.scrape(629, 0.55, 0.13, 0.035)
         break
@@ -1134,10 +1148,14 @@ export class Score {
     this.air.gain.setTargetAtTime(0.024, t + timing.sob - 0.16, 0.12)
     this.air.gain.setTargetAtTime(0.062, t + timing.sob + 2.23, 0.64)
   }
-  tick(run?: Run, silenceTime = 0) {
+  tick(run?: Run, silenceTime = 0, listener?: Skier) {
     if (!this.live || this.paused) return
     const t = this.ac!.currentTime,
       age = t - this.started
+    if (this.cue === 'zen') {
+      if (run) this.winterSong(run, t)
+      return
+    }
     if (this.cue === 'hush') {
       const next = coda[this.beat]
       if (next && silenceTime >= timing.coda + next[0]) {
@@ -1150,30 +1168,28 @@ export class Score {
     if (this.cue === 'burst' || this.cue === 'white' || this.cue === 'stunned' || this.cue === 'vision')
       return
     if (run) {
-      // The same arrangement breathes on the ride up and at the bench.
-      if (this.fieldSources)
-        this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(run.blue.speed, 0.6, 7), t, 0.38)
-      const force = clamp(run.blue.speed / 25, 0, 1.23),
-        lean = Math.abs(run.blue.lean)
+      // On a received trail the guest wears orange. The edges must go
+      // quiet on their own takeoff, not the sender's recorded jump.
+      const me = listener ?? run.blue
+      const other = me === run.blue ? run.orange : run.blue
+      if (this.fieldSources) this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(me.speed, 0.6, 7), t, 0.38)
+      const force = clamp(me.speed / 25, 0, 1.23),
+        lean = Math.abs(me.lean)
       const touch = run.tension + run.brace * 0.95
       const tier = run.flow.tier
-      const air = run.blue.elevated ? 0 : smooth(run.blue.lift, 0.04, 0.6)
-      const airborne = run.blue.airDuration > 0
+      const air = me.elevated ? 0 : smooth(me.lift, 0.04, 0.6)
+      const airborne = me.airDuration > 0
       const surface = airborne ? 0 : run.ice
       const ice = run.index === 2 ? 0 : surface
       const fast = surface + run.draft
-      const tuck = run.racing && !airborne ? run.blue.tuck * smooth(force, 0.3, 0.85) : 0
+      const tuck = run.racing && !airborne ? me.tuck * smooth(force, 0.3, 0.85) : 0
       // A clean exit and a tucked landing share a brief rush, even when both boosts overlap.
-      const rush = Math.max(smooth(run.blue.stomp, 0.96, 1.6), smooth(run.carveBoost, 0.32, 0.9))
+      const rush = Math.max(smooth(me.stomp, 0.96, 1.6), smooth(run.carveBoost, 0.32, 0.9))
       const beside =
         run.racing || run.last
-          ? (1 - smooth(Math.abs(run.gap), 1, 4)) * (1 - smooth(Math.abs(run.orange.x - run.blue.x), 2.5, 6))
+          ? (1 - smooth(Math.abs(run.gap), 1, 4)) * (1 - smooth(Math.abs(other.x - me.x), 2.5, 6))
           : 0
-      this.sides.pan.setTargetAtTime(
-        -run.blue.lean * 0.46 + beside * 0.36 * Math.sign(run.orange.x - run.blue.x),
-        t,
-        0.091
-      )
+      this.sides.pan.setTargetAtTime(-me.lean * 0.46 + beside * 0.36 * Math.sign(other.x - me.x), t, 0.091)
       // Ease the edge out at takeoff. Open fast enough to hear the impact on the first ground frame.
       this.snowContact.gain.setTargetAtTime(airborne ? 0 : 1, t, airborne ? 0.019 : 0.004)
       this.carve.gain.setTargetAtTime(
@@ -1186,7 +1202,7 @@ export class Score {
             0.019 * run.powder +
             0.027 * beside +
             0.05 * run.carveLoad +
-            0.026 * run.blue.stomp),
+            0.026 * me.stomp),
         t,
         0.035
       )
@@ -1269,6 +1285,49 @@ export class Score {
     }
     this.beat++
     this.next = Math.max(this.next, t - 0.055) + step
+  }
+
+  // The question in the original coda opens each verse. There is space
+  // between the single piano notes for a reply from the blades.
+  private winterSong(run: Run, t: number) {
+    const f = run.blue
+    const effort = clamp(0.66 * f.tuck + 0.33 * Math.abs(f.lean) + 0.31 * smooth(f.lift, 1, 6), 0, 1)
+    const swell = effort * (0.42 + (0.58 * run.flow.level) / 3)
+    this.air.gain.setTargetAtTime(0.032 + effort * 0.089, t, 0.3)
+    this.sides.pan.setTargetAtTime(-0.23 * f.lean, t, 0.16)
+    this.rumble.frequency.setTargetAtTime(216 + 414 * effort, t, 0.24)
+    this.snowContact.gain.setTargetAtTime(f.airDuration ? 0 : 1, t, 0.03)
+    this.carve.gain.setTargetAtTime(0.024 + 0.043 * effort + 0.021 * run.ice, t, 0.066)
+    this.edge.frequency.setTargetAtTime(762 + effort * 920 + run.ice * 740, t, 0.12)
+    this.song.gain.setTargetAtTime(0.94, t, 0.36)
+    this.ensemble.gain.setTargetAtTime(swell, t, 0.65)
+    if (t + 0.055 < this.next) return
+    const i = this.beat % 8,
+      bar = Math.floor(this.beat / 8)
+    const [root, fifth, third, a, b, c] = theme[bar % theme.length]
+    const delay = Math.max(0, this.next - t)
+    const interval = 0.55 + 0.039 * Math.sin(bar * 0.43) - 0.066 * swell
+    if (i % 2 === 0) {
+      const lead = bar % 4 === 0 ? coda[i / 2][1] : [a, b, c, third + 12][i / 2]
+      this.note(
+        lead,
+        i === 0 ? 0.24 : 0.17,
+        delay,
+        bar % 3 === 0 ? 'soft' : 'piano',
+        i === 0 ? -0.21 : 0.17,
+        interval * 3.86
+      )
+    }
+    // The hall has its own send. Stop feeding it sustained notes on a
+    // relaxed glide so their tails also drop out behind the piano.
+    if (swell > 0.04 && (i === 0 || i === 4))
+      this.note(i ? fifth : root, 0.23 * smooth(swell, 0, 0.22), delay, 'cello', -0.29, interval * 4.5)
+    if (swell > 0.18 && (i === 1 || i === 5 || (i === 7 && run.flow.tier >= 2)))
+      this.note((i === 1 ? fifth : third) + 24, 0.14 * swell, delay + 0.04, 'pluck', 0.43)
+    if (swell > 0.18 && run.flow.tier >= 2 && i === 3)
+      this.note(a, 0.13, delay + 0.1, 'bow', 0.39, interval * 4.3)
+    this.next = Math.max(this.next, t - 0.055) + interval * (i === 7 ? 1.36 : 1)
+    this.beat++
   }
 
   private gliding(tier: number, delay: number, pulse: number, third: number, fifth: number, beat: number) {

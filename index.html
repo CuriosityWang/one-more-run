@@ -61,6 +61,10 @@
             stroke="none"
           />
         </symbol>
+        <symbol id="crescent" viewBox="0 0 24 24">
+          <path d="M10 3a9.2 9.2 0 1 0 11 11C14 17 7 10 10 3Z"/>
+          <path d="M17 3v5m-2.5-2.5h5"/>
+        </symbol>
       </defs>
     </svg>
     <main id="app" data-mode="title">
@@ -82,6 +86,7 @@
           </button>
           <div id="outdoor-actions">
             <button id="starlight" class="link"><svg><use href="#peak"/></svg>去星光长坡（双人）</button>
+            <button id="winter" class="link" hidden><svg><use href="#crescent"/></svg>无尽冬夜</button>
           </div>
         </div>
         <button id="book" class="link" hidden><svg><use href="#print"/></svg>老友相册</button>
@@ -105,7 +110,7 @@
             <h2 id="post-name"></h2>
             <h3 id="post-title"></h3>
             <p id="post-story"></p>
-            <div class="post-actions"><button id="post-race" class="go"></button><button id="post-plain" class="link">再去星光长坡</button></div>
+            <div class="post-actions"><button id="post-race" class="go"></button><button id="post-plain" class="link">再去星光长坡</button><button id="post-winter" class="link" hidden>无尽冬夜</button></div>
             <div id="bookmark" hidden>
               <button id="pick-move" aria-expanded="false" aria-controls="post-tricks">给他留一招</button>
               <div id="post-tricks" hidden></div>
@@ -145,6 +150,11 @@
               <button id="coop-snap" class="go"><svg><use href="#print" /></svg>存为明信片</button>
               <button id="coop-again" class="link">再来一趟</button>
               <button id="coop-home" class="link">返回封面</button>
+            </div>
+            <div id="send-trail" hidden>
+              <div><button id="trail-file">寄出这趟雪迹</button><button id="trail-link">复制合拍链接</button></div>
+              <input id="trail-copy" hidden readonly aria-label="合拍链接"/>
+              <output id="trail-status" aria-live="polite"></output>
             </div>
           </div>
         </div>
@@ -197,6 +207,7 @@
               <svg aria-hidden="true"><use href="#again"/></svg>记住这趟习惯
               <input id="habits" type="checkbox" role="switch" checked />
             </label>
+            <button id="winter-now">开启无尽冬夜</button>
             <label id="open-letter"><svg><use href="#print"/></svg>打开好友雪迹<input id="letter" type="file" accept=".snow" /></label>
             <output id="mail-error" hidden>无法读取这条雪迹，请选择游戏导出的 .snow 文件。</output>
             <output id="screen-note" hidden></output>
@@ -225,6 +236,7 @@
             <p><b>互相搭把手</b>　被裹进雪球就左右摇。搭子从后面推，从侧面撞碎。冰湖上试试把他撞进星环。</p>
             <p>按 Tab 切换单人伴滑。空格短按扔球，按住再松开一起跳。按 C 留影，R 重滑，G 返回。</p>
           </details>
+          <button id="pause-winter" class="link" hidden>去无尽冬夜</button>
           <button id="toggle-solo" class="link" hidden></button>
           <button class="go" id="resume">继续滑雪</button>
           <div id="pauseLinks">

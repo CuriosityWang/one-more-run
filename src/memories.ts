@@ -1,4 +1,5 @@
 import { clamp, mix, surface } from './course.ts'
+import { readFieldTape } from './starlightTape.ts'
 import type { Run, Skier } from './race.ts'
 
 export interface RunMemories {
@@ -29,6 +30,7 @@ export interface GhostTape {
   finish: number
   frames: number[]
   move?: TrailMove
+  orange?: boolean
 }
 
 export interface TrailMove {
@@ -236,8 +238,11 @@ export function followTape(tape: GhostTape, f: Skier, t: number) {
 // Untagged files are byte-identical to V4. A tagged file adds a short
 // revision suffix, never a photograph, arbitrary payload or second track.
 export function encodeTape(tape: GhostTape) {
-  const ms = Math.round(tape.finish * 1000)
-  const data = String.fromCharCode(tape.stage, ms >> 8, ms & 255, ...tape.frames)
+  const header =
+    tape.stage === 5
+      ? Math.round(tape.finish * 100) | (tape.orange ? 0x8000 : 0)
+      : Math.round(tape.finish * 1000)
+  const data = String.fromCharCode(tape.stage, header >> 8, header & 255, ...tape.frames)
   const base = btoa(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
   return tape.move ? base + '.5' + tape.move.kind[0] + tape.move.frame.toString(36) : base
 }
@@ -248,8 +253,10 @@ export function decodeTape(code: string, lengths: number[]): GhostTape | undefin
   if (!match || match[1].length % 4 === 1) return
   const data = atob(match[1].replaceAll('-', '+').replaceAll('_', '/'))
   const stage = data.charCodeAt(0)
-  const finish = (data.charCodeAt(1) * 256 + data.charCodeAt(2)) / 1000
+  const header = data.charCodeAt(1) * 256 + data.charCodeAt(2)
+  const finish = header / 1000
   const frames = Array.from(data.slice(3), (c) => c.charCodeAt(0))
+  if (stage === 5) return match[2] ? undefined : readFieldTape(header, frames)
   const n = frames.length / stride
   if (
     stage > 2 ||

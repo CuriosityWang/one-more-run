@@ -2103,3 +2103,219 @@ h2 {
 #coop-hud.rescuing :is(#split-line, .pane-hint, .beacon) {
   display: none;
 }
+
+#app:not([data-mode='title']) #winter-now,
+#app[data-winter] #outings {
+  display: none;
+}
+#winter-now {
+  display: flex;
+  justify-content: flex-start;
+  min-height: 48px;
+  border-top: 1px solid #18395521;
+  width: 100%;
+  font: inherit;
+  color: var(--navy);
+  letter-spacing: 0;
+}
+#winter-now:before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: transparent;
+  box-shadow: -4px 4px 0 1px #385e75;
+  border-radius: 50%;
+  margin: -4px 10px 0 5px;
+}
+#outdoor-actions #winter {
+  background: #172f51eb;
+  color: #fff9e9;
+  letter-spacing: 0.08em;
+}
+#post-winter,
+#pause-winter {
+  color: #2e5b78;
+  letter-spacing: 0.01em;
+}
+.post-actions:has(#post-winter:not([hidden])) {
+  gap: 8px;
+}
+.post-actions:has(#post-winter:not([hidden])) .go {
+  flex: 1 0 auto;
+  min-width: max-content;
+  max-width: 10.6em;
+  padding-inline: 0.8em;
+}
+#pause-winter {
+  display: block;
+  margin: auto;
+}
+#app[data-winter] #field-photo {
+  background: #fff9ebbb;
+}
+@media (max-width: 900px) and (orientation: landscape) {
+  #outdoor-actions {
+    gap: 5px;
+  }
+  #outdoor-actions .link {
+    font-size: 12px;
+    padding: 0.72em 0.8em;
+  }
+  #outdoor-actions svg {
+    width: 16px;
+  }
+}
+@media (max-width: 650px) and (orientation: landscape) {
+  .mast:has(#winter:not([hidden])) {
+    left: max(21.7%, 140px);
+  }
+}
+@media (max-width: 400px), (max-width: 720px) and (orientation: landscape) {
+  .post-actions:has(#post-winter:not([hidden])) .link {
+    font-size: 13px;
+    padding: 0.64em 0.25em;
+  }
+  .post-actions:has(#post-winter:not([hidden])) .go {
+    font-size: 14px;
+    padding-inline: 0.56em;
+  }
+}
+@media (max-height: 346px) and (orientation: landscape) {
+  #post-title {
+    font-size: 15px;
+  }
+  #post-name {
+    margin: 3px 0;
+    font-size: 26px;
+  }
+  #post-story {
+    margin: 3px 0 7px;
+    line-height: 1.48;
+  }
+  #bookmark {
+    margin-top: 3px;
+  }
+  #post-status:empty {
+    display: none;
+  }
+  #postcard figcaption {
+    padding-top: 5px;
+  }
+}
+@media (max-width: 370px) {
+  #outdoor-actions .link {
+    font-size: 13px;
+    padding: 0.74em 0.7em;
+  }
+  #outdoor-actions svg {
+    width: 17px;
+  }
+}
+
+.pane-hint:empty {
+  visibility: hidden;
+}
+
+/* The link contains only the sampled trail. On a local file there is just the download. */
+#send-trail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 5px;
+  width: min(94%, 440px);
+  font-size: clamp(12px, 1.2vw, 16px);
+}
+#send-trail > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+#send-trail button {
+  font: 600 1em var(--serif);
+  color: var(--deep);
+  letter-spacing: 0.025em;
+  padding: 0.72em 1.3em;
+  background: #fff9e8ed;
+  border-radius: 30px;
+  min-height: 42px;
+}
+#trail-status {
+  color: #fffae6;
+  text-shadow: 0 1px 3px #0d2034;
+}
+#trail-copy {
+  width: min(100%, 398px);
+  min-width: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#app[data-from-trail='36'] .field-pad.blue .field-tuck {
+  background: #bf511fca;
+}
+#app[data-from-trail='36'] #beacon-blue {
+  color: #277ed8;
+}
+#app[data-from-trail] #outings {
+  display: none;
+}
+#coop-finish:has(#send-trail:not([hidden])) #four-prints {
+  width: min(87vw, 78dvh, 810px);
+}
+@media (max-height: 610px) {
+  #coop-finish:has(#send-trail:not([hidden])) {
+    flex-direction: row;
+    display: grid;
+    grid-template-columns: minmax(0, min(50%, 95dvh)) minmax(170px, min(43%, 333px));
+    grid-template-rows: 1fr 1fr;
+    gap: 10px clamp(12px, 4vw, 56px);
+    padding: 5px;
+  }
+  #coop-finish:has(#send-trail:not([hidden])) #four-prints {
+    width: 100%;
+    grid-row: 1/3;
+  }
+  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    align-self: end;
+    gap: 3px 10px;
+  }
+  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions .go {
+    grid-column: span 2;
+    margin: 0 auto 6px;
+  }
+  #send-trail {
+    align-self: start;
+    justify-self: center;
+    width: 100%;
+    gap: 4px;
+  }
+  #send-trail > div {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  #send-trail button {
+    padding: 0.5em 0.96em;
+  }
+}
+@media (max-width: 450px) {
+  #coop-finish:has(#send-trail:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    padding: 5vw;
+    gap: 18px;
+  }
+  #coop-finish:has(#send-trail:not([hidden])) #four-prints {
+    width: min(86vw, 61dvh);
+  }
+  #send-trail {
+    align-self: center;
+  }
+  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions {
+    align-self: center;
+  }
+}

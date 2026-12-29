@@ -6,7 +6,10 @@ import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
 import { relayScene } from './relayScene'
+import { disposeViews } from './fieldView'
+import type { GhostTape } from './memories'
 import type { meadow } from './meadow'
+import type { zenMode } from './zenMode'
 import type { MeadowAction } from './meadowPlay'
 import { snowFan } from './snowFan'
 import { Run, type Skier } from './race'
@@ -523,6 +526,12 @@ export async function slope(canvas: HTMLCanvasElement) {
   const course = courseBuilder(paint, evergreen)
   const camera = new T.PerspectiveCamera(52, 1, 0.097, 1000)
   const post = vignette()
+  // Detach the resource listeners from this GL generation before Three
+  // creates its new binding caches. Keep scene objects and CPU geometry.
+  canvas.addEventListener('webglcontextlost', () => {
+    post.target.dispose()
+    disposeViews(scene, post.scene)
+  })
   const convoy = procession(renderer)
   const handle = handleCloseup(renderer)
   function project() {
@@ -1261,8 +1270,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     project()
   }
-  function clearing(create: typeof meadow, action: MeadowAction) {
-    return create(renderer, sky, evergreen, action)
+  function clearing(create: typeof meadow | typeof zenMode, action: MeadowAction, tape?: GhostTape) {
+    return create(renderer, sky, evergreen, action, tape)
   }
   function photograph(shot: Exposure) {
     const tape = (shot.blue ?? shot.orange)!

@@ -59,6 +59,17 @@ export function skiTrail(scene: T.Scene, color: number) {
 
   const ring: { x: number; y: number; z: number; h: number; gap: boolean }[] = []
   return {
+    shift(y: number, z: number) {
+      for (const pt of ring) {
+        pt.y += y
+        pt.z += z
+      }
+      for (let j = 0; j < ring.length * 2; j++) {
+        pos.setY(j, pos.getY(j) + y)
+        pos.setZ(j, pos.getZ(j) + z)
+      }
+      pos.needsUpdate = true
+    },
     reset() {
       ring.length = 0
       g.setDrawRange(0, 0)
@@ -121,7 +132,11 @@ export function buildPartnerRibbon(scene: T.Scene) {
   scene.add(mesh)
   const pos = g.getAttribute('position')
 
-  return (model: MeadowPlay) => {
+  return (
+    model: Pick<MeadowPlay, 'chuan' | 'xiao' | 'run' | 'ribbonStrength' | 'charge'>,
+    tension: number,
+    slungAt: number
+  ) => {
     const str = model.ribbonStrength
     mesh.visible = str > 0.02
     if (!mesh.visible) return
@@ -131,8 +146,8 @@ export function buildPartnerRibbon(scene: T.Scene) {
     const a = model.chuan,
       b = model.xiao
     const rescue = a.state === 'rescue' || b.state === 'rescue'
-    const release = 1 - smooth(t - model.director.slingAt, 0, 0.34)
-    const load = Math.max(model.tension, model.charge, +rescue, release)
+    const release = 1 - smooth(t - slungAt, 0, 0.34)
+    const load = Math.max(tension, model.charge, +rescue, release)
     mat.uniforms.charge.value = load
     const halfThick = 0.106 + 0.081 * str + 0.082 * load
     for (let i = 0; i <= segs; i++) {
@@ -332,7 +347,7 @@ export function buildInteractiveVisuals(
     glowMat.uniforms.px.value = height
     dustMat.uniforms.px.value = height
 
-    updateRibbon(model)
+    updateRibbon(model, model.tension, model.director.slingAt)
 
     // Update scenic lamps.
     let k = 0

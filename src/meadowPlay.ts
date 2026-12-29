@@ -1,4 +1,6 @@
 import { clamp, damp, mix, smooth } from './course.ts'
+import type { GhostTape } from './memories.ts'
+import { gesture, TrailPartner, TrailRecorder } from './starlightTape.ts'
 import { Run, type Change } from './race.ts'
 import { StarlightDirector } from './starlightDirector.ts'
 import { FieldSkier } from './fieldSkier.ts'
@@ -23,6 +25,7 @@ import {
   trackHalf,
   trackSlopeX,
   trainCrossing,
+  villageStart,
   type ScenicLamp
 } from './starlightCourse.ts'
 
@@ -114,8 +117,8 @@ const tOfFlight = (vy: number, rise: number) => (vy + Math.sqrt(vy * vy + 2 * gr
 
 export class MeadowPlay {
   readonly run = new Run(1)
-  readonly chuan = new FieldSkier(1, this.run.blue, -3.25)
-  readonly xiao = new FieldSkier(-1, this.run.orange, 3.25)
+  readonly chuan = new FieldSkier(1, this.run.blue, -villageStart.offset)
+  readonly xiao = new FieldSkier(-1, this.run.orange, villageStart.offset)
   readonly pair = [this.chuan, this.xiao]
   readonly lamps: LampState[] = buildScenicLamps().map((l) => ({
     ...l,
@@ -134,6 +137,26 @@ export class MeadowPlay {
   readonly director = new StarlightDirector()
   readonly action: MeadowAction
   readonly highFive: HighFiveBurst = { at: -100, x: 0, y: 0, z: 0 }
+  readonly replay?: TrailPartner
+  private readonly recorder = new TrailRecorder()
+  private completeRoute = true
+  private covered = false
+  private shieldUntil = -10
+  get postcardTape() {
+    return this.completeRoute ? this.recorder.tape : undefined
+  }
+  get recordingSkier() {
+    return this.replay ? (this.replay.tape.orange ? this.xiao : this.chuan) : undefined
+  }
+  get player() {
+    return this.recordingSkier === this.chuan ? this.xiao : this.chuan
+  }
+  get companion() {
+    return this.player === this.chuan ? this.xiao : this.chuan
+  }
+  get fullView() {
+    return this.soloAssist || !!this.replay
+  }
   soloAssist = false
   litCount = 0
   syncedJumps = 0
@@ -165,8 +188,9 @@ export class MeadowPlay {
   private shownTurn = false
   private shownSling = false
 
-  constructor(action: MeadowAction) {
+  constructor(action: MeadowAction, tape?: GhostTape) {
     this.action = action
+    if (tape) this.replay = new TrailPartner(tape)
     this.restart()
   }
 
@@ -192,15 +216,20 @@ export class MeadowPlay {
     this.finishedAt = this.highFive.at = this.trainAt = this.lastSling = this.lastIce = -100
     this.lastCrack = -1
     this.lastLaunchBlue = this.lastLaunchOrange = this.lastSyncedAt = -10
-    this.currentActName = actAt(8).name
+    this.currentActName = actAt(villageStart.s).name
     this.shownTurn = this.shownSling = false
     Object.assign(this.director, new StarlightDirector())
     this.remainder = 0
     this.bannerUntil = -1
     this.resetControls()
-    this.place(this.chuan, 8, -3.25)
-    this.place(this.xiao, 8, 3.25)
+    this.place(this.chuan, villageStart.s, -villageStart.offset)
+    this.place(this.xiao, villageStart.s, villageStart.offset)
     this.ribbonStrength = 1
+    this.covered = false
+    this.shieldUntil = -10
+    this.completeRoute = true
+    this.replay?.reset()
+    this.recorder.reset(this.player)
     this.ribbon(0)
   }
 
@@ -245,7 +274,11 @@ export class MeadowPlay {
     return this.finished || this.rescued
   }
   get nearby() {
-    return actAt(this.progressS).name + '　·　' + (this.soloAssist ? '小满陪滑' : '双人同滑')
+    return (
+      actAt(this.progressS).name +
+      '　·　' +
+      (this.replay ? '跨时空合拍' : this.soloAssist ? '小满陪滑' : '双人同滑')
+    )
   }
   get wonder() {
     return this.director.wonder
@@ -273,9 +306,10 @@ export class MeadowPlay {
   }
   jumpToAct(i: number) {
     this.restart()
-    const s = [8, 295, 650, 1030, 1415][i]
-    this.place(this.chuan, s, -3.25)
-    this.place(this.xiao, s, 3.25)
+    this.completeRoute = i === 0
+    const s = [villageStart.s, 295, 650, 1030, 1415][i]
+    this.place(this.chuan, s, -villageStart.offset)
+    this.place(this.xiao, s, villageStart.offset)
     this.currentActName = actAt(s).name
     this.announce(this.currentActName)
   }
@@ -326,8 +360,8 @@ export class MeadowPlay {
   }
 
   tick(dt: number, input: DualInput) {
-    const b = input.blue,
-      o = this.accompany(b, input.orange)
+    const b = this.player === this.chuan ? input.blue : input.orange
+    const o = this.player === this.xiao ? input.blue : this.accompany(b, input.orange)
     latch(this.pendingBlue, b)
     latch(this.pendingOrange, o)
     this.remainder += dt
@@ -384,7 +418,7 @@ export class MeadowPlay {
   private aurora() {
     const { director: d, chuan: a, xiao: b } = this
     const t = this.run.time
-    for (const skier of this.pair) skier.pose.speed += 7.2
+    for (const skier of this.pair) if (skier !== this.recordingSkier) skier.pose.speed += 7.2
     d.burst(t, this.progressS, (a.x + b.x) * 0.5)
     for (const l of this.lamps)
       if (!l.lit && Math.hypot(l.s - d.burstS, l.x - d.burstX) <= 18) this.lightLamp(l, t, true)
@@ -392,6 +426,7 @@ export class MeadowPlay {
   }
 
   private trySling(f: FieldSkier, anchor: FieldSkier, input: PlayerInput, other: PlayerInput, pulse: Pulse) {
+    if (f === this.recordingSkier) return
     const release = pulse.jump && f.charge > 0.12
     const ramp =
       input.tuck &&
@@ -404,8 +439,9 @@ export class MeadowPlay {
           (j.boostOnly === undefined || this.gatesLit[j.boostOnly])
       )
     if (!(release || ramp) || f.vx * (f.offset - anchor.offset) <= 0) return
-    if (!((Math.abs(anchor.pose.lean) > 0.5 && !other.tuck) || f.pose.speed - anchor.pose.speed >= 2.5))
-      return
+    const braced =
+      anchor === this.recordingSkier ? this.replay!.anchor : Math.abs(anchor.pose.lean) > 0.5 && !other.tuck
+    if (!(braced || f.pose.speed - anchor.pose.speed >= 2.5)) return
     this.sling(f, anchor)
   }
 
@@ -413,29 +449,98 @@ export class MeadowPlay {
     const t = (this.lastSling = this.run.time)
     f.slung = true
     f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
-    this.launch(f, 7.36 + 8.8, true)
-    f.pose.speed += 5.5
-    anchor.kick(3, t + 1.1)
-    anchor.pose.speed += 3
-    anchor.vx *= 0.2
+    if (f !== this.recordingSkier) {
+      this.launch(f, 7.36 + 8.8, true)
+      f.pose.speed += 5.5
+    }
+    if (anchor !== this.recordingSkier) {
+      anchor.kick(3, t + 1.1)
+      anchor.pose.speed += 3
+      anchor.vx *= 0.2
+    }
     anchor.lending = true
     anchor.reaching = Math.sign(f.offset - anchor.offset)
     this.director.soar(t, f.s)
     this.action('slingshot_launch', this.run, f.side > 0 ? -0.42 : 0.42)
   }
 
+  private playback(f: FieldSkier, trail: TrailPartner, dt: number) {
+    const oldS = f.s,
+      heading = f.heading,
+      oldState = f.state,
+      air = f.airborne
+    const t = this.run.time
+    const flags = trail.place(t, f)
+    f.heading = damp(heading, f.heading, 10, dt)
+    f.powder = Math.max(0, f.powder - dt * 1.15)
+    f.reaching = damp(f.reaching, 0, 3, dt)
+    f.pushing = Math.max(0, f.pushing - 1.7 * dt)
+    f.pose.landing = Math.max(0, f.pose.landing - 3 * dt)
+    f.tap = f.side * Math.sin(Math.PI * clamp((t - f.thrownAt) / 0.48, 0, 1))
+    if (f.wrapped) {
+      if (!this.covered && f.state === 'snowball' && t < this.shieldUntil) {
+        this.covered = true
+        this.director.saves++
+        f.freeAt = t
+        this.action('snowball_save', this.run)
+      }
+      if (this.covered) f.state = 'ski'
+      else if (f.state !== oldState) {
+        this.director.tumbles++
+        this.director.mishapAt = f.stateAt = t
+        this.action('wrap', this.run, -0.5 * f.side)
+        const drift = this.rollers.find(
+          (r) => !r.consumed && Math.abs(r.s - f.s) < 8 && Math.abs(r.offset - f.offset) < 3
+        )
+        if (drift) drift.consumed = true
+      }
+    } else {
+      this.covered = false
+      if (oldState === 'snowball' || oldState === 'snowman') {
+        f.freeAt = t
+        this.action('break_free', this.run)
+      }
+    }
+    if (f.state === 'rescue' && oldState !== 'rescue') {
+      f.stateAt = this.director.ropeAt = t
+      this.director.ropeSide = f.offset < this.player.offset ? -1 : 1
+      this.director.caught = f.side
+      this.director.rescues++
+      this.director.add(0.1)
+      this.action('rope_rescue', this.run)
+    }
+    if (f.state === 'rescue') this.reach(f, this.player)
+    if (f.airborne && !air) {
+      f.pose.launchS = f.s
+      this.takeoff(f)
+    } else if (air && !f.airborne) {
+      f.pose.landing = 1
+      f.slung = false
+      f.flyingTo = -1
+    }
+    if (flags & gesture.throw) this.throwSnowball(f, this.player, t)
+    if (flags & gesture.sling) {
+      if (this.ribbonActive) this.sling(f, this.player)
+      else f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
+    }
+    if (flags & gesture.five && this.ribbonSpan < 8 && t - this.highFive.at > 1.3) this.five()
+    if (f.upper >= 0 || f.flyingTo >= 0) this.sweepSky(f, this.player, oldS)
+  }
+
   private advance(dt: number, inBlue: PlayerInput, inOrange: PlayerInput) {
     const { chuan: a, xiao: b, run, director: d } = this
     const t = (run.time += dt)
+    const ghost = this.recordingSkier
+    if (this.replay && ghost) this.playback(ghost, this.replay, dt)
     this.ribbon(dt)
     this.teamwork(dt, inBlue, inOrange)
-    this.stepSkier(a, b, dt, inBlue, this.pendingBlue)
-    this.stepSkier(b, a, dt, inOrange, this.pendingOrange)
+    if (a !== ghost) this.stepSkier(a, b, dt, inBlue, this.pendingBlue)
+    if (b !== ghost) this.stepSkier(b, a, dt, inOrange, this.pendingOrange)
     this.contact()
     this.powderBalls(dt)
     this.thinIce()
-    if (this.pendingBlue.action && !this.finished) this.throwSnowball(a, b, t)
-    if (this.pendingOrange.action && !this.finished) this.throwSnowball(b, a, t)
+    if (a !== ghost && this.pendingBlue.action && !this.finished) this.throwSnowball(a, b, t)
+    if (b !== ghost && this.pendingOrange.action && !this.finished) this.throwSnowball(b, a, t)
     this.stepPelts(dt, t)
     this.ribbon(0)
 
@@ -502,7 +607,18 @@ export class MeadowPlay {
       this.bannerUntil = -1
       this.action('festival', run)
     }
-    run.ice = Math.max(a.ice, b.ice)
+    if (this.completeRoute) {
+      const f = this.player
+      const input = f === a ? inBlue : inOrange
+      this.recorder.capture(
+        t,
+        f,
+        f.skiing && Math.abs(f.pose.lean) > 0.5 && !input.tuck,
+        d.slingAt,
+        this.highFive.at
+      )
+    }
+    run.ice = this.replay ? this.player.ice : Math.max(a.ice, b.ice)
     const waving = t - this.highFive.at < 1.3 ? 1 : 0
     run.salute.blue.side = b.offset >= a.offset ? 1 : -1
     run.salute.orange.side = -run.salute.blue.side
@@ -541,6 +657,10 @@ export class MeadowPlay {
     a.launchS = f.s
     a.stomp = 0
     this.action('launch', this.run, f.side > 0 ? -0.32 : 0.32)
+    this.takeoff(f)
+  }
+  private takeoff(f: FieldSkier) {
+    const t = this.run.time
     if (f.side > 0) this.lastLaunchBlue = t
     else this.lastLaunchOrange = t
     const otherAt = f.side > 0 ? this.lastLaunchOrange : this.lastLaunchBlue
@@ -586,8 +706,9 @@ export class MeadowPlay {
     if (f.wrapped) {
       a.speed = 16 + (f.state === 'snowball' ? 12 * (1 - smooth(t - f.lastPush, 0.74, 1.23)) : 0)
       f.vx = damp(f.vx, 2.4 * axis, 4, dt)
-      f.offset += f.vx * dt
       f.s += a.speed * dt
+      const bank = trackHalf(f.s)
+      f.offset = clamp(f.offset + f.vx * dt, -bank, bank)
     } else if (oldS >= finishLine) {
       // Cover the final 25 metres with a smooth braking arc. Both tracks
       // converge on the fire even if one player has stopped steering.
@@ -636,7 +757,11 @@ export class MeadowPlay {
       const base = 19.9 + 5.5 * a.tuck + paired + 1.7 * f.ice + 2.1 * smooth(a.stomp, 0.31, 1.21)
       // Keep the slower skier in control: the tow adds speed, never position.
       const letThrough = mate.towing || mate.wrapped ? 3.5 * smooth(-behind, 12, 34) : 0
-      const target = base + tow + gold + Math.max(impulse, burst) - letThrough
+      // A recording cannot slow down for the guest. Leave the first
+      // 2.5 metres free to cross sides, then balance the 5.5 m/s tuck
+      // advantage before the pair reach the end of the ribbon.
+      const follow = this.replay ? clamp((behind - clamp(behind, -2.5, 2.5)) * 1.5, -7.2, 8) : 0
+      const target = base + tow + gold + Math.max(impulse, burst) - letThrough + follow
       if (!f.airborne) {
         a.speed = damp(a.speed, mix(target, 21.74, brake), 3.8, dt)
         if (this.soloAssist && f === this.xiao) a.speed += clamp(behind, -7, 7) * dt * 2.75
@@ -658,13 +783,23 @@ export class MeadowPlay {
       }
       let limit =
         f.upper >= 0 || (f.flyingTo >= 0 && a.lift > 6) ? Math.max(21, trackHalf(f.s)) : trackHalf(f.s) - 1.1
-      if (oldS >= 665 && oldS < 765 && (!f.airborne || d.rescues) && (behind < 4.5 || d.rescues))
+      const holdLine = d.rescues || this.replay?.takesRope
+      if (
+        oldS >= breakaway.start &&
+        oldS < breakaway.end &&
+        (!f.airborne || holdLine) &&
+        (behind < 4.5 || holdLine)
+      )
         limit = Math.min(limit, bridgeHalf(f.s) - 0.76)
+      // The glass deck can end several metres outside the lower lane.
+      // Return across that shoulder at ski speed instead of snapping sideways
+      // in one tick when leaving the upper road or landing on a narrow span.
+      const bound = Math.max(limit, Math.abs(f.offset) - 15 * dt)
       f.offset += f.vx * dt
       if (brake) f.offset = damp(f.offset, -1.95 * f.side, brake * 3.4, dt)
-      if (Math.abs(f.offset) > limit) {
-        f.offset = Math.sign(f.offset) * limit
-        f.vx *= -0.1
+      if (Math.abs(f.offset) > bound) {
+        f.offset = Math.sign(f.offset) * bound
+        f.vx = bound > limit ? -Math.sign(f.offset) * 15 : -f.vx * 0.1
       }
       f.s += a.speed * dt
       if (f.s >= finishLine) {
@@ -735,6 +870,9 @@ export class MeadowPlay {
           }
         }
       }
+      // A rising ski can meet the steeper face of the next kicker. Keep it
+      // on top of the snow until the ballistic arc clears that face.
+      if (f.vy > 0 && f.y < gy) f.y = gy
       a.lift = Math.max(0, f.y - gy)
       if (f.y <= f.ground && f.vy <= 0) {
         f.slung = false
@@ -807,8 +945,10 @@ export class MeadowPlay {
           this.action('snowball_push', this.run)
         } else {
           this.free(f, true)
-          mate.kick(5, t + 1.2)
-          mate.pose.speed += 5
+          if (mate !== this.recordingSkier) {
+            mate.kick(5, t + 1.2)
+            mate.pose.speed += 5
+          }
         }
       }
       return
@@ -817,20 +957,27 @@ export class MeadowPlay {
     const sign = dx === 0 ? 1 : Math.sign(dx)
     if (a.ice > 0.55 && b.ice > 0.55 && (a.vx - b.vx) * sign >= 4 && t - this.lastIce > 0.45) {
       const v = a.vx
-      a.vx = b.vx
-      b.vx = v
+      if (a !== this.recordingSkier) a.vx = b.vx
+      if (b !== this.recordingSkier) b.vx = v
       a.lastBump = b.lastBump = this.lastIce = d.iceAt = t
       d.bumps++
       d.add(0.064)
       this.action('ice_bump', this.run, sign * 0.4)
     }
     const separation = Math.sqrt(1.38 ** 2 - dz * dz) - Math.abs(dx)
-    a.offset -= sign * separation * 0.5
-    b.offset += sign * separation * 0.5
-    a.x = trackCenter(a.s) + a.offset
-    b.x = trackCenter(b.s) + b.offset
-    a.pose.x = a.offset
-    b.pose.x = b.offset
+    const push = sign * separation * (this.replay ? 1 : 0.5)
+    this.pushAside(a, -push)
+    this.pushAside(b, push)
+  }
+
+  private pushAside(f: FieldSkier, dx: number) {
+    if (f === this.recordingSkier) return
+    const edge = f.upper < 0 ? trackHalf(f.s) : Math.max(21, trackHalf(f.s))
+    f.pose.x = f.offset = clamp(f.offset + dx, -edge, edge)
+    f.x = trackCenter(f.s) + f.offset
+    // The bank rises under the outside ski. Sample again after separating
+    // two riders, so the displaced rider and their trace stay on the snow.
+    if (f.upper < 0) f.ground = f.y = groundY(f.s, f.x)
   }
 
   private powderBalls(dt: number) {
@@ -845,9 +992,18 @@ export class MeadowPlay {
         continue
       }
       for (const f of this.pair) {
-        if (!f.skiing || this.run.time - f.freeAt < 1.1 || Math.abs(ball.s - f.s) > 2.1) continue
+        if (
+          f === this.recordingSkier ||
+          !f.skiing ||
+          this.run.time - f.freeAt < 1.1 ||
+          Math.abs(ball.s - f.s) > 2.1
+        )
+          continue
         if (Math.hypot(ball.s - f.s, ball.offset - f.offset) < 2.02) {
           ball.consumed = true
+          const echo = this.recordingSkier
+          if (echo && echo.s < f.s && echo.s > f.s - 24 && Math.abs(echo.offset - ball.offset) < 3.1)
+            this.shieldUntil = this.run.time + 1.5
           this.wrap(f, 'snowball')
           break
         }
@@ -871,8 +1027,11 @@ export class MeadowPlay {
     f.freeAt = t
     f.lastBump = -100
     f.powder = 1
-    f.pose.speed = 21 + (help ? 5 : 4)
-    f.kick(help ? 5 : 4, t + 1.25)
+    if (f === this.recordingSkier) this.covered = true
+    else {
+      f.pose.speed = 21 + (help ? 5 : 4)
+      f.kick(help ? 5 : 4, t + 1.25)
+    }
     if (help) {
       this.director.saves++
       this.director.add(0.08)
@@ -885,7 +1044,11 @@ export class MeadowPlay {
       t = this.run.time
     const lead = a.s > b.s ? a : b,
       behind = lead === a ? b : a
-    const first = bridgeTile(lead.s)
+    // A trail cannot be moved onto a new line. If its skier falls, the
+    // guest has to be the anchor. Don't drop a tile from under either
+    // before their recorded crossing, or apply the tow impulse twice.
+    const fixedLine = this.replay && (this.replay.takesRope || behind === this.recordingSkier)
+    const first = bridgeTile(fixedLine ? behind.s : lead.s)
     if (first < 0 || behind.s > breakaway.end + 28) return
     for (let j = 0; j <= Math.min(first, breakaway.count - 1); j++) {
       if (this.crackedAt[j] === Infinity) this.crackedAt[j] = t + 1.4
@@ -894,6 +1057,7 @@ export class MeadowPlay {
         this.action('tile_crack', this.run, 0, (j % 4) / 3)
       }
     }
+    if (fixedLine) return
     const slot = bridgeTile(behind.s)
     if (slot < 0 || slot >= breakaway.count || !behind.skiing || this.director.rescues) return
     const missed = lead.s - behind.s >= 4.5 && Math.abs(behind.offset) > bridgeHalf(behind.s)
@@ -926,10 +1090,7 @@ export class MeadowPlay {
     f.pose.lift = lift
     f.pose.s = f.s
     f.pose.x = f.offset
-    f.reaching = -this.director.ropeSide
-    f.lending = false
-    mate.reaching = -f.reaching
-    mate.lending = true
+    this.reach(f, mate)
     if (u === 1) {
       f.state = 'ski'
       f.pose.speed = mate.pose.speed
@@ -937,6 +1098,12 @@ export class MeadowPlay {
       f.pose.lift = 0
       this.action('land', this.run, -0.28 * f.side)
     }
+  }
+  private reach(f: FieldSkier, mate: FieldSkier) {
+    f.reaching = -this.director.ropeSide
+    f.lending = false
+    mate.reaching = -f.reaching
+    mate.lending = true
   }
   private throwSnowball(from: FieldSkier, partner: FieldSkier, t: number) {
     const last = from.thrownAt
@@ -990,6 +1157,7 @@ export class MeadowPlay {
         target.powder = 1
         target.buriedAt = t
         this.snowballHits++
+        if (target === this.recordingSkier) this.action('chuckle', this.run, -target.side * 0.5)
         this.action('snowball_hit', this.run, target.side > 0 ? -0.45 : 0.45, 1)
         continue
       }

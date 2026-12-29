@@ -23,7 +23,7 @@ await build({
       // A failed ES module remains in the page's module map. Give each
       // real retry a fresh identity without changing the HTTP cache key.
       renderDynamicImport({ targetModuleId }) {
-        if (targetModuleId?.endsWith('/src/meadow.ts')) {
+        if (targetModuleId?.endsWith('/src/snowfield.ts')) {
           return { left: 'import(', right: ' + "#" + performance.now())' }
         }
       },

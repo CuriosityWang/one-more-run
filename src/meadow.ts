@@ -2,8 +2,10 @@ import * as T from 'three'
 import { clamp, smooth } from './course'
 import { enamel, vignette } from './paint'
 import { skier } from './skier'
+import { shadowDisk, disposeViews } from './fieldView'
 import { pairFraming } from './framing'
 import { landscape } from './valley'
+import type { GhostTape } from './memories'
 import { MeadowPlay, type DualInput, type MeadowAction } from './meadowPlay'
 import { StarlightPostcard, savePicture } from './starlightPostcard'
 import { movingProps } from './starlightSet'
@@ -21,34 +23,14 @@ export interface PartnerBeacon {
   angle: number
 }
 
-function shadowDisk(scene: T.Scene) {
-  const disk = new T.Mesh(
-    new T.PlaneGeometry(1.8, 3.6).rotateX(-Math.PI / 2),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { light: { value: 1 } },
-      vertexShader: `varying vec2 p; void main(){ p=2.*uv-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `varying vec2 p; uniform float light; void main(){ gl_FragColor=vec4(.22,.32,.52,(1.-smoothstep(.04,1.,length(p)))*light); }`
-    })
-  )
-  scene.add(disk)
-  return (at: Pose) => {
-    const lift = at.upper >= 0 ? 0 : at.pose.lift
-    disk.position.set(at.x + 0.09 + lift * 0.35, at.ground + 0.05, at.z + 0.04 + lift * 0.15)
-    disk.rotation.set(
-      Math.atan((groundY(at.s + 1, at.x) - groundY(at.s - 1, at.x)) * 0.5),
-      -at.heading,
-      0,
-      'YXZ'
-    )
-    disk.visible = lift < 4.5 && at.state !== 'rescue'
-    disk.material.uniforms.light.value = Math.max(0.08, 0.42 - lift * 0.09)
-  }
-}
-
-export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Texture, action: MeadowAction) {
-  const model = new MeadowPlay(action)
+export function meadow(
+  renderer: T.WebGLRenderer,
+  sky: T.Texture,
+  trees: T.Texture,
+  action: MeadowAction,
+  tape?: GhostTape
+) {
+  const model = new MeadowPlay(action, tape)
   const { run } = model
   const photos = new StarlightPostcard()
   const scene = new T.Scene()
@@ -71,8 +53,8 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
   paperPost.resize(576, 360)
   const trailA = skiTrail(scene, 0x3596e8)
   const trailB = skiTrail(scene, 0xf27d29)
-  const shadowA = shadowDisk(scene)
-  const shadowB = shadowDisk(scene)
+  const shadowA = shadowDisk(scene, groundY)
+  const shadowB = shadowDisk(scene, groundY)
 
   const look = new T.Vector3(),
     proj = new T.Vector3()
@@ -134,19 +116,17 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     const partner = isBlue ? model.xiao : model.chuan
     const along = partner.s - me.s
     const duet =
-      model.soloAssist && !isBlue
-        ? 0
-        : (1 - smooth(Math.abs(along), 8, 20)) * (1 - smooth(Math.abs(me.offset - partner.offset), 10, 22))
+      (1 - smooth(Math.abs(along), 8, 20)) * (1 - smooth(Math.abs(me.offset - partner.offset), 10, 22))
     const aheadX = trackCenter(me.s + 18) + me.offset * 0.55
     const aheadY = groundY(me.s + 18, aheadX)
     const skyway = smooth(r.lift, 3.5, 10)
     const spread = Math.abs(partner.offset - me.offset)
-    const room = model.soloAssist ? Math.max(0, -along) + spread * 0.27 : spread * 0.48 + narrow * 3
+    const room = model.fullView ? Math.max(0, -along) + spread * 0.27 : spread * 0.48 + narrow * 3
     const rescue = me.state === 'rescue'
     const dist = 6.3 + narrow * 1.5 + 1.9 * skyway + duet * room + (rescue ? 6 : 0)
     const leadX = trackSlopeX(me.s) * 2.2
     cam.aspect = aspect
-    const middle = duet * (model.soloAssist ? 0.48 : 0.34 * smooth(aspect, 0.33, 0.85))
+    const middle = duet * (model.fullView ? 0.48 : 0.34 * smooth(aspect, 0.33, 0.85))
     const dx = (partner.x - me.x) * middle
     const base = me.y + 3.18 + skyway * 2.6 + Math.max(0, dist - 8) * 0.14
     cam.position.set(me.x - leadX * 0.63 + dx, base, me.z + dist)
@@ -159,7 +139,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       look.set(me.x, me.y + 1.2, me.z - 3)
     }
     const high = me.pose.lift >= partner.pose.lift ? me : partner
-    if (model.soloAssist && (high.upper >= 0 || high.slung || (high.pose.launchS > 0 && high.airborne))) {
+    if (model.fullView && (high.upper >= 0 || high.slung || (high.pose.launchS > 0 && high.airborne))) {
       const raised = smooth(high.pose.lift, 4.5, 9.8) * (1 - smooth(Math.abs(along), 15, 26))
       const side = high.offset > 0 ? -1 : 1
       const x = (me.x + partner.x) * 0.5,
@@ -168,12 +148,12 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       cam.position.lerp(proj.set(x + side * (low ? 5.4 : 8.6), far + 6.2, z + 9.4), raised)
       look.lerp(proj.set(x, (me.y + partner.y) * 0.5 + 1.2, (me.z + partner.z) * 0.5 - 1.2), raised)
     }
-    if (aspect < 0.65 && !model.soloAssist) look.x = me.x + leadX * 0.68
+    if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
     cam.lookAt(look)
     if (!low) cam.rotateZ(-0.042 * r.lean)
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
     cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst)
-    if (model.soloAssist) {
+    if (model.fullView) {
       const weight = 1 - smooth(Math.abs(along), 10, 21)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)
       else cam.translateZ(Math.max(0, ((spread + 3) / Math.max(0.3, aspect)) * 0.77 - dist) * weight)
@@ -267,9 +247,16 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       // Compose both real riders at one instant, with room above the throw.
       const d = Math.max(7.6, w * 0.9 + 4, dy * 1.45 + 6, gap * 0.87 + 8)
       const y = (left.y + right.y) / 2
-      const angle = slot === 0 ? 0.18 : slot === 1 ? -0.18 : 0.12
-      portrait.position.set(x + d * angle, Math.max(left.y, right.y) + 1.75 + 0.16 * d, -mid + d)
-      if (gap > 21) portrait.position.x += d * 0.36
+      // A rear portrait hides the second bib when one follows the other's
+      // exact track. Come around the pair on the side that opens up the gap.
+      const side = Math.sign((right.x - left.x) * (right.s - left.s)) || (slot === 1 ? -1 : 1)
+      const aligned = (1 - smooth(w, 0.85, 3.9)) * (1 - smooth(gap, 5.2, 13))
+      const angle = side * (0.16 + 0.98 * aligned + 0.29 * smooth(gap, 15, 24))
+      portrait.position.set(
+        x + d * Math.sin(angle),
+        Math.max(left.y, right.y) + 1.75 + 0.16 * d,
+        -mid + d * Math.cos(angle)
+      )
       portrait.position.y = Math.max(
         portrait.position.y,
         groundY(-portrait.position.z, portrait.position.x) + 1.7
@@ -333,7 +320,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
       return
     }
 
-    const full = model.soloAssist
+    const full = model.fullView
     const halfW = full ? width : Math.floor(width / 2),
       rightW = width - halfW
     const halfAspect = halfW / Math.max(1, height)
@@ -341,16 +328,17 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     if (!full && (postOrange.target.width !== rightW || postOrange.target.height !== height))
       postOrange.resize(rightW, height)
 
-    // Left viewport: P1 Chuan (Blue 36)
-    aimPlayerCamera(viewBlue, me, true, halfAspect, low)
-    updateBeacon(beacons.blue, viewBlue, me, pal)
+    // The recipient takes the other bib. The trail always stays on its original line.
+    const rider = model.player
+    aimPlayerCamera(viewBlue, rider, rider === me, halfAspect, low)
+    updateBeacon(beacons.blue, viewBlue, rider, model.companion)
     world.sky.position.copy(viewBlue.position)
-    scenery.grove.focus(me.x, me.z)
-    scenery.applyAtmosphere(viewBlue, me.s, t, low, postBlue)
-    postBlue.u.speed.value = low ? 0 : run.blue.tuck * 0.38 + (me.boost > 0 ? 0.32 : 0)
-    postBlue.u.glow.value = smooth(run.blue.lift, 0.3, 2.5) * 0.28
-    postBlue.u.travel.value = me.s
-    postBlue.u.powder.value = low ? 0 : me.powder
+    scenery.grove.focus(rider.x, rider.z)
+    scenery.applyAtmosphere(viewBlue, rider.s, t, low, postBlue)
+    postBlue.u.speed.value = low ? 0 : rider.pose.tuck * 0.38 + (rider.boost > 0 ? 0.32 : 0)
+    postBlue.u.glow.value = smooth(rider.pose.lift, 0.3, 2.5) * 0.28
+    postBlue.u.travel.value = rider.s
+    postBlue.u.powder.value = low ? 0 : rider.powder
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, halfW, height)
     renderer.setRenderTarget(postBlue.target)
@@ -395,28 +383,15 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     paperPost.target.dispose()
     postBlue.target.dispose()
     postOrange.target.dispose()
-    const materials = new Set<T.Material>()
-    for (const s of [scene, paperPost.scene, postBlue.scene, postOrange.scene]) {
-      s.traverse((o) => {
-        if (o instanceof T.Mesh || o instanceof T.Sprite || o instanceof T.Points) {
-          if (o instanceof T.InstancedMesh) o.dispose()
-          if (!(o instanceof T.Sprite)) o.geometry.dispose()
-          materials.add(o.material)
-        }
-      })
-    }
-    for (const m of materials) {
-      if ('map' in m && m.map instanceof T.CanvasTexture) m.map.dispose()
-      m.dispose()
-    }
+    disposeViews(scene, paperPost.scene, postBlue.scene, postOrange.scene)
   }
 
   return {
+    kind: 'starlight' as const,
     run,
     tick,
     restart,
     resetControls: () => model.resetControls(),
-    cancelTuck: () => model.resetControls(),
     draw,
     dispose,
     get nearby() {
@@ -443,7 +418,7 @@ export function meadow(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Textu
     photos,
     model,
     save() {
-      savePicture(photos.paper, '星光长坡·双人明信片')
+      savePicture(photos.paper, model.replay ? '星光长坡·跨时空合拍' : '星光长坡·双人明信片')
     },
     get beacons() {
       return beacons

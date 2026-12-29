@@ -67,7 +67,7 @@ export class Film {
   }
 }
 
-function download(href: string, name: string) {
+export function download(href: string, name: string) {
   const link = document.createElement('a')
   link.download = name
   link.href = href
@@ -93,7 +93,7 @@ export function printCard(photo: HTMLCanvasElement | HTMLImageElement, label: st
   pen.fillStyle = '#b04c2c'
   pen.font = '30px Pines, serif'
   pen.textAlign = 'right'
-  pen.fillText(label + '   ·   ' + numbers, canvas.width - 44, height + 132)
+  pen.fillText(label + '   ·   ' + numbers, canvas.width - 44, height + 132, width - 240)
   download(canvas.toDataURL('image/jpeg', 0.94), '再来一次·' + label.replace(' / ', '-') + '.jpg')
 }
 
@@ -386,9 +386,9 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
     display(r.recording!, r.delta, r.answer)
     show()
   }
-  function invitation(code: string) {
+  function invitation(code: string, starlight = false) {
     const tape = decodeTape(code, lengths)
-    if (!tape) {
+    if (!tape || (starlight && tape.stage !== 5)) {
       const settings = el('settings') as HTMLDetailsElement
       settings.open = true
       el('mail-error').textContent = code.includes('.')
@@ -398,6 +398,11 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
       return
     }
     el('mail-error').hidden = true
+    if (tape.stage === 5) {
+      ;(el('settings') as HTMLDetailsElement).open = false
+      play(tape)
+      return
+    }
     result = undefined
     guest = tape
     display(tape)

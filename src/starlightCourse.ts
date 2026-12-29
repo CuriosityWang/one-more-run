@@ -4,6 +4,7 @@ import { clamp, random, smooth } from './course.ts'
 // Five seamless vistas from golden sunset village → frozen deer lake →
 // clocktower & steam-train canyon → emerald aurora lantern corridor → starlight plaza.
 export const courseLength = 1580
+export const villageStart = { s: 8, offset: 3.25 }
 export const finishLine = 1525
 
 export interface ScenicAct {

@@ -93,7 +93,12 @@ export class StarlightPostcard {
           : '一起下山'
     const sling = d.throws ? '甩飞搭子 ' + d.throws + ' 次' : '一起腾空 ' + m.syncedJumps + ' 次'
     pen.textAlign = 'right'
-    pen.fillText([flight, sling, fun].join('　·　'), 1220, 864, 800)
+    const credit = m.replay
+      ? m.replay.tape.orange
+        ? '跨时空合拍 · 35 号的雪迹 × 36 号的此刻'
+        : '跨时空合拍 · 36 号的雪迹 × 35 号的此刻'
+      : [flight, sling, fun].join('　·　')
+    pen.fillText(credit, 1220, 864, 800)
     pen.fillStyle = '#334d5e'
     pen.font = '500 33px Pines, serif'
     pen.textAlign = 'left'

@@ -196,7 +196,7 @@ function buildSlopeFloor(scene: T.Scene) {
   }
 }
 
-function buildSkyDome(scene: T.Scene) {
+export function buildSkyDome(scene: T.Scene) {
   const sky = new T.Mesh(
     new T.SphereGeometry(870, 40, 22),
     new T.ShaderMaterial({
@@ -208,11 +208,12 @@ function buildSkyDome(scene: T.Scene) {
         night: { value: 0 },
         veil: { value: 0 },
         wonder: { value: 0 },
+        winter: { value: 0 },
         meteor: { value: -1 }
       },
       vertexShader: `varying vec3 dir; void main(){ dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `
-        varying vec3 dir; uniform float time, night, veil, meteor,wonder;
+        varying vec3 dir; uniform float time, night, veil, meteor,wonder,winter;
         ${noise}
         void main(){
           vec3 d = normalize(dir); float h = d.y;
@@ -233,6 +234,14 @@ function buildSkyDome(scene: T.Scene) {
           dark += vec3(.52,.36,1.15)*exp(-abs(twin)*11.)*beams*smoothstep(-.014,.034,twin)*smoothstep(.18,.67,wonder);
           float rose=line-.32+.08*sin(a*5.+time*.3+.71);
           dark+=mix(vec3(1.,.3,.54),vec3(1.,.74,.24),w)*exp(-abs(rose)*9.)*beams*smoothstep(.52,1.,wonder);
+          if(winter>.5) {
+            float dust=brush(uv*vec2(11.,30.))+.36*brush(uv*vec2(39.,80.));
+            float belt=exp(-abs(h-.16-.13*sin(a*3.+.84))*12.);
+            dark+=vec3(.26,.32,.54)*dust*belt;
+            dark+=vec3(1.,.94,.78)*smoothstep(.71,1.,dim)*(1.-smoothstep(.036,.134,length(star)));
+            float silk=h-.21-.056*sin(a*4.+time*.21);
+            dark+=veil*vec3(1.,.26,.59)*exp(-abs(silk)*17.)*beams*smoothstep(-.06,.03,silk);
+          }
           if (meteor > 0. && meteor < 1.) {
             float u = a - .85 + meteor * 1.15;
             float path = h - .42 + meteor * .24 - u * .2;
@@ -248,7 +257,7 @@ function buildSkyDome(scene: T.Scene) {
   return sky
 }
 
-function buildDeerHerd(scene: T.Scene, mat: T.Material) {
+export function iceDeer(scene: T.Object3D, mat: T.Material) {
   const fur = 0x80cbed,
     creamW = 0xffefd6,
     dark = 0x382d31
@@ -264,12 +273,12 @@ function buildDeerHerd(scene: T.Scene, mat: T.Material) {
     head.oval([0.32, 0.9, 0.18 * side], [0.1, 0.22, 0.07], fur, [side * 0.8, 0, 0.58])
   const limb = new Paint()
   limb.pole([0, 0, 0], [0, -0.94, 0], 0.09, fur, 0.05)
-  const parts = [body.draw(mat), head.draw(mat), limb.draw(mat)]
   for (const side of [-1, 1]) {
     head.pole([0.36, 0.87, side * 0.09], [0.27, 1.37, side * 0.29], 0.04, 0xffdc75, 0.02)
     head.pole([0.3, 1.12, side * 0.18], [0.55, 1.32, side * 0.33], 0.03, 0xffedbb, 0.02)
   }
-  const herd = Array.from({ length: 4 }, (_, i) => {
+  const parts = [body.draw(mat), head.draw(mat), limb.draw(mat)]
+  return Array.from({ length: 4 }, (_, i) => {
     const fig = parts[0].clone(),
       gaze = parts[1].clone()
     gaze.position.set(0.52, 1.09, 0)
@@ -284,6 +293,9 @@ function buildDeerHerd(scene: T.Scene, mat: T.Material) {
     scene.add(fig)
     return { fig, legs }
   })
+}
+function buildDeerHerd(scene: T.Scene, mat: T.Material) {
+  const herd = iceDeer(scene, mat)
   return (m: MeadowPlay) => {
     const sMid = m.progressS,
       t = m.run.time
@@ -435,7 +447,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   return lampCoords
 }
 
-function buildForest(
+export function buildForest(
   scene: T.Scene,
   trees: { x: number; z: number; y: number; size: number }[],
   atlas: T.Texture
