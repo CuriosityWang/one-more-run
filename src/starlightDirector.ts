@@ -14,6 +14,9 @@ export class StarlightDirector {
   owlS = -100
   trainS = -200
   trainLitAt = -100
+  tollAt = -100
+  cliffFiveAt = -100
+  cliffFiveId = 0
   gateAt = -100
   mishapAt = -100
   ropeAt = -100

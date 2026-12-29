@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, smooth } from './course'
+import { clamp, mix, smooth } from './course'
 import { enamel, vignette } from './paint'
 import { skier } from './skier'
 import { shadowDisk, disposeViews } from './fieldView'
@@ -11,7 +11,15 @@ import { StarlightPostcard, savePicture } from './starlightPostcard'
 import { movingProps } from './starlightSet'
 import { buildStarlightWorld, snowmanMesh } from './starlightScenery'
 import { buildInteractiveVisuals, skiTrail } from './starlightEffects'
-import { finishLine, groundY, skyHeight, trackCenter, trackSlopeX } from './starlightCourse'
+import {
+  finishLine,
+  groundY,
+  skyHeight,
+  trackCenter,
+  trackSlopeX,
+  starlightCliffs,
+  iceCave
+} from './starlightCourse'
 
 type Rider = ReturnType<typeof skier>
 type Pose = MeadowPlay['chuan']
@@ -58,6 +66,9 @@ export function meadow(
 
   const look = new T.Vector3(),
     proj = new T.Vector3()
+  const aim = new T.Quaternion(),
+    grip = new T.Vector3(),
+    point = new T.Vector3()
   let lowMotion = false
   const beacons: { blue: PartnerBeacon; orange: PartnerBeacon } = {
     blue: { visible: false, x: 0.5, y: 0.5, angle: 0 },
@@ -74,13 +85,18 @@ export function meadow(
     const yFront = at.upper >= 0 ? skyHeight(at.upper, at.s + 1) : groundY(at.s + 1, at.x),
       yBack = at.upper >= 0 ? skyHeight(at.upper, at.s - 1) : groundY(at.s - 1, at.x)
     const pitch = Math.atan((yFront - yBack) / 2)
+    const airPitch = at.cliff ? clamp(r.pitch * 0.48, -0.51, 0.38) : pitch * (1 - air) + r.pitch * air * 0.45
     person.root.visible = !at.wrapped
     if (at.wrapped) return
     person.root.position.set(at.x, at.y + 0.02, at.z)
     person.root.rotation.set(
-      pitch * (1 - air) + r.pitch * air * 0.45,
+      airPitch,
       -at.heading +
-        (lowMotion ? 0 : r.spin * (1 - smooth(r.airTime / r.airDuration || 0, 0.52, 0.91))) +
+        (lowMotion
+          ? 0
+          : at.cliff
+            ? r.spin
+            : r.spin * (1 - smooth(r.airTime / r.airDuration || 0, 0.52, 0.91))) +
         air * 0.22 * side -
         0.67 * side * smooth(at.s, finishLine + 12, finishLine + 25),
       -r.lean * 0.16 * (1 - air),
@@ -100,10 +116,34 @@ export function meadow(
       blue,
       at
     )
+    const contactAge = run.time - model.director.cliffFiveAt
+    if (contactAge < 0.84 && at.cliff && !at.spinSide) {
+      // Work in the shoulder's local frame so a pitched ski and a
+      // turning torso never swing the pole basket through the other face.
+      const mate = blue ? model.xiao : model.chuan
+      const side = mate.x > at.x ? 1 : -1
+      const pole = person.pole(side)
+      const arm = pole.parent!
+      const strength = smooth(contactAge, 0, 0.22) * (1 - smooth(contactAge, 0.43, 0.84))
+      point.set((at.x + mate.x) / 2, (at.y + mate.y) / 2 + 1.55, (at.z + mate.z) / 2 - 0.12)
+      arm.parent!.worldToLocal(point).sub(arm.position).normalize()
+      arm.quaternion.slerp(aim.setFromUnitVectors(grip.copy(pole.position).normalize(), point), strength)
+      point
+        .set(-0.38 * side, -0.91, 0.65)
+        .normalize()
+        .applyQuaternion(arm.getWorldQuaternion(aim).invert())
+      pole.quaternion.slerp(aim.setFromUnitVectors(grip.set(0, -0.45, 1.14).normalize(), point), strength)
+    }
   }
 
   let fit = pairFraming(),
     frameDt = 0
+  function cliffWeight(f: Pose) {
+    if (f.cliff) return smooth(f.s, f.cliff.s - 12, f.cliff.s)
+    if (run.time - f.landedAt < 0.5) return 1 - smooth(run.time - f.landedAt, 0, 0.5)
+    for (const c of starlightCliffs) if (c.s >= f.s) return smooth(f.s, c.s - 12, c.s)
+    return 0
+  }
   function aimPlayerCamera(
     cam: T.PerspectiveCamera,
     me: Pose,
@@ -118,7 +158,12 @@ export function meadow(
     const duet =
       (1 - smooth(Math.abs(along), 8, 20)) * (1 - smooth(Math.abs(me.offset - partner.offset), 10, 22))
     const aheadX = trackCenter(me.s + 18) + me.offset * 0.55
-    const aheadY = groundY(me.s + 18, aheadX)
+    const ridge = starlightCliffs.find((c) => me.s <= c.s && me.s > c.s - 24)
+    // A falling look-ahead point would tip the camera straight down
+    // before take-off. Keep the gaze on the skyline until the lip.
+    const aheadY = ridge
+      ? mix(groundY(me.s + 18, aheadX), me.y - 2, smooth(me.s, ridge.s - 24, ridge.s - 18))
+      : groundY(me.s + 18, aheadX)
     const skyway = smooth(r.lift, 3.5, 10)
     const spread = Math.abs(partner.offset - me.offset)
     const room = model.fullView ? Math.max(0, -along) + spread * 0.27 : spread * 0.48 + narrow * 3
@@ -149,18 +194,53 @@ export function meadow(
       cam.position.lerp(proj.set(x - inward, Math.max(me.y, partner.y) + 11.5, z + 10.6), raised)
       look.lerp(proj.set(x, (me.y + partner.y) * 0.5 + 1.1, (me.z + partner.z) * 0.5 - 1.2), raised)
     }
+    const shared = model.fullView ? 1 - smooth(Math.abs(along), 13, 22) : 0
+    const weight = Math.max(cliffWeight(me), shared * cliffWeight(partner))
+    if (weight > 0) {
+      const f = me.cliff ? me : partner
+      const phase = f.cliff ? smooth(f.s, f.cliff.s, f.cliff.s + f.cliff.span) : 0
+      const arc = Math.sin(Math.PI * phase)
+      const focusX = me.x + dx
+      const focusY = mix(me.y, partner.y, 0.5 * shared)
+      const front = mix(me.s, partner.s, 0.5 * shared)
+      const back = 6.3 + 1.5 * narrow + 4.2 + Math.abs(along) * shared * 0.48
+      const cross = (f.cliff?.kind === 'rail' ? 2.7 : f.cliff?.kind === 'cable' ? 1.9 : -1.2) * arc
+      const eye = mix(me.y, Math.max(me.y, partner.y), shared) + 3.18 + 2.4 + arc * 1.4
+      cam.position.lerp(proj.set(focusX - leadX * 0.61 + cross, eye, -front + back), weight)
+      look.lerp(proj.set(focusX + leadX * 0.5, focusY + 0.7 - 4.5 * arc, -front - 7 + 5.8 * arc), weight)
+    }
     if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
+    const jolt = 1 - smooth(run.time - me.stompAt, 0, 0.26)
+    if (!low) cam.position.y -= jolt * (0.36 + 0.085 * Math.sin(57 * run.time))
     cam.lookAt(look)
     if (!low) cam.rotateZ(-0.042 * r.lean)
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
-    cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst)
+    cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst + 6.5 * weight)
     if (model.fullView) {
       const weight = 1 - smooth(Math.abs(along), 14, 22)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)
       else cam.translateZ(Math.max(0, ((spread + 3) / Math.max(0.3, aspect)) * 0.77 - dist) * weight)
     }
+    const eye = cam.position
+    const bank = groundY(-eye.z, eye.x)
+    eye.y = Math.max(eye.y, bank + 1.35)
+    if (-eye.z >= iceCave.start - 1 && -eye.z <= iceCave.end + 1)
+      eye.y = Math.min(eye.y, bank + iceCave.clearance - 1.3)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
+  }
+
+  function wind(post: ReturnType<typeof vignette>, rider: Pose) {
+    const air = cliffWeight(rider)
+    post.u.speed.value = lowMotion
+      ? 0
+      : Math.max(rider.pose.tuck * 0.38 + (rider.boost > 0 ? 0.32 : 0), air * 0.48, rider.pose.stomp * 0.42)
+    post.u.rush.value = lowMotion ? 0 : Math.max(air * 0.79, rider.pose.stomp * 0.44)
+    post.u.gliding.value = 3
+    post.u.flow.value.set(0.5, 0.52)
+    post.u.travel.value = rider.s
+    post.u.glow.value = smooth(rider.pose.lift, 0.3, 2.5) * 0.28
+    post.u.powder.value = lowMotion ? 0 : rider.powder
   }
 
   function aimRescue(cam: T.PerspectiveCamera, aspect: number) {
@@ -246,7 +326,10 @@ export function meadow(
       const gap = Math.abs(left.s - right.s)
       const w = Math.abs(left.x - right.x)
       // Compose both real riders at one instant, with room above the throw.
-      const d = Math.max(7.6, w * 0.9 + 4, dy * 1.45 + 6, gap * 0.87 + 8)
+      const hand = slot === 0 && run.time - model.director.cliffFiveAt < 0.6
+      const d = hand
+        ? Math.max(4.8, w * 1.03 + 2, dy * 1.2 + 3.2, gap + 4.5)
+        : Math.max(7.6, w * 0.9 + 4, dy * 1.45 + 6, gap * 0.87 + 8)
       const y = (left.y + right.y) / 2
       // A rear portrait hides the second bib when one follows the other's
       // exact track. Come around the pair on the side that opens up the gap.
@@ -255,8 +338,9 @@ export function meadow(
       // On the longer decks both skiers can follow the same line at two
       // heights. Shoot from inside the piste, clear of the lamps and trees.
       const upper = left.upper >= 0 ? left : right.upper >= 0 ? right : undefined
-      const angle =
-        upper && dy > 4.5
+      const angle = hand
+        ? -0.18
+        : upper && dy > 4.5
           ? Math.atan2(-upper.offset, d)
           : side * (0.16 + 0.98 * aligned + 0.29 * smooth(gap, 15, 24))
       portrait.position.set(
@@ -315,7 +399,7 @@ export function meadow(
       world.sky.position.copy(viewBlue.position)
       scenery.grove.focus((me.x + pal.x) * 0.5, (me.z + pal.z) * 0.5)
       scenery.applyAtmosphere(viewBlue, model.progressS, t, low, postBlue)
-      postBlue.u.speed.value = postBlue.u.glow.value = postBlue.u.powder.value = 0
+      postBlue.u.rush.value = postBlue.u.speed.value = postBlue.u.glow.value = postBlue.u.powder.value = 0
       postBlue.u.travel.value = me.s
       renderer.setScissorTest(false)
       renderer.setViewport(0, 0, width, height)
@@ -342,10 +426,7 @@ export function meadow(
     world.sky.position.copy(viewBlue.position)
     scenery.grove.focus(rider.x, rider.z)
     scenery.applyAtmosphere(viewBlue, rider.s, t, low, postBlue)
-    postBlue.u.speed.value = low ? 0 : rider.pose.tuck * 0.38 + (rider.boost > 0 ? 0.32 : 0)
-    postBlue.u.glow.value = smooth(rider.pose.lift, 0.3, 2.5) * 0.28
-    postBlue.u.travel.value = rider.s
-    postBlue.u.powder.value = low ? 0 : rider.powder
+    wind(postBlue, rider)
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, halfW, height)
     renderer.setRenderTarget(postBlue.target)
@@ -365,10 +446,7 @@ export function meadow(
     world.sky.position.copy(viewOrange.position)
     scenery.grove.focus(pal.x, pal.z)
     scenery.applyAtmosphere(viewOrange, pal.s, t, low, postOrange)
-    postOrange.u.speed.value = low ? 0 : run.orange.tuck * 0.38 + (pal.boost > 0 ? 0.32 : 0)
-    postOrange.u.glow.value = smooth(run.orange.lift, 0.3, 2.5) * 0.28
-    postOrange.u.travel.value = pal.s
-    postOrange.u.powder.value = low ? 0 : pal.powder
+    wind(postOrange, pal)
     renderer.setViewport(0, 0, rightW, height)
     renderer.setRenderTarget(postOrange.target)
     renderer.render(scene, viewOrange)

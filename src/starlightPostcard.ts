@@ -22,11 +22,12 @@ export class StarlightPostcard {
   readonly paper = document.createElement('canvas')
   private taken = [false, false, false, false]
   private gateShot = false
+  private cliffShot = false
   ready = false
 
   reset() {
     this.taken.fill(false)
-    this.gateShot = this.ready = false
+    this.gateShot = this.cliffShot = this.ready = false
   }
 
   next(m: MeadowPlay) {
@@ -34,6 +35,13 @@ export class StarlightPostcard {
       s = m.progressS,
       d = m.director
     if (this.ready) return -1
+    // A late real high-five can replace a fallback shot, including
+    // a slingshot from an earlier act. Keep just the four canvases.
+    const contact = t - d.cliffFiveAt
+    if (!this.cliffShot && contact >= 0.24 && contact < 0.55) {
+      this.cliffShot = true
+      return 0
+    }
     // Choose the expression following the contact rather than the collision itself.
     const slap = t - d.mishapAt,
       pull = t - d.ropeAt

@@ -1,7 +1,7 @@
 import './style.css'
 import { activeInput, fieldControls, tuckHeld } from './fieldControls'
 import { album, Film, printCard, download } from './album'
-import { newMemories, Recorder, type GhostTape, encodeTape } from './memories'
+import { newMemories, Recorder, type GhostTape, encodeTape, isFieldStage } from './memories'
 import { winterFace } from './ending'
 import { gripFrames as g } from './grip'
 import { Run, paceScale, type Change } from './race'
@@ -304,7 +304,7 @@ function showAlbum() {
 }
 function playAsFriend(tape: GhostTape) {
   if (transition) return
-  if (tape.stage === 5) {
+  if (isFieldStage(tape.stage)) {
     enterField('title', 'starlight', tape)
     return
   }

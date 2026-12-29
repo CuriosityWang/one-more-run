@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, random, smooth } from './course'
+import { clamp, mix, random, smooth } from './course'
 import { Paint, tau, noise, type XYZ } from './paint'
 import type { MeadowPlay } from './meadowPlay'
 import {
@@ -13,6 +13,7 @@ import {
   skyHeight,
   skyOffset,
   skyways,
+  towerS,
   trackCenter
 } from './starlightCourse'
 
@@ -252,10 +253,13 @@ function owls(scene: T.Scene, mat: T.Material) {
     wing.oval(
       [1.33 + 0.067 * j, 0, j * 0.14 - 0.27],
       [0.61 - 0.05 * j, 0.066, 0.095],
-      j % 2 ? ice : snow,
+      j % 2 ? 0x6584ad : snow,
       [0, -0.33, 0]
     )
-  for (const sign of [-1, 1]) p.oval([sign * 0.152, 0.19, -0.762], [0.064, 0.082, 0.066], amber)
+  for (const sign of [-1, 1]) {
+    p.oval([sign * 0.152, 0.19, -0.762], [0.064, 0.082, 0.066], amber)
+  }
+  wing.oval([1.73, 0.022, -0.06], [0.25, 0.043, 0.087], 0xffd575)
   const birds = [-1, 1].map((side) => {
     const body = p.draw(mat),
       left = wing.draw(mat),
@@ -270,9 +274,17 @@ function owls(scene: T.Scene, mat: T.Material) {
     for (const { body, left, right, side } of birds) {
       body.visible = u > 0 && u < 1
       if (!body.visible) continue
-      const s = m.progressS + 7 + side * 2.47
-      const x = trackCenter(s) + side * (3.1 + 15 * (1 - Math.sin(u * Math.PI)))
-      body.position.set(x, baseHeight(s) + 3.1 + 10 * (1 - Math.sin(u * Math.PI)), -s)
+      const clock = Math.abs(m.director.owlS - towerS) < 24
+      const depart = clock ? smooth(u, 0, 0.255) : 1
+      const s = mix(towerS, m.progressS + 8 + side * 2.47, depart)
+      const spread = clock ? 4.35 + 11 * smooth(u, 0.53, 1) : 3.1 + 15 * (1 - Math.sin(u * Math.PI))
+      const x = mix(trackCenter(towerS) - 21.8 + side * 0.8, trackCenter(s) + side * spread, depart)
+      const level = clock
+        ? mix((m.xiao.y + m.chuan.y) / 2 + 1.3, baseHeight(s) + 6.2, smooth(u, 0.48, 1))
+        : baseHeight(s) + 3.1 + 10 * (1 - Math.sin(u * Math.PI))
+      const y = mix(baseHeight(towerS) + 21.3, level, depart)
+      body.position.set(x, y, -s)
+      body.scale.setScalar(clock ? 1.17 : 1)
       body.rotation.z = side * 0.35 * Math.cos(Math.PI * u)
       left.rotation.z = -(right.rotation.z = low ? 0.1 : 0.38 * Math.sin(m.run.time * 9))
     }

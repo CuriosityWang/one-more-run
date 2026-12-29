@@ -141,7 +141,7 @@ function viaduct() {
 const stackX = 2.18,
   stackY = 3.86,
   wheelR = 0.565
-function train() {
+export function locomotive() {
   const p = new Paint()
   p.box([0, 1.07, 0], [7.25, 0.44, 2.07], slate)
   p.box([0, 1.23, 0], [7.41, 0.12, 2.14], red)
@@ -168,6 +168,11 @@ function train() {
     p.box([-2.28, 2.05, 1.09 * side], [2.21, 0.078, 0.066], 0xffdf8f)
     p.box([0.48, 1.37, 1.024 * side], [4.9, 0.079, 0.129], gold)
   }
+  return p
+}
+
+function train() {
+  const p = locomotive()
   for (let j = 0; j < 3; j++) {
     const x = -8.18 - 8.82 * j
     p.box([x, 0.93, 0], [9.6, 0.33, 1.84], slate)
@@ -193,7 +198,7 @@ function train() {
   return p
 }
 
-function plume() {
+export function plume() {
   const count = 40
   const geometry = new T.PlaneGeometry(1, 1)
   const material = new T.ShaderMaterial({

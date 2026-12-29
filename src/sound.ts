@@ -754,6 +754,45 @@ export class Score {
       return
     }
     switch (event) {
+      case 'clock_toll':
+        this.duckBacking(0.57, 1.4)
+        // Slightly inharmonic partials keep the strike distinct from the ice bells.
+        for (const [hz, level, decay] of [
+          [98, 0.19, 4.7],
+          [196.6, 0.14, 3.9],
+          [233, 0.07, 2.65],
+          [391, 0.082, 2.25],
+          [589, 0.038, 1.52],
+          [1040, 0.032, 0.68]
+        ]) {
+          this.chime(hz, decay, level, 0, pan, 'sine')
+          this.chime(hz, decay * 0.7, level * 0.24, 0.43, -pan, 'sine')
+        }
+        this.scrape([1340, 178], 0.14, 0.2, 0, pan)
+        break
+      case 'air_spin':
+        this.scrape([3750, 510], 0.28, 0.2, 0, pan)
+        this.chime(weight > 1 ? 1760 : 1174.66, 0.34, 0.053, 0.045, pan, 'sine')
+        break
+      case 'big_stomp':
+        this.duckBacking(0.77, 0.29)
+        this.chime(58.3, 0.61, 0.31 * weight, 0, pan, 'sine')
+        this.chime(87.3, 0.23, 0.12 * weight, 0, 0, 'sine')
+        this.scrape([194, 2370], 0.48, 0.33 * weight, 0.025, pan)
+        this.chime(880, 0.69, 0.06, 0.032, pan, 'sine')
+        this.chime(1318.5, 0.8, 0.04, 0.046, -pan, 'sine')
+        break
+      case 'ice_fall':
+        this.scrape([1580, 360], 1.8, 0.108, 0.16, -0.21)
+        this.scrape([4100, 1080], 1.38, 0.064, 0.42, 0.43)
+        this.chime(587.33, 2.7, 0.047, 0.12, -0.2, 'sine')
+        this.chime(880, 2.2, 0.035, 0.17, 0.29, 'sine')
+        break
+      case 'ice_touch':
+        this.scrape([740, 2890], 0.53, 0.115, 0, pan)
+        this.chime(1174.66, 1.46, 0.054, 0.03, 0.45, 'sine')
+        this.chime(1760, 0.92, 0.031, 0.06, -0.35, 'sine')
+        break
       case 'winter_wave':
         this.scrape([1120, 330], 0.12, 0.14, 0, pan)
         this.chime(739.99, 0.43, 0.056, 0, pan, 'sine')

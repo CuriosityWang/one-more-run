@@ -105,7 +105,11 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     const p = f.pose,
       t = run.time
     const air = f.airborne ? Math.sin(Math.PI * clamp(p.airTime / p.airDuration, 0, 1)) : 0
-    const pitch = f.airborne ? p.pitch : Math.atan((c.height(f.s + 0.45) - c.height(f.s - 0.45)) / 0.9)
+    const pitch = f.overIce
+      ? 0.56 * p.pitch * smooth(p.airDuration - p.airTime, 0, 0.29)
+      : f.airborne
+        ? p.pitch
+        : Math.atan((c.height(f.s + 0.45) - c.height(f.s - 0.45)) / 0.9)
     const side = other.offset > f.offset ? 1 : -1
     const look =
       (0.12 + 0.57 * smooth(Math.sin(0.59 * t + (own ? 0 : 0.71)), 0.37, 0.95)) *
@@ -117,7 +121,8 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
   function aim(f: FieldSkier, aspect: number, low: boolean) {
     const s = full ? model.progressS : f.s
     const i = sector(s)
-    const d = season(i) === 1 ? s - c.shape(i).lip : -200
+    const ice = season(i) === 2
+    const d = ice ? s - c.shape(i).iceLip : season(i) === 1 ? s - c.shape(i).lip : -200
     const over = smooth(d, -14, 21) * (1 - smooth(d, 38, 82))
     const mid = full ? (a.x + b.x) * 0.5 : f.x
     const offset = full ? (a.offset + b.offset) * 0.5 : f.offset
@@ -126,16 +131,31 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     const close = full ? smooth(Math.abs(a.s - b.s), 1, 6) : 0
     const distance = (full ? 7.55 : 6.55) + 2.5 * close + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9
     const behind = s - distance
-    const cx = mid - distance * slope + over * (low ? 3.6 : 6.5)
-    const eye = Math.max(floor(behind, cx) - model.originY + 1.61, ref + 3.1 + distance * 0.072 + over * 4.4)
+    const cx = mid - distance * slope + over * (ice ? 2.2 : low ? 3.6 : 6.5)
+    const eye = Math.max(
+      floor(behind, cx) - model.originY + 1.61,
+      ref + 3.1 + distance * 0.072 + over * (ice ? 5.4 : 4.4)
+    )
     cam.position.set(cx, eye, model.origin - behind)
     const down = full ? (a.y + b.y) * 0.5 : f.y
     // Keep the horizon and both silhouettes in frame as the ground falls away.
     gaze.set(
       mix(mid + slope * 10, c.center(s + 10) + offset, 0.68),
-      down + 0.04 - 5.48 * over + (low ? 0 : 1.1 * model.meteorShower),
+      down + 0.04 - (ice ? 8.1 : 5.48) * over + (low ? 0 : 1.1 * model.meteorShower),
       model.origin - s - 10 + 8.2 * over
     )
+    if (ice && d > 0 && d < 126) {
+      // Aim between the body and its reflection until the skis meet.
+      // The apparent angle, rather than a fixed distance after takeoff,
+      // handles slow glides and an early release with the same camera.
+      const plane = c.mirrorHeight(s) - model.originY
+      const height = down - plane
+      const body = Math.atan2(eye - down - 0.9, distance)
+      const image = Math.atan2(eye + down + 0.9 - 2 * plane, distance)
+      const pitch = mix(body, image, 0.51)
+      const aim = eye - Math.tan(pitch) * (cam.position.z - gaze.z)
+      gaze.y = mix(gaze.y, aim, smooth(d, 6, 27) * smooth(height, 0, 4))
+    }
     cam.aspect = aspect
     cam.fov = 56 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : energy * 3.4 + 3.2 * f.pose.tuck + 3.6 * over)
     cam.lookAt(gaze)

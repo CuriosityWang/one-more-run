@@ -3,6 +3,8 @@ import type { FieldSkier } from './fieldSkier.ts'
 import type { GhostTape } from './memories.ts'
 import {
   finishLine,
+  starlightCliffs,
+  type StarlightCliff,
   breakaway,
   groundY,
   lakeIceAt,
@@ -31,10 +33,21 @@ function metres(a: number[], k: number, short = false) {
 }
 const offset = (a: number[], k: number) => (a[k + 2] - 128) / 5
 const packOffset = (x: number) => Math.round(x * 5) + 128
-const lift = (a: number[], k: number) => (a[k + 3] - 48) / 10
+const lift = (a: number[], k: number, stage: number) =>
+  stage === 6 ? (a[k + 3] - 20) / 4 : (a[k + 3] - 48) / 10
 
-export function readFieldTape(header: number, frames: number[]): GhostTape | undefined {
+// Validate old upper-lane and rescue marks against their own piste. In
+// particular a V6.1 recording can still be on glass at the new fourth lip.
+const previousLanes = [skyways[0], { start: 1092, end: 1278 }, skyways[2]]
+const previousIce = { start: 914, end: 1054 }
+
+export function readFieldTape(stage: 5 | 6, header: number, frames: number[]): GhostTape | undefined {
   const short = !(header & extended)
+  if (stage === 6 && short) return
+  const lanes = stage === 6 ? skyways : previousLanes
+  const bridge = stage === 6 ? breakaway : previousIce
+  const step = stage === 6 ? 8.5 : 6.5
+  const rope = stage === 6 ? 24 : 21
   const time = header & 0x3fff
   const finish = time / 100
   const count = Math.ceil(time / 10) + 1
@@ -52,28 +65,28 @@ export function readFieldTape(header: number, frames: number[]): GhostTape | und
   for (let k = 0; k < frames.length; k += stride) {
     const s = metres(frames, k, short),
       off = offset(frames, k),
-      h = lift(frames, k)
+      h = lift(frames, k, stage)
     const bits = frames[k + 5],
       mode = bits >> 4
     const rescue = mode === kind.rescue || previousMode === kind.rescue
     if (
       mode > kind.rescue ||
       s < last ||
-      s - last > (rescue ? 21 : 6.5) * (short ? stretch : 1) ||
+      s - last > (rescue ? rope : step) * (short ? stretch : 1) ||
       Math.abs(off) > 25 ||
-      h < -4.3 ||
-      h > 19.8 ||
+      h < (stage === 6 ? -5 : -4.3) ||
+      h > (stage === 6 ? 56 : 19.8) ||
       (mode !== kind.rescue && h < 0) ||
       (h > 0 && (mode === kind.ski || mode === kind.snowman || mode === kind.snowball)) ||
-      (mode === kind.rescue && (s < breakaway.start - 2 || s > breakaway.end + 140)) ||
-      (mode === kind.upper && !skyways.some((w) => s >= w.start - 0.02 && s <= w.end + 0.02)) ||
+      (mode === kind.rescue && (s < bridge.start - 2 || s > bridge.end + 140)) ||
+      (mode === kind.upper && !lanes.some((w) => s >= w.start - 0.02 && s <= w.end + 0.02)) ||
       (k > 0 && Math.abs(off - offset(frames, k - stride)) > (rescue ? 18 : 8))
     )
       return
     last = s
     previousMode = mode
   }
-  const tape: GhostTape = { stage: 5, finish, frames }
+  const tape: GhostTape = { stage, finish, frames }
   if (orange) tape.orange = true
   if (short) tape.shortCourse = true
   return tape
@@ -91,7 +104,7 @@ function append(frames: number[], f: FieldSkier, signals: number, s = f.s) {
     dist >> 8,
     dist & 255,
     packOffset(f.offset),
-    Math.round(altitude * 10) + 48,
+    clamp(Math.round(altitude * 4) + 20, 0, 255),
     (lean << 4) | tuck,
     (mode << 4) | signals
   )
@@ -119,7 +132,7 @@ export class TrailRecorder {
       const n = Math.ceil(cs / 10)
       if (this.frames.length > n * stride) this.frames.length = n * stride
       append(this.frames, f, this.pulses, finishLine)
-      this.tape = { stage: 5, finish: cs / 100, frames: this.frames }
+      this.tape = { stage: 6, finish: cs / 100, frames: this.frames }
       if (f.side === -1) this.tape.orange = true
       return
     }
@@ -140,6 +153,7 @@ export class TrailPartner {
   private readonly scale: number
   private sample = -1
   private readonly finalVy: number
+  private readonly flights: { cliff: StarlightCliff; start: number; end: number }[] = []
   anchor = false
   constructor(tape: GhostTape) {
     this.tape = tape
@@ -152,7 +166,29 @@ export class TrailPartner {
     const last = a.length - stride
     const earlier = last - 2 * stride
     const dt = this.duration - (earlier * this.scale) / (sampleRate * stride)
-    this.finalVy = (lift(a, last) - lift(a, earlier)) / dt - (9.81 * dt) / 2
+    this.finalVy = (lift(a, last, tape.stage) - lift(a, earlier, tape.stage)) / dt - (9.81 * dt) / 2
+
+    // Index five flight intervals once. Never retime a friend's line.
+    // Legacy paths gain a continuous arc over the new drops only.
+    let k = stride
+    const distance = (j: number) => metres(a, j, tape.shortCourse)
+    const time = (j: number) => (j * this.scale) / (stride * sampleRate)
+    const at = (s: number) => {
+      while (distance(k) < s) k += stride
+      const lo = distance(k - stride)
+      return time(k - stride + (stride * (s - lo)) / (distance(k) - lo))
+    }
+    for (const cliff of starlightCliffs) {
+      const lip = at(cliff.s)
+      if (tape.stage === 5) {
+        this.flights.push({ cliff, start: lip, end: at(cliff.s + cliff.span + 4) })
+      } else if (a[k + 5] >> 4 === kind.air) {
+        let start = k
+        while (start > 0 && a[start - 1] >> 4 === kind.air) start -= stride
+        while (k < last && a[k + 5] >> 4 === kind.air) k += stride
+        this.flights.push({ cliff, start: time(start), end: time(k) })
+      }
+    }
   }
   reset() {
     this.sample = -1
@@ -160,7 +196,7 @@ export class TrailPartner {
   }
 
   place(t: number, f: FieldSkier) {
-    const { shortCourse, frames: a } = this.tape
+    const { stage, shortCourse, frames: a } = this.tape
     const finish = this.duration
     const index = Math.min(Math.floor((t * sampleRate) / this.scale + 1e-7), a.length / stride - 2)
     const k = index * stride,
@@ -172,8 +208,10 @@ export class TrailPartner {
       s1 = metres(a, next, shortCourse)
     const x0 = offset(a, k),
       x1 = offset(a, next)
-    const y0 = groundY(s0, trackCenter(s0) + x0) + lift(a, k)
-    const y1 = groundY(s1, trackCenter(s1) + x1) + lift(a, next)
+    const h0 = lift(a, k, stage)
+    const h1 = lift(a, next, stage)
+    const y0 = groundY(s0, trackCenter(s0) + x0) + h0
+    const y1 = groundY(s1, trackCenter(s1) + x1) + h1
     const p = f.pose
     f.s = mix(s0, s1, u)
     f.offset = mix(x0, x1, u)
@@ -184,8 +222,13 @@ export class TrailPartner {
     const flags = a[(t >= finish ? next : k) + 5],
       pose = flags >> 4
     const elapsed = Math.max(0, t - finish)
-    const remaining = lift(a, next) + elapsed * (this.finalVy - (9.81 * elapsed) / 2)
-    const airborne = pose === kind.air && (t < finish || remaining > 0)
+    const remaining = h1 + elapsed * (this.finalVy - (9.81 * elapsed) / 2)
+    const flight = this.flights.find((segment) => t >= segment.start && t < segment.end)
+    const airborne = !!flight || (pose === kind.air && (t < finish || remaining > 0))
+    if (flight && !f.cliff) f.spins = f.spinSide = 0
+    if (!flight && f.cliff) f.landedAt = t
+    f.cliff = flight?.cliff
+    if (flight) f.cliffAt = flight.start
     f.state =
       pose === kind.snowball
         ? 'snowball'
@@ -215,6 +258,18 @@ export class TrailPartner {
     p.lateral = f.vx
     const ground = groundY(f.s, f.x)
     f.y = t >= finish ? ground + (airborne ? remaining : 0) : mix(y0, y1, u)
+    if (stage === 5 && flight) {
+      const c = flight.cliff
+      const duration = flight.end - flight.start
+      const v = (f.s - c.s) / (c.span + 4)
+      const far = c.s + c.span + 4
+      const source = groundY(c.s, trackCenter(c.s) + f.offset)
+      const target = groundY(far, trackCenter(far) + f.offset)
+      f.y = mix(source, target, v) + mix(h0, h1, u) + 4.905 * c.flight ** 2 * v * (1 - v)
+      f.vy = (target - source + 4.905 * c.flight ** 2 * (1 - 2 * v)) / duration
+      f.upper = -1
+      f.state = 'ski'
+    } else if (stage === 5 && t < finish) f.y = ground + mix(h0, h1, u)
     if (f.state !== 'rescue') f.y = Math.max(ground, f.y)
     f.ground = f.upper >= 0 ? f.y : ground
     p.lift = Math.max(0, f.y - ground)
@@ -223,8 +278,9 @@ export class TrailPartner {
         ? Math.atan2(y1 - y0, s1 - s0)
         : Math.atan2(this.finalVy - 9.81 * elapsed, Math.max(8, p.speed))
       : 0
-    p.airDuration = airborne ? 1 : 0
-    p.airTime = airborne ? 0.5 * smooth(p.lift, 0, 2) : 0
+    if (stage === 5 && flight) p.pitch = Math.atan2(f.vy, p.speed)
+    p.airDuration = flight ? flight.end - flight.start : airborne ? 1 : 0
+    p.airTime = flight ? t - flight.start : airborne ? 0.5 * smooth(p.lift, 0, 2) : 0
     this.anchor = !!(flags & gesture.anchor)
     const signals = index === this.sample ? 0 : flags & 15
     this.sample = index

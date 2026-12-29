@@ -2,21 +2,20 @@ import * as T from 'three'
 import { clamp, mix, smooth } from './course'
 import { noise, Paint, tau, type XYZ } from './paint'
 import { starlightSet } from './starlightSet'
-import { railPortal, steamTrain } from './railway'
+import { cliffViews } from './cliffViews'
+import { canyonRail } from './canyonRail'
 import type { MeadowPlay } from './meadowPlay'
 import {
   baseHeight,
   breakaway,
   aurora,
   lake,
-  railStart,
-  railEnd,
-  trainSteam,
   slopeOffsets,
   slopeStep,
-  railGrade,
   forestGate,
   skyways,
+  starlightCliffs,
+  iceCave,
   buildSceneryLayout,
   railHeight,
   courseLength,
@@ -32,9 +31,7 @@ const white = 0xfffafa,
   cream = 0xffedbc,
   amber = 0xffcb52,
   trim = 0x633c32,
-  wood = 0x6b3e2e,
-  oak = 0x9e583e,
-  stone = 0x947b70
+  wood = 0x6b3e2e
 
 function windowPane(p: Paint, x: number, y: number, z: number, w: number, h: number) {
   p.box([x, y, z], [w + 0.26, h + 0.26, 0.12], trim)
@@ -91,6 +88,20 @@ function clockMesh(mat: T.Material) {
     p.pole([0, 7.3, 3.24 * s], [1.1 * s, 8.0, 3.24 * s], 0.09, 0x393740)
     p.pole([0, 7.3, 3.24 * s], [-0.7 * s, 8.05, 3.24 * s], 0.1, 0x393740)
   }
+  for (const sign of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      const x = side * 2.59
+      p.box([x, 6.7, sign * 2.96], [0.24, 12.85, 0.18], 0xe4b98b)
+      p.box([x, 12.2, sign * 3.01], [0.78, 1.36, 0.13], amber)
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = (k * tau) / 12
+      p.box([1.51 * Math.cos(a), 7.3 + 1.51 * Math.sin(a), sign * 3.23], [0.23, 0.1, 0.07], trim, [0, 0, a])
+    }
+  }
+  p.pole([0, 20, 0], [0, 23.6, 0], 0.115, trim)
+  p.oval([0, 21.9, 0], [0.46, 0.46, 0.46], amber)
+  p.box([1.2, 23, 0], [2.3, 1.12, 0.1], 0xce3a24)
   p.add(new T.ConeGeometry(5.2, 7.4, 4).rotateY(Math.PI / 4).translate(0, 17.8, 0), 0x483735)
   p.add(new T.ConeGeometry(5.1, 7.2, 4).rotateY(Math.PI / 4).translate(0, 18.1, 0), white)
   return p.draw(mat)
@@ -167,13 +178,23 @@ function buildSlopeFloor(scene: T.Scene) {
   const cols = slopeOffsets.length
   const chunkRows = 40 // 100m per chunk
   for (let startS = -40; startS < courseLength + 40; startS += chunkRows * slopeStep) {
-    const g = new T.PlaneGeometry(1, 1, cols - 1, chunkRows)
+    const rows = Array.from({ length: chunkRows + 1 }, (_, i) => startS + i * slopeStep)
+    // Place a row exactly at each lip. Otherwise the last triangle of
+    // the approach clips across the vertical drop before the skis take off.
+    for (const cliff of starlightCliffs) {
+      for (let d = -1; d <= 6; d += 0.5) {
+        const s = cliff.s + d
+        if (s > startS && s < startS + chunkRows * slopeStep && !rows.includes(s)) rows.push(s)
+      }
+    }
+    rows.sort((a, b) => a - b)
+    const g = new T.PlaneGeometry(1, 1, cols - 1, rows.length - 1)
     const pos = g.getAttribute('position')
     const offset = new T.BufferAttribute(new Float32Array(pos.count), 1)
     const ice = new T.BufferAttribute(new Float32Array(pos.count), 1)
     const veil = new T.BufferAttribute(new Float32Array(pos.count), 1)
-    for (let r = 0; r <= chunkRows; r++) {
-      const s = startS + r * slopeStep
+    for (let r = 0; r < rows.length; r++) {
+      const s = rows[r]
       const cx = trackCenter(s)
       const au =
         smooth(s, aurora.start, aurora.start + 110) * (1 - smooth(s, aurora.end + 42, finishLine + 20))
@@ -199,8 +220,7 @@ function buildSlopeFloor(scene: T.Scene) {
     g.computeVertexNormals()
     scene.add(new T.Mesh(g, mat))
   }
-  scene.add(new T.Mesh(tunnelBank(-1, trainCrossing.emerge), mat))
-  scene.add(new T.Mesh(tunnelBank(1, trainCrossing.enter), mat))
+  scene.add(new T.Mesh(tunnelBank(), mat))
   return (t: number) => {
     mat.uniforms.time.value = t
   }
@@ -364,7 +384,7 @@ function buildDeerHerd(scene: T.Scene, mat: T.Material) {
 
 // A snowbank over each bore, joined to the real piste edge rather than
 // extending a box into the route as the snowfield bends back to the right.
-function tunnelBank(side: number, mouth: number) {
+function tunnelBank() {
   const rows = trainCrossing.tunnel + 16
   const snow = new T.PlaneGeometry(1, 1, 7, rows)
   const p = snow.getAttribute('position')
@@ -374,7 +394,7 @@ function tunnelBank(side: number, mouth: number) {
   snow.setAttribute('ice', zero)
   snow.setAttribute('aurora', zero)
   for (let i = 0; i <= rows; i++) {
-    const s = mouth + side * (i + 1.2)
+    const s = trainCrossing.emerge - (i + 1.2)
     const edge = trackCenter(s) + trackHalf(s)
     const x = Math.max(trainCrossing.x, edge + 4.5)
     const toe = Math.max(edge, x - 10)
@@ -383,7 +403,7 @@ function tunnelBank(side: number, mouth: number) {
     const rise = smooth(i, 0, 5)
     const drift = 0.65 * Math.sin(s * 0.35) + 0.44 * Math.cos(s * 0.65)
     const crest = h + 7.4 + drift
-    const row = (side > 0 ? rows - i : i) * 8
+    const row = i * 8
     const set = (j: number, u: number, y: number) => {
       offset.setX(row + j, u - trackCenter(s))
       p.setXYZ(row + j, u, mix(groundY(s, u) - 0.22, y, cover), -s)
@@ -401,78 +421,6 @@ function tunnelBank(side: number, mouth: number) {
   return snow
 }
 
-function buildCanyonCrossing(scene: T.Scene, mat: T.Material) {
-  // One sloped local frame for the track, both tunnel bores and every axle.
-  const { x, s: origin, emerge, enter, tunnel } = trainCrossing
-  const scale = Math.hypot(1, railGrade)
-  const along = (s: number) => (s - origin) * scale
-  const line = new T.Group()
-  line.position.set(x, railHeight(origin), -origin)
-  line.rotation.set(0, Math.PI / 2, -Math.atan(railGrade), 'YXZ')
-  scene.add(line)
-  const track = new Paint()
-  const mid = along((railStart + railEnd) / 2)
-  const length = (railEnd - railStart) * scale
-  track.box([mid, -0.44, 0], [length, 0.58, 4.08], stone)
-  track.box([mid, -0.074, 0], [length, 0.16, 4.12], white)
-  for (const side of [-1, 1]) track.box([mid, 0.14, side * 0.82], [length, 0.14, 0.12], oak)
-  for (let s = emerge + 4; s < enter; s += 12) {
-    const u = along(s)
-    track.pole([u + 1.8, -12, 0.92], [u, -0.3, 0.92], 0.91, stone, 0.75)
-    track.pole([u + 0.41, -3, 0.93], [u, -0.4, -1.7], 0.22, oak)
-  }
-
-  const shade = new Paint()
-  for (const side of [-1, 1]) {
-    const entrance = side < 0 ? emerge : enter
-    const mouth = along(entrance)
-    const depth = tunnel * scale
-    railPortal(track, side, mouth, depth)
-    track.box([mouth + (side * depth) / 2, 5.91, 0], [depth, 0.53, 6.85], white)
-    track.box([mouth + side * depth, 2, 0], [0.18, 6.4, 4.2], 0x1c293b)
-    // Thin layers of tunnel shadow let each carriage darken progressively
-    // as it enters. The last coach stays on its rails until fully inside.
-    for (let k = 0; k < 8; k++) {
-      const u = mouth + side * (0.6 + k * 0.5)
-      shade.add(new T.PlaneGeometry(4, 5.1).rotateY(Math.PI / 2).translate(u, 2.55, 0), 0x121b2b)
-    }
-  }
-  line.add(track.draw(mat))
-  const darkness = new T.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.48,
-    depthWrite: false,
-    side: T.DoubleSide
-  })
-  darkness.forceSinglePass = true
-  line.add(shade.draw(darkness))
-  const rolling = steamTrain(mat)
-  line.add(rolling.group)
-  const windows = Array.from({ length: 3 }, (_, i) => {
-    const p = new Paint()
-    for (const side of [-1, 1])
-      for (let j = 0; j < 6; j++)
-        p.box([-10.61 - 8.82 * i + j, 2.24, side * 1.226], [0.6, 0.62, 0.036], 0xffda66)
-    const lights = p.draw(mat)
-    rolling.group.add(lights)
-    return lights
-  })
-  return (m: MeadowPlay) => {
-    const s = m.engineS
-    const train = rolling.group
-    // The engine nose sits 3.8 m ahead, the rear coupling 30.6 m behind.
-    train.visible = s > emerge - 5 && s < enter + 35
-    if (!train.visible) return
-    rolling.move(m.run.time, along(s), undefined, m.director.trainLitAt >= 0, false)
-    const plume = trainSteam(s)
-    rolling.steam.visible = plume > 0
-    rolling.steam.material.uniforms.density.value = plume
-    const lit = m.director.trainLitAt
-    windows.forEach((lights, i) => (lights.visible = lit >= 0 && m.run.time >= lit + i * 0.21))
-  }
-}
-
 function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   // Overhead bunting strings (Act 1 & Act 3) + Warm hanging lantern wires across Aurora Corridor (Act 4) + Finish Arch (Act 5)
   const p = new Paint()
@@ -480,7 +428,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
 
   // Leave the high launch lanes clear of overhead strings.
   const colors = [0xe54635, 0xffc255, 0x397ea5, 0xfff2d3]
-  for (const s of [55, skyways[0].end + 8]) {
+  for (const s of [214]) {
     const cx = trackCenter(s),
       hw = trackHalf(s) + 1.5
     const yL = groundY(s, cx - hw) + 7.2,
@@ -499,7 +447,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   }
 
   // Overhead warm lantern strings across Act 4 Aurora Corridor
-  for (let s = aurora.start + 40; s <= aurora.end - 24; s += 46) {
+  for (let s = aurora.start + 45; s <= iceCave.start - 17; s += 46) {
     // Leave room for the wide shot above the skiers at the apex.
     const ceiling = s > skyways[2].start - 72 && s < skyways[2].end + 44 ? 26 : 8.5
     const cx = trackCenter(s),
@@ -644,8 +592,9 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
   const tickFloor = buildSlopeFloor(scene)
   const skyDome = buildSkyDome(scene)
   const tickDeer = buildDeerHerd(scene, mat)
-  const tickTrain = buildCanyonCrossing(scene, mat)
+  const tickTrain = canyonRail(scene, mat)
   const tickSet = starlightSet(scene, mat)
+  const vistas = cliffViews(scene, mat)
   const overheadLamps = buildLanternCorridor(scene, mat)
   const grove = buildForest(scene, layout.trees, treeAtlas)
 
@@ -656,6 +605,18 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
     m.rotation.y = h.yaw
     scene.add(m)
   }
+  // Lamps below the second cornice. Keep the roof ridges well under the
+  // shortest legal arc, including a jump from the lower side of the village.
+  const roofs = new T.Group()
+  for (let j = 0; j < 7; j++) {
+    const s = 451 + Math.floor(j / 2) * 11.2
+    const x = trackCenter(s) + (j % 2 ? -1 : 1) * (6.8 + Math.sin(2.4 * j) * 2.1)
+    const house = lodgeMesh(7.8, 7.4, 4.1, j % 2 ? 0x954f3c : 0xa66443, mat)
+    house.position.set(x, groundY(s, x), -s)
+    house.rotation.y = j % 2 ? 0.24 : -0.17
+    roofs.add(house)
+  }
+  scene.add(roofs)
   const snowTpl = snowmanMesh(mat)
   for (const sm of layout.snowmen) {
     const m = snowTpl.clone()
@@ -687,10 +648,12 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
     updateShared(model: MeadowPlay, low = false) {
       const t = model.run.time
       tickFloor(t)
+      roofs.visible = model.progressS > 211 && model.progressS < 558
       tickDeer(model)
       skyDome.material.uniforms.wonder.value = model.wonder
       tickSet(model, low)
-      tickTrain(model)
+      vistas(model, low)
+      tickTrain(model, low)
       grove.gather(model.chuan.z, model.xiao.z)
       for (let i = 0; i < balloons.length; i++) {
         const b = balloons[i]
@@ -711,7 +674,7 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
       const dusk = smooth(sHere, 770, 1215)
       const night =
         smooth(sHere, aurora.start - 60, aurora.start + 145) +
-        0.51 * smooth(sHere, lake.start, lake.start + 93) * (1 - smooth(sHere, lake.end - 126, lake.end))
+        0.51 * smooth(sHere, lake.start - 47, lake.start + 60) * (1 - smooth(sHere, lake.end - 126, lake.end))
       skyDome.visible = night > 0.01
       skyDome.position.copy(view.position)
       const u = skyDome.material.uniforms

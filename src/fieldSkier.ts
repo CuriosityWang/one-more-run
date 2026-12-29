@@ -1,4 +1,5 @@
 import type { Skier } from './race.ts'
+import type { StarlightCliff } from './starlightCourse.ts'
 
 export type RiderSide = 1 | -1
 export type FieldState = 'ski' | 'snowball' | 'snowman' | 'rescue'
@@ -19,6 +20,19 @@ export class FieldSkier {
   upper = -1
   flyingTo = -1
   slung = false
+  overIce = false
+  cliff?: StarlightCliff
+  cliffAt = -100
+  flightGravity = 0
+  landedAt = -100
+  stompAt = -100
+  stompPower = 0
+  stompS = 0
+  stompX = 0
+  spins = 0
+  spinAt = -100
+  spinSide = 0
+  turnAt = -100
   slingUntil = -1
   boost = 0
   impulse = 0

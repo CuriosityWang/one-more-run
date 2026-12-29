@@ -6,9 +6,10 @@ import { StarlightDirector } from './starlightDirector.ts'
 import { FieldSkier } from './fieldSkier.ts'
 import {
   actAt,
-  lake,
-  aurora,
-  canyonRoof,
+  starlightCliffs,
+  iceCave,
+  towerS,
+  type StarlightCliff,
   snowBarrier,
   slingLead,
   buildScenicLamps,
@@ -40,6 +41,11 @@ export type MeadowCue =
   | 'winter_carve'
   | 'winter_arch'
   | 'winter_ice'
+  | 'ice_fall'
+  | 'ice_touch'
+  | 'clock_toll'
+  | 'big_stomp'
+  | 'air_spin'
   | 'bell_ring'
   | 'ice_chime'
   | 'high_five'
@@ -309,11 +315,9 @@ export class MeadowPlay {
     return this.director.pushes
   }
   get engineS() {
-    const s = this.progressS
-    // The train joins without snapping back to the player on the whistle.
-    const start = this.director.trainS
-    const ride = start < 0 ? 0 : clamp(s - start, 0, 120)
-    return s + 21 + clamp((s - ride - (canyonRoof.start - 15)) * 0.14, -8, 18)
+    // Distance along the railway. The bend takes the locomotive across
+    // the skier's line just before the pair reaches the middle of the gorge.
+    return this.progressS + 24
   }
   private announce(text: string, seconds = 1.65) {
     this.banner = text
@@ -329,7 +333,8 @@ export class MeadowPlay {
   jumpToAct(i: number) {
     this.restart()
     this.completeRoute = i === 0
-    const s = [villageStart.s, lake.start + 15, lake.end + 10, aurora.start + 10, aurora.end - 5][i]
+    // Enter on the approach so a chapter jump never skips its main leap.
+    const s = i === 0 ? villageStart.s : starlightCliffs[i].s - 66
     this.place(this.chuan, s, -villageStart.offset)
     this.place(this.xiao, s, villageStart.offset)
     this.currentActName = actAt(s).name
@@ -355,7 +360,8 @@ export class MeadowPlay {
     const { chuan: a, xiao: b } = this
     const gap = a.s - b.s
     const side = b.offset > a.offset ? 1 : -1
-    const aim = clamp(a.offset + side * 5.7, -13, 13)
+    const jump = starlightCliffs.some((c) => a.s >= c.s - 39 && a.s < c.s + c.span)
+    const aim = clamp(a.offset + side * (jump ? 1.54 : 5.7), -13, 13)
     let steer = clamp((aim - b.offset) * 0.38, -1, 1)
     let tuck = input.tuck
     if (a.state === 'snowball') {
@@ -369,7 +375,7 @@ export class MeadowPlay {
       tuck = false
     } else if (Math.abs(input.steer) > 0.4 && this.ribbonActive) {
       // Match a held carve, or stay inside and give the faster outside ski an anchor.
-      const outside = input.steer * side < -0.55 && input.tuck
+      const outside = input.steer * side < -0.55 && input.tuck && !jump
       steer = outside ? side : input.steer
       if (outside) tuck = false
     } else if (this.charge > 0.4 || this.straightenAt >= 0) {
@@ -419,7 +425,12 @@ export class MeadowPlay {
   private teamwork(dt: number, first: PlayerInput, second: PlayerInput) {
     const { chuan: a, xiao: b } = this,
       t = this.run.time
-    if (!this.ribbonActive || !a.skiing || !b.skiing || this.progressS > finishLine - 30) {
+    // The anchor may cross the low canyon kicker before the 1.2 s
+    // release window closes. Honour the tension earned on the ground.
+    const held =
+      (a.skiing && a.slingUntil >= t - dt - 1e-8 && b.airborne) ||
+      (b.skiing && b.slingUntil >= t - dt - 1e-8 && a.airborne)
+    if (!this.ribbonActive || (!held && (!a.skiing || !b.skiing)) || this.progressS > finishLine - 30) {
       a.slingUntil = b.slingUntil = -1
       this.loaded = this.charge = this.tension = 0
       this.straightenAt = -1
@@ -454,21 +465,23 @@ export class MeadowPlay {
       this.tension = 0
       return
     }
-    if (t - this.closeAt <= pullWindow) {
+    if (!held && t - this.closeAt <= pullWindow) {
       this.primeSling(a, b, first, second)
       this.primeSling(b, a, second, first)
     }
     this.tension = +(Math.max(a.slingUntil, b.slingUntil) >= t)
     // Read input at the beginning of this step: a release on the last
     // visibly charged frame still belongs to that frame.
-    if (a.slingUntil >= t - dt - 1e-8) this.trySling(a, b, first, this.pendingBlue)
-    if (this.lastSling !== t && b.slingUntil >= t - dt - 1e-8) this.trySling(b, a, second, this.pendingOrange)
+    if (a.skiing && a.slingUntil >= t - dt - 1e-8) this.trySling(a, b, first, this.pendingBlue)
+    if (this.lastSling !== t && b.skiing && b.slingUntil >= t - dt - 1e-8)
+      this.trySling(b, a, second, this.pendingOrange)
   }
 
   private aurora() {
     const { director: d, chuan: a, xiao: b } = this
     const t = this.run.time
-    for (const skier of this.pair) if (skier !== this.recordingSkier) skier.pose.speed += 7.2
+    for (const skier of this.pair)
+      if (skier !== this.recordingSkier) skier.pose.speed = Math.min(39, skier.pose.speed + 7.2)
     d.burst(t, this.progressS, (a.x + b.x) * 0.5)
     for (const l of this.lamps)
       if (!l.lit && Math.hypot(l.s - d.burstS, l.x - d.burstX) <= 18) this.lightLamp(l, t, true)
@@ -506,12 +519,12 @@ export class MeadowPlay {
     f.slung = true
     f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
     if (f !== this.recordingSkier) {
+      f.pose.speed = Math.min(39, f.pose.speed + 5.5)
       this.launch(f, 7.36 + 8.8, true)
-      f.pose.speed += 5.5
     }
     if (anchor !== this.recordingSkier) {
       anchor.kick(3, t + 1.1)
-      anchor.pose.speed += 3
+      anchor.pose.speed = Math.min(39, anchor.pose.speed + 3)
       anchor.vx *= 0.2
     }
     anchor.lending = true
@@ -571,15 +584,22 @@ export class MeadowPlay {
       this.takeoff(f)
     } else if (air && !f.airborne) {
       f.pose.landing = 1
+      f.pose.spin = f.spinSide = 0
+      if (f.landedAt === t && f.pose.tuck > 0.5) {
+        f.stompAt = t
+        f.stompX = f.x
+        f.stompS = f.s
+      }
       f.slung = false
       f.flyingTo = -1
     }
+    if (f.cliff) this.turn(f, f.pose.lean)
     if (flags & gesture.throw) this.throwSnowball(f, this.player, t)
     if (flags & gesture.sling) {
       if (this.ribbonActive) this.sling(f, this.player)
       else f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
     }
-    if (flags & gesture.five && this.ribbonSpan < 8 && t - this.highFive.at > 1.3) this.five()
+    if (flags & gesture.five && !f.cliff && this.ribbonSpan < 8 && t - this.highFive.at > 1.3) this.five()
     if (f.upper >= 0 || f.flyingTo >= 0) this.sweepSky(f, this.player, oldS)
   }
 
@@ -624,21 +644,41 @@ export class MeadowPlay {
       }
     }
 
-    if (
-      this.trainAt < 0 &&
-      this.progressS < snowBarrier + 12 &&
-      Math.max(a.s, b.s) >= trainCrossing.s - 105
-    ) {
+    if (d.tollAt < 0 && this.progressS >= towerS - 19 && this.progressS < towerS + 15) {
+      d.tollAt = t
+      d.owlS = this.progressS
+      this.action('clock_toll', run, -0.64)
+    }
+    if (this.trainAt < 0 && this.progressS >= trainCrossing.s - 36 && this.progressS < trainCrossing.s + 20) {
       this.trainAt = t
       this.action('train', run)
     }
     if (a.airborne && b.airborne && this.ribbonSpan < 15) {
       d.highestPair = Math.max(d.highestPair, Math.min(a.pose.lift, b.pose.lift))
-      if (t - this.highFive.at > 2 && this.ribbonSpan < 4.5 && Math.min(a.pose.lift, b.pose.lift) > 1.2)
+      if (
+        a.cliff &&
+        a.cliff === b.cliff &&
+        d.cliffFiveId !== a.cliff.id &&
+        Math.abs(a.cliffAt - b.cliffAt) <= 0.95 &&
+        this.ribbonSpan < 5.5 &&
+        Math.min(a.pose.lift, b.pose.lift) > 7 &&
+        Math.min(a.pose.airTime, b.pose.airTime) >= 0.42
+      ) {
+        d.cliffFiveAt = t
+        d.cliffFiveId = a.cliff.id
+        d.add(0.12)
+        this.five()
+      } else if (
+        !a.cliff &&
+        !b.cliff &&
+        t - this.highFive.at > 2 &&
+        this.ribbonSpan < 4.5 &&
+        Math.min(a.pose.lift, b.pose.lift) > 1.2
+      )
         this.five()
     }
 
-    if (!this.shownTurn && t >= 3.6 && this.progressS < 106) {
+    if (!this.shownTurn && t >= 1.65 && this.progressS < 76) {
       this.shownTurn = true
       this.announce('一起压弯，变金就回正！', 1.97)
     } else if (!this.shownSling && this.approachingSkyway && !d.throws && t > this.bannerUntil) {
@@ -676,6 +716,10 @@ export class MeadowPlay {
     run.salute.orange.side = -run.salute.blue.side
     run.salute.blue.pose(waving ? t - this.highFive.at : -1, 0, waving)
     run.salute.orange.pose(waving ? t - this.highFive.at : -1, 0, waving)
+    if (t - d.cliffFiveAt < 1.3) {
+      // Look at each other, but leave the inside gloves free to meet.
+      run.salute.blue.lift = run.salute.orange.lift = 0
+    }
   }
 
   private five() {
@@ -699,10 +743,21 @@ export class MeadowPlay {
   }
 
   private launch(f: FieldSkier, vy: number, pop: boolean) {
-    const t = this.run.time,
-      a = f.pose
+    const a = f.pose
+    const next = starlightCliffs.find((c) => c.s >= f.s)
+    const ahead = next ? (next.s - f.s) / a.speed : Infinity
+    // The release can arrive before the actual crest. Solve a single
+    // trajectory now instead of restarting gravity when we cross the lip.
+    if (next && ahead <= 1.42) {
+      this.leap(f, next, f.s, false)
+      return
+    }
+    // A slingshot below the ice ceiling still gives forward speed.
+    if (f.s < iceCave.end && f.s + ((2 * vy) / gravity) * a.speed >= iceCave.start) vy = Math.min(vy, 10.8)
+    if (f.flyingTo < 0 && ahead < 3.5) vy = Math.min(vy, 0.5 * gravity * (ahead - 0.03))
     f.vy = vy
     f.charge = 0
+    f.spins = f.spinSide = 0
     a.pop = pop
     a.airTime = 0
     a.airDuration = tOfFlight(vy, Math.max(0, f.y - baseHeight(f.s)))
@@ -711,6 +766,70 @@ export class MeadowPlay {
     this.action('launch', this.run, f.side > 0 ? -0.32 : 0.32)
     this.takeoff(f)
   }
+
+  private leap(f: FieldSkier, cliff: StarlightCliff, from: number, pop: boolean) {
+    const a = f.pose
+    const continuing = f.airborne
+    const approach = Math.max(0, (cliff.s - from) / a.speed)
+    const flight = pop ? Math.min(cliff.maxFlight, cliff.flight * 1.15) : cliff.flight
+    const duration = flight + approach
+    const landing = (seconds: number) => cliff.s + Math.max(cliff.span + 4, a.speed * seconds)
+    const target = (s: number) => {
+      const edge = trackHalf(s) - 1.1
+      return groundY(s, trackCenter(s) + clamp(f.offset, -edge, edge))
+    }
+    const landS = landing(flight)
+    const dy = target(landS) - f.y
+    f.flightGravity = gravity
+    if (pop) {
+      // Time and landing position already fix a normal arc. For a pop
+      // also prescribe the apex and solve the single constant acceleration
+      // from the ascent and descent times; never add a second kick in air.
+      const normalTime = cliff.flight + approach
+      const normalVy = (target(landing(cliff.flight)) - f.y) / normalTime + (gravity * normalTime) / 2
+      const normalPeak = Math.max(0, normalVy) ** 2 / (2 * gravity)
+      const peak = normalPeak + mix(2.6, 3.7, (cliff.drop - 22) / 13)
+      f.flightGravity = 2 * ((Math.sqrt(peak) + Math.sqrt(peak - dy)) / duration) ** 2
+    }
+    // Carry slow skiers past the far lip; never add the terrain's
+    // vertical displacement to the airborne pose.
+    a.speed = (landS - from) / duration
+    f.vy = dy / duration + 0.5 * f.flightGravity * duration
+    f.cliff = cliff
+    f.cliffAt = this.run.time
+    f.charge = f.spins = f.spinSide = 0
+    f.slung = false
+    f.upper = f.flyingTo = -1
+    a.pop = pop
+    a.airDuration = duration
+    a.airTime = a.stomp = a.spin = 0
+    a.launchS = from
+    if (!continuing) {
+      this.action('launch', this.run, -f.side * 0.32)
+      this.takeoff(f)
+    }
+  }
+
+  private turn(f: FieldSkier, steer: number) {
+    const a = f.pose
+    // Commit to one complete turn at a time. Neutral skis for the last
+    // quarter second, even if the button stays held throughout the flight.
+    const period = Math.min(1.08, (a.airDuration - 0.32) * 0.5)
+    if (!f.spinSide && f.spins < 2 && Math.abs(steer) > 0.32 && a.airDuration - a.airTime >= period + 0.25) {
+      f.spinSide = Math.sign(steer)
+      f.spinAt = a.airTime
+    }
+    if (!f.spinSide) return
+    const u = (a.airTime - f.spinAt) / period
+    a.spin = f.spinSide * Math.PI * 2 * smooth(u, 0, 1)
+    if (u >= 1) {
+      a.spin = f.spinSide = 0
+      f.spins++
+      f.turnAt = this.run.time
+      this.action('air_spin', this.run, -0.5 * f.side, f.spins)
+    }
+  }
+
   private takeoff(f: FieldSkier) {
     const t = this.run.time
     if (f.side > 0) this.lastLaunchBlue = t
@@ -721,7 +840,7 @@ export class MeadowPlay {
       this.syncedJumps++
       this.director.add(0.036)
       this.director.train(this.progressS)
-      this.five()
+      if (!f.cliff) this.five()
     }
   }
 
@@ -774,6 +893,8 @@ export class MeadowPlay {
       a.lean = damp(a.lean, 0.46 * f.side * (1 - u), 6, dt)
     } else {
       const tuck = input.tuck
+      const release =
+        pulse.jump && starlightCliffs.find((c) => c.s >= oldS && c.s - oldS <= a.speed * 0.22 + 1e-8)
       const charge = f.charge
       f.charge = tuck && !f.airborne ? f.charge + dt : 0
       a.tuck = damp(a.tuck, +tuck, f.airborne ? 6 : 9, dt)
@@ -806,17 +927,30 @@ export class MeadowPlay {
       const gold = pad ? 5.5 : gate || f.boost > 0 ? 4.8 : 0
       const impulse = t < f.impulseUntil ? f.impulse : 0
       const burst = t - d.burstAt <= 1.8 ? 7.2 : 0
-      const base = 19.9 + 5.5 * a.tuck + paired + 1.7 * f.ice + 2.1 * smooth(a.stomp, 0.31, 1.21)
+      const ridge = smooth(f.s, 8, 64) * (1 - smooth(f.s, 92, 161))
+      const approach = Math.max(
+        smooth(f.s, 392, 420) * (1 - smooth(f.s, 432, 479)),
+        smooth(f.s, 1213, 1243) * (1 - smooth(f.s, 1252, 1302))
+      )
+      const stomp =
+        t - f.stompAt < 2
+          ? f.stompPower * (1 - smooth(t - f.stompAt, 0, 2))
+          : 2.1 * smooth(a.stomp, 0.31, 1.21)
+      const base = 19.9 + 5.5 * a.tuck + paired + 1.7 * f.ice + stomp + ridge * (6.2 - 3.2 * a.tuck)
       // Keep the slower skier in control: the tow adds speed, never position.
       const letThrough = mate.towing || mate.wrapped ? 3.5 * smooth(-behind, 12, 34) : 0
       // A recording cannot slow down for the guest. Leave the first
       // 2.5 metres free to cross sides, then balance the 5.5 m/s tuck
       // advantage before the pair reach the end of the ribbon.
-      const follow = this.replay ? clamp((behind - clamp(behind, -2.5, 2.5)) * 1.5, -7.2, 8) : 0
-      const target = base + tow + gold + Math.max(impulse, burst) - letThrough + follow
+      const follow = this.replay ? clamp((behind - clamp(behind, -2.5, 2.5)) * 2.45, -13, 14) : 0
+      const target = Math.max(
+        base + tow + gold + Math.max(impulse, burst) - letThrough + follow,
+        30.2 * approach
+      )
       if (!f.airborne) {
         a.speed = damp(a.speed, mix(target, 21.74, brake), 3.8, dt)
         if (this.soloAssist && f === this.xiao) a.speed += clamp(behind, -7, 7) * dt * 2.75
+        a.speed = Math.min(39, a.speed)
         const slide = 1 - smooth(t - f.lastBump, 0.43, 1.05)
         const traction = 8.5 * (1 - 0.62 * f.ice) * (1 - 0.91 * slide)
         f.vx = damp(f.vx, axis * carveSpeed * (1 - brake), traction, dt)
@@ -831,12 +965,13 @@ export class MeadowPlay {
           f.offset += bend
           f.vx += clamp((lane - f.offset) * 13, -20, 20) * dt
         }
-        if (pulse.jump && charge >= 0.18 && brake === 0 && f.upper < 0) this.launch(f, 6.8, true)
+        if (release) this.leap(f, release, oldS, true)
+        else if (pulse.jump && charge >= 0.18 && brake === 0 && f.upper < 0) this.launch(f, 6.8, true)
       } else {
         const aim = f.flyingTo < 0 ? 0 : clamp((skyOffset(f.flyingTo, f.s + 8) - f.offset) * 2.7, -16, 16)
         f.vx = damp(f.vx, aim + axis * (f.flyingTo < 0 ? 3.6 : 1.65), 6, dt)
         if (pulse.press || Math.abs(axis) > 0.4) a.trick = damp(a.trick, 1, 7, dt)
-        a.spin += axis * 4.7 * dt
+        if (!f.cliff) a.spin += axis * 4.7 * dt
       }
       let limit =
         f.upper >= 0 || (f.flyingTo >= 0 && a.lift > 6) ? Math.max(21, trackHalf(f.s)) : trackHalf(f.s) - 1.1
@@ -876,6 +1011,14 @@ export class MeadowPlay {
       10,
       dt
     )
+    if (!f.cliff) {
+      for (const c of starlightCliffs) {
+        if (oldS > c.s || f.s < c.s) continue
+        if (f.wrapped) this.free(f, false)
+        this.leap(f, c, oldS, pulse.jump && !f.airborne)
+        break
+      }
+    }
     if (f.skiing) {
       if (oldS < snowBarrier - 3 && f.s >= snowBarrier - 3 && Math.abs(f.offset) < 8 && d.trainLitAt < 0)
         this.launch(f, 5.3, false)
@@ -907,13 +1050,15 @@ export class MeadowPlay {
       }
     }
     if (f.airborne) {
-      // Gravity in the fall-line frame. Base height excludes the short
-      // kickers: their drop never inflates a jump or clips the ski tails.
+      // A cliff arc is already solved in world space. Never add the
+      // vertical step a second time when the ground falls away.
       const prevY = f.y
-      const baseDelta = baseHeight(f.s) - baseHeight(oldS)
-      f.y += baseDelta + dt * (f.vy - 0.5 * gravity * dt)
-      f.vy -= gravity * dt
+      const baseDelta = f.cliff ? 0 : baseHeight(f.s) - baseHeight(oldS)
+      const acceleration = f.cliff ? f.flightGravity : gravity
+      f.y += baseDelta + dt * (f.vy - 0.5 * acceleration * dt)
+      f.vy -= acceleration * dt
       a.airTime += dt
+      if (f.cliff) this.turn(f, axis)
       a.pitch = Math.atan2(f.vy + baseDelta / dt, Math.max(a.speed, 6))
       f.ground = gy
       if (f.flyingTo >= 0) {
@@ -928,22 +1073,32 @@ export class MeadowPlay {
           }
         }
       }
-      // A rising ski can meet the steeper face of the next kicker. Keep it
-      // on top of the snow until the ballistic arc clears that face.
-      if (f.vy > 0 && f.y < gy) f.y = gy
-      a.lift = Math.max(0, f.y - gy)
-      if (f.y <= f.ground && f.vy <= 0) {
+      const landed = f.cliff ? a.airTime + 1e-8 >= a.airDuration : f.y <= f.ground && f.vy <= 0
+      f.y = Math.max(f.y, gy)
+      a.lift = f.y - gy
+      if (landed) {
+        const big = f.cliff && a.airTime >= 1.6
+        if (f.cliff) f.landedAt = t
+        f.cliff = undefined
         f.slung = false
         f.flyingTo = -1
         f.y = f.ground
         f.vy = 0
         a.landing = 1
         a.airDuration = a.airTime = a.trick = a.spin = a.pitch = 0
-        if (input.tuck) {
+        if (input.tuck && big) {
+          f.stompAt = t
+          f.stompX = f.x
+          f.stompS = f.s
+          f.stompPower = f.spins ? 8 : 6.5
+          a.speed = Math.min(39, a.speed + f.stompPower)
+          a.stomp = 2
+          this.action('big_stomp', this.run, -f.side * 0.32, f.spins ? 1 : 0.8)
+        } else if (input.tuck) {
           a.stomp = 1.4
-          this.action('stomp', this.run, f.side > 0 ? -0.32 : 0.32)
+          this.action('stomp', this.run, -f.side * 0.32)
         }
-        this.action('land', this.run, f.side > 0 ? -0.32 : 0.32)
+        this.action('land', this.run, -f.side * 0.32)
       }
     }
     if (!f.airborne) {
@@ -1005,7 +1160,7 @@ export class MeadowPlay {
           this.free(f, true)
           if (mate !== this.recordingSkier) {
             mate.kick(5, t + 1.2)
-            mate.pose.speed += 5
+            mate.pose.speed = Math.min(39, mate.pose.speed + 5)
           }
         }
       }
@@ -1045,7 +1200,7 @@ export class MeadowPlay {
       ball.active = true
       ball.s += dt * ball.speed
       ball.angle += (dt * ball.speed) / 1.6
-      if (ball.s > ball.start + 95) {
+      if (ball.s > skyways[0].start - slingLead - 3) {
         ball.consumed = true
         continue
       }

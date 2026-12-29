@@ -2,6 +2,7 @@ import {
   decodeTape,
   encodeTape,
   maxTapeLength,
+  isFieldStage,
   moves,
   sharedMoment,
   type GhostTape,
@@ -396,7 +397,7 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
   }
   function invitation(code: string, starlight = false) {
     const tape = decodeTape(code, lengths)
-    if (!tape || (starlight && tape.stage !== 5)) {
+    if (!tape || (starlight && !isFieldStage(tape.stage))) {
       const settings = el('settings') as HTMLDetailsElement
       settings.open = true
       el('mail-error').textContent = code.includes('.')
@@ -406,7 +407,7 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
       return
     }
     el('mail-error').hidden = true
-    if (tape.stage === 5) {
+    if (isFieldStage(tape.stage)) {
       ;(el('settings') as HTMLDetailsElement).open = false
       play(tape)
       return

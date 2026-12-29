@@ -7,7 +7,8 @@ import {
   finishLine,
   aurora,
   trainSteam,
-  snowBarrier,
+  railPose,
+  baseHeight,
   lake,
   groundY,
   starGates,
@@ -15,7 +16,7 @@ import {
   skyways,
   skyOffset,
   skyHeight,
-  railHeight,
+  bendEnd,
   trainCrossing,
   type LampKind
 } from './starlightCourse'
@@ -202,6 +203,53 @@ function buildLampPair(kind: LampKind, mat: T.Material) {
   return { root, dim, lit }
 }
 
+// Reuse two geometry strips for the entire run. Each ring stays at
+// its actual binding contact, following the downslope under the snow.
+function landingRing(scene: T.Scene, side: number) {
+  const segments = 72
+  const mesh = new T.Mesh(
+    new T.PlaneGeometry(1, 1, segments, 1),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+      uniforms: { life: { value: 0 }, side: { value: side } },
+      vertexShader: `varying vec2 v; void main(){
+        v=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader: `varying vec2 v; uniform float life,side;
+      void main(){
+        float line=sin(v.y*3.14159265);
+        float arc=sin(v.x*12.566+side+life*1.7);
+        vec3 c=mix(vec3(.05,.58,1.),vec3(1.,.64,.09),smoothstep(-.35,.35,arc));
+        c=mix(c,vec3(.96,.99,1.),smoothstep(.61,.94,v.y));
+        gl_FragColor=vec4(c,line*line*(1.-life)*.9);
+      }`
+    })
+  )
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  const p = mesh.geometry.getAttribute('position')
+  return (f: FieldSkier, t: number, reduced: boolean) => {
+    const life = (t - f.stompAt) / 0.57
+    mesh.visible = life < 1
+    if (!mesh.visible) return
+    mesh.material.uniforms.life.value = life
+    const radius = 0.6 + (reduced ? 5.6 : 10.4) * (1 - (1 - life) ** 2)
+    for (let i = 0; i <= segments; i++) {
+      const phi = (tau * i) / segments
+      for (let k = 0; k < 2; k++) {
+        const size = radius + k * (0.6 + 1.4 * life)
+        const x = f.stompX + size * Math.cos(phi)
+        const s = f.stompS + size * Math.sin(phi)
+        p.setXYZ(i + k * (segments + 1), x, groundY(s, x) + 0.086 + 0.12 * (1 - k), -s)
+      }
+    }
+    p.needsUpdate = true
+  }
+}
+
 export function buildInteractiveVisuals(
   scene: T.Scene,
   mat: T.Material,
@@ -278,6 +326,68 @@ export function buildInteractiveVisuals(
   scene.add(peltMesh)
   const dummy = new T.Object3D()
 
+  // One pool of camera-facing streaks. Width is in world space with
+  // a small screen-space minimum for the more distant fireworks.
+  const rays = new T.InstancedBufferGeometry()
+  rays.setAttribute('position', new T.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
+  rays.setIndex([0, 1, 2, 2, 1, 3])
+  const head = new T.InstancedBufferAttribute(new Float32Array(420 * 3), 3)
+  const velocity = new T.InstancedBufferAttribute(new Float32Array(420 * 3), 3)
+  const tint = new T.InstancedBufferAttribute(new Float32Array(420 * 4), 4)
+  rays.setAttribute('head', head)
+  rays.setAttribute('velocity', velocity)
+  rays.setAttribute('tint', tint)
+  const streaks = new T.Mesh(
+    rays,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+      uniforms: { px: { value: 720 } },
+      vertexShader: `
+    attribute vec3 head,velocity; attribute vec4 tint; varying vec4 glow; varying vec2 uv0;
+    uniform float px;
+    void main(){
+      vec3 tail=mat3(viewMatrix)*velocity;
+      vec3 eye=(viewMatrix*vec4(head,1.)).xyz;
+      float fade=smoothstep(1.,4.,-eye.z);
+      float w=max(.044,-eye.z*2.5/px);
+      vec2 normal=vec2(tail.y,-tail.x)/max(.001,length(tail.xy));
+      eye-=tail*(1.-position.x);
+      eye.xy+=normal*(w*position.y*(.3+.7*position.x));
+      gl_Position=projectionMatrix*vec4(eye,1.);
+      uv0=position.xy;glow=vec4(tint.rgb,tint.a*fade);
+    }`,
+      fragmentShader: `
+    varying vec2 uv0;varying vec4 glow;
+    void main(){
+      float edge=1.-smoothstep(.0,1.,abs(uv0.y));
+      float core=pow(uv0.x,6.)*edge;
+      gl_FragColor=vec4(mix(glow.rgb,vec3(1.,.98,.86),.8*core),glow.a*edge*uv0.x);
+    }`
+    })
+  )
+  streaks.frustumCulled = false
+  scene.add(streaks)
+  let rayCount = 0
+  const ray = (
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    r: number,
+    g: number,
+    b: number,
+    alpha: number
+  ) => {
+    head.setXYZ(rayCount, x, y, z)
+    velocity.setXYZ(rayCount, dx, dy, dz)
+    tint.setXYZW(rayCount++, r, g, b, alpha)
+  }
+
   // 4. Unified Additive Glows + Sparkles + Fireworks + Snow Spray!
   const MAX_GLOW = 832
   const glowGeo = new T.BufferGeometry()
@@ -347,9 +457,12 @@ export function buildInteractiveVisuals(
   const dustSeeds = Array.from({ length: MAX_DUST }, () => [rand(), rand(), rand(), rand()])
 
   const updateRibbon = buildPartnerRibbon(scene)
+  const rings = model.pair.map((f) => landingRing(scene, f.side))
 
   return (height: number, reduced: boolean) => {
     const t = model.run.time
+    rayCount = 0
+    streaks.material.uniforms.px.value = height
     const az = model.chuan.z,
       bz = model.xiao.z
     glowMat.uniforms.px.value = height
@@ -357,9 +470,14 @@ export function buildInteractiveVisuals(
 
     // Two soft pulses over the approach, a solid gold line when a
     // release will actually launch a skier. No additional HUD.
-    const hint =
+    const clap = 1 - smooth(t - model.director.cliffFiveAt, 0.18, 1.1)
+    const hint = Math.max(
+      clap,
       model.tension || (model.approachingSkyway ? (reduced ? 0.78 : 0.63 + 0.37 * Math.sin(t * 6.7)) : 0)
-    updateRibbon(model, model.tension, model.director.slingAt, hint)
+    )
+    updateRibbon(model, Math.max(model.tension, clap), model.director.slingAt, hint)
+    rings[0](model.chuan, t, reduced)
+    rings[1](model.xiao, t, reduced)
 
     // Update scenic lamps.
     let k = 0
@@ -380,7 +498,7 @@ export function buildInteractiveVisuals(
           1,
           0.63,
           0.1,
-          (1.25 + model.tension * 0.52) * hint
+          (1.25 + model.tension * 0.52) * hint * (1 - 0.8 * clap)
         )
       }
     }
@@ -443,18 +561,25 @@ export function buildInteractiveVisuals(
     const hfAge = t - model.highFive.at
     if (hfAge >= 0 && hfAge < 1.25) {
       const u = clamp(hfAge / 1.25, 0, 1)
-      for (let i = 0; i < 24; i++) {
+      const contact = model.highFive
+      const midX = mix(contact.x, (model.chuan.x + model.xiao.x) / 2, 0.8)
+      const midY = mix(contact.y, (model.chuan.y + model.xiao.y) / 2 + 1.5, 0.8)
+      const midZ = mix(contact.z, (az + bz) / 2, 0.82)
+      for (let i = 0; i < (clap && !reduced ? 56 : 19); i++) {
         const [a, b, c] = seeds[i]
-        const rad = (1.2 + 7.2 * u) * (0.4 + 0.6 * a)
-        addGlow(
-          model.highFive.x + Math.cos(b * tau) * rad,
-          model.highFive.y + Math.sin(c * Math.PI) * rad - 2 * u * u,
-          model.highFive.z + Math.sin(b * tau) * rad,
-          i % 2 ? 0.42 : 1,
-          i % 2 ? 0.86 : 0.7,
-          i % 2 ? 1 : 0.3,
-          1.37 * (1 - u)
-        )
+        const rad = (0.48 + (reduced ? 3 : 8) * (1 - (1 - u) ** 3)) * (0.51 + 0.49 * a)
+        const dx = Math.cos(tau * b),
+          dy = Math.sin(tau * b),
+          dz = 1.5 * (c - 0.5)
+        const x = midX + dx * rad,
+          y = midY + dy * rad - 2 * u * u,
+          z = midZ + dz * rad
+        const blue = i % 3 === 1
+        const r = blue ? 0.29 : 1,
+          g = blue ? 0.85 : 0.67,
+          h = blue ? 1 : 0.18
+        addGlow(x, y, z, r, g, h, 0.38 * (1 - u))
+        ray(x, y, z, dx * 0.55, dy * 0.55, dz * 0.55, r, g, h, 0.99 * (1 - u))
       }
     }
 
@@ -495,30 +620,92 @@ export function buildInteractiveVisuals(
         }
       }
     }
-    const clear = t - d.trainLitAt
-    if (clear < 1.52) {
-      for (let j = 0; j < 117; j++) {
-        const [a, b, c, e] = seeds[j]
-        const x = trackCenter(snowBarrier) + (b - 0.5) * (12 + 23 * clear)
-        const y = groundY(snowBarrier, x) + a * (1 + Math.sin(clear * 2) * 10)
-        addGlow(x, y, -snowBarrier + e * clear * 4, 1, 0.67 + 0.28 * c, 0.16, 1.6 * (1 - clear / 1.52))
+    for (const f of model.pair) {
+      const age = (t - f.turnAt) / 0.46
+      if (age >= 1) continue
+      for (let j = 0; j < (reduced ? 6 : 26); j++) {
+        const [a, b, c] = seeds[j]
+        const radius = (1 + age * 2.5) * (0.72 + 0.28 * a)
+        addGlow(
+          f.x + radius * Math.cos(b * tau),
+          f.y + 0.24 + c * 1.78 - age * 0.71,
+          f.z + Math.sin(b * tau) * radius + age * 4,
+          1,
+          0.76,
+          0.15,
+          0.57 * (1 - age)
+        )
       }
     }
-    const s = model.engineS
-    const plume = trainSteam(s)
-    if (model.progressS > d.trainS && model.progressS - d.trainS < 120 && plume > 0) {
-      for (let j = 0; j < 64; j++) {
-        const [a, b, c] = seeds[j],
-          age = (a + t * 1.5) % 1
+    const u = model.engineS
+    const crossing = smooth(u, bendEnd - 34, bendEnd - 12) * (1 - smooth(u, bendEnd + 11, bendEnd + 48))
+    const lit = d.trainLitAt >= 0
+    if (crossing > 0) {
+      const smoke = railPose(u + 2.18)
+      const plume = trainSteam(u)
+      for (let j = 0; j < (lit && !reduced ? 128 : 54); j++) {
+        const [a, b, c, e] = seeds[j],
+          age = (a + t * 0.79) % 1
+        const rise = age * (lit ? 32 : 18) * (1 - 0.24 * c)
         addGlow(
-          trainCrossing.x + (b - 0.5) * age * 9,
-          railHeight(s) + 3.9 + 5 * age * c,
-          -s + age * 15,
+          smoke.x + (b - 0.16) * age * (lit ? 27 : 13),
+          smoke.y + 3.85 + rise,
+          -smoke.s + (e - 0.46) * age * 13,
           1,
-          0.69,
-          0.2,
-          (1 - age) * 2.3 * plume
+          0.56 + 0.33 * b,
+          0.19,
+          (1 - age) * 3.7 * plume * crossing
         )
+      }
+    }
+    if (lit && model.progressS >= 1224 && model.progressS < 1373) {
+      const y = baseHeight(trainCrossing.s) + 28
+      for (let j = 0; j < (reduced ? 30 : 128); j++) {
+        const [a, b, c, e] = seeds[j],
+          age = (a + t * 0.47) % 1
+        const x = trackCenter(trainCrossing.s) + (b - 0.5) * 54,
+          h = y + 12 * e - 25 * age * age,
+          z = -trainCrossing.s + (c - 0.61) * 49
+        ray(x, h, z, 0, -0.6 - 1.7 * age, 0.28, 1, 0.73, 0.17, 0.82 * Math.sin(Math.PI * age))
+        addGlow(x, h, z, 1, 0.61 + b * 0.28, 0.19, 1.45 * Math.sin(Math.PI * age))
+      }
+    }
+    if (model.progressS > 1888 && model.progressS < 2047) {
+      for (let j = 0; j < 5; j++) {
+        const age = (t * 0.52 + 0.2 * j) % 1
+        const s = 1965 + j * 13
+        const x = trackCenter(s) + (j % 2 ? 1 : -1) * (15 + j * 1.8)
+        const y = baseHeight(s) + 17 + 4.8 * (j % 3)
+        const u = 1 - (1 - age) ** 3
+        const red = j % 3 === 2 ? 0.19 : 1,
+          green = j % 3 === 0 ? 0.46 : 0.89,
+          blue = j % 3 === 1 ? 0.16 : 1
+        const count = reduced ? 18 : 54
+        for (let k = 0; k < count; k++) {
+          const [a, b, c] = seeds[k + j * 9]
+          const rad = u * (7 + a * 7)
+          const theta = tau * (k / count + b * 0.007)
+          const dx = Math.cos(theta),
+            dy = Math.sin(theta),
+            dz = c - 0.5
+          const X = x + dx * rad,
+            Y = y + dy * rad - 7 * age ** 2,
+            Z = -s + dz * rad
+          const brightness = (1 - smooth(age, 0.34, 1)) * smooth(age, 0.02, 0.14)
+          ray(
+            X,
+            Y,
+            Z,
+            dx * rad * 0.57,
+            dy * rad * 0.57 - 3.8 * age,
+            dz * rad * 0.57,
+            red,
+            green,
+            blue,
+            brightness
+          )
+          addGlow(X, Y, Z, red, green, blue, 3.8 * brightness)
+        }
       }
     }
     if (model.progressS > aurora.end) {
@@ -592,6 +779,17 @@ export function buildInteractiveVisuals(
       }
     }
     for (const at of model.pair) {
+      const impact = (t - at.stompAt) / 0.52
+      if (impact < 1) {
+        for (let i = 0; i < (reduced ? 24 : 96) && dn < MAX_DUST; i++) {
+          const [a, b, c, d] = dustSeeds[i + (at.side > 0 ? 0 : 100)]
+          const radius = (0.44 + 0.56 * a) * (0.6 + impact * 14)
+          const x = at.stompX + Math.cos(tau * b) * radius
+          const s = at.stompS + Math.sin(tau * b) * radius + impact * 4
+          dPos.setXYZ(dn, x, groundY(s, x) + 0.14 + impact * (1 - impact) * c * 8, -s)
+          dSz.setX(dn++, (0.093 + 0.3 * d) * (1 - impact))
+        }
+      }
       const burst = t - at.freeAt
       if (burst < 0.55) {
         for (let j = 0; j < 92 && dn < MAX_DUST; j++) {
@@ -626,6 +824,8 @@ export function buildInteractiveVisuals(
         dSz.setX(dn++, (0.028 + 0.12 * d * spray) * (1 - age))
       }
     }
+    rays.instanceCount = rayCount
+    head.needsUpdate = velocity.needsUpdate = tint.needsUpdate = true
     dPos.needsUpdate = dSz.needsUpdate = true
     dustGeo.setDrawRange(0, dn)
   }

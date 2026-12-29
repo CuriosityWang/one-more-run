@@ -17,6 +17,7 @@ function play(rng, hz, solo, tape, label) {
   if (solo) game.toggleSoloAssist()
   const skier = () => ({ steer: 0, tuck: false, pressed: false, released: false, action: false })
   const input = { blue: skier(), orange: skier() }
+  let cliffs = 0
   const riders = solo ? [input.blue] : [input.blue, input.orange]
   let change = 0
   for (let tick = 0; tick < hz * 125 && !game.finished; tick++) {
@@ -35,14 +36,16 @@ function play(rng, hz, solo, tape, label) {
     input.orange.action = !solo && rng() < 0.18 / hz
     const s = game.player.s
     game.tick(1 / hz, input)
+    if (game.player.cliff) cliffs |= 1 << (game.player.cliff.id - 1)
     assert.ok(game.player.s >= s - 0.005, label)
     for (const f of game.pair) assert.ok(Number.isFinite(f.s + f.x + f.y + f.pose.lift), label)
   }
   assert.ok(game.finished && game.postcardTape, label)
+  assert.equal(cliffs, 0b11111, label)
   if (tape) assert.equal(game.recordingSkier.ended, tape.finish, label)
   const code = encodeTape(game.postcardTape)
   const letter = decodeTape(code, [])
-  assert.ok(letter, label)
+  assert.equal(letter?.stage, 6, label)
   assert.equal(!!letter.orange, game.player === game.xiao, label)
   assert.equal(encodeTape(letter), code, label)
   results.runs++

@@ -34,6 +34,10 @@ export const winterRail = { beyondLip: 24, deck: 4.4 }
 const grade = 0.151
 export const lakeGrade = 0.014
 const tau = Math.PI * 2
+const winterSlope = (s: number) => -grade * s + 0.59 * Math.cos(s * 0.022)
+export const iceFall = { drop: 24, depth: 12, flight: 2.55, end: 430 }
+const lakePlane = (s: number, lip: number) =>
+  winterSlope(lip) - 2.6 + 2.3 - iceFall.drop - lakeGrade * (s - lip - iceFall.depth)
 
 // The day turns before a boundary, and only the landscape changes. The
 // random contribution and its first two derivatives vanish at both ends.
@@ -51,7 +55,7 @@ interface Shape {
   wonder: (typeof wonders)[number] | undefined
   lip: number
   hops: number[]
-  shore: number
+  iceLip: number
   amplitude: number
   phase: number
   hill: number
@@ -77,7 +81,7 @@ export class ZenCourse {
       wonder: feature + 1 === kind ? wonders[feature] : undefined,
       lip: index * sectionLength + 249 + variation * 47,
       hops: hillocks[variation],
-      shore: 128 + 16 * variation,
+      iceLip: index * sectionLength + 78 + variation * 14,
       amplitude: 7 + rng() * 5,
       phase: rng() * tau,
       hill: 1.25 + 1.6 * rng()
@@ -101,17 +105,30 @@ export class ZenCourse {
   heading(s: number) {
     return this.center(s + 0.5) - this.center(s - 0.5)
   }
+  polishAt(s: number) {
+    const i = sector(s)
+    if (season(i) !== 2) return 0
+    const lip = this.shape(i).iceLip
+    return smooth(s, lip - 10, lip + 2) * (1 - smooth(s - i * sectionLength, iceFall.end - 12, iceFall.end))
+  }
+  mirrorHeight(s: number) {
+    return lakePlane(s, this.shape(sector(s)).iceLip)
+  }
   height(s: number) {
     const i = sector(s),
       d = s - i * sectionLength,
       kind = season(i),
       p = this.shape(i)
     const envelope = Math.sin((Math.PI * d) / sectionLength) ** 4
-    const base = -grade * s + 0.59 * Math.cos(s * 0.022)
+    const base = winterSlope(s)
     if (kind === 2) {
-      const middle = sectionLength / 2
-      const shelf = ease(d, 0, p.shore) * (1 - ease(d, sectionLength - p.shore, sectionLength))
-      return mix(base, -grade * (i * sectionLength + middle) - lakeGrade * (d - middle), shelf)
+      const lip = p.iceLip
+      const plane = lakePlane(s, lip)
+      if (s >= lip + iceFall.depth) return mix(plane, base, ease(d, iceFall.end, sectionLength))
+      // The cubic run-in leaves both boundary derivatives alone. Its
+      // growing grade absorbs the upsweep without any uphill lip.
+      const approach = base - 2.6 * (d / (lip - i * sectionLength)) ** 3 + 2.3 * ease(s, lip - 28, lip)
+      return mix(approach, plane, ease(s, lip, lip + iceFall.depth))
     }
     if (kind === 1) {
       // A rounded lip, a real fourteen-metre step, then a long gentle receiving slope.
@@ -341,7 +358,8 @@ export class ZenPlay {
     const gap = partner.s - f.s
     a.tuck = damp(a.tuck, +input.tuck, 6, dt)
     f.ice = c.ice(f.s, f.offset)
-    const wind = r.flow.tier * 0.46
+    a.stomp = Math.max(0, a.stomp - dt)
+    const wind = r.flow.tier * 0.46 + 2.4 * smooth(a.stomp, 0, 1.2)
     const together = this.soloAssist && f === this.xiao
     const speed = together
       ? partner.pose.speed + clamp((gap + 0.48) * 1.86, -5, 5)
@@ -363,14 +381,14 @@ export class ZenPlay {
     const ground = c.surface(f.s, f.offset) - this.originY
     const i = sector(prev)
     const shape = c.shape(i)
-    const lip = shape.lip
-    const cliff = season(i) === 1 && prev < lip && f.s >= lip
+    const lake = season(i) === 2
+    const lip = lake ? shape.iceLip : shape.lip
+    const cliff = (lake || season(i) === 1) && prev <= lip && f.s >= lip
     const freeJump = input.released && f.charge > 0.17 && !f.airborne
     a.landing = Math.max(0, a.landing - dt * 3.5)
     const start = i * sectionLength
     const springs = season(i) === 0 && shape.hops.some((h) => prev < start + h && f.s >= start + h)
     f.charge = input.tuck && !f.airborne ? f.charge + dt : 0
-    if (cliff && f === this.chuan) this.action('launch', r)
     if (!f.airborne && (cliff || freeJump || springs)) {
       // When the lip is within a normal jump, use the far landing slope
       // for one continuous flight. A short arc aimed into the void would
@@ -378,8 +396,13 @@ export class ZenPlay {
       const approach = (lip - prev) / a.speed
       // Count the contact tick: a jump landing on the very same tick as
       // the lip crossing can't make a second takeoff from the crest.
-      const overValley = season(i) === 1 && approach >= 0 && approach <= shortJump + dt
-      const duration = overValley ? 2.53 + approach : freeJump ? shortJump : 0.89
+      const overValley = (lake || season(i) === 1) && approach >= 0 && approach <= shortJump + dt + 1e-8
+      f.overIce = lake && overValley
+      if (overValley && f === this.chuan) {
+        this.action('launch', r)
+        if (lake) this.action('ice_fall', r)
+      }
+      const duration = overValley ? (lake ? iceFall.flight : 2.53) + approach : freeJump ? shortJump : 0.89
       const next = c.height(prev + a.speed * duration) - this.originY
       f.vy = (next - f.y) / duration + 0.5 * gravity * duration
       a.airDuration = duration
@@ -395,7 +418,13 @@ export class ZenPlay {
       a.lift = Math.max(0, f.y - ground)
       a.pitch = Math.atan2(f.vy, a.speed)
       a.trick = Math.sin(Math.PI * clamp(a.airTime / a.airDuration, 0, 1)) * 0.49
-      if (f.y <= ground) {
+      if (f.y <= ground || a.airTime >= a.airDuration - 1e-8) {
+        if (f.overIce && input.tuck) {
+          a.speed += 2.4
+          a.stomp = 1.2
+          if (f === this.chuan) this.action('ice_touch', r)
+        }
+        f.overIce = false
         a.airTime = a.airDuration = a.lift = a.pitch = a.trick = f.vy = 0
         a.landing = 1
         if (f === this.chuan && input.tuck) r.flow.hit('stomp')

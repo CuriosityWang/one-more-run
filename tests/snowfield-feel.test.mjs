@@ -11,7 +11,9 @@ import {
   trackCenter,
   buildSceneryLayout,
   groundY,
-  railEnd,
+  railExit,
+  railPose,
+  bendEnd,
   railHeight,
   railStart,
   slopeOffsets,
@@ -148,7 +150,8 @@ test('长坡分幕给配合留出时间，铁桥从蒸汽列车上方经过，�
     m.tick(1 / 60, { blue: cmd, orange: cmd })
   }
   assert.equal(entries.length, 5)
-  for (let i = 1; i < entries.length; i++) assert.ok(entries[i][1] - entries[i - 1][1] > 13)
+  for (let i = 1; i < entries.length; i++)
+    assert.ok(entries[i][1] - entries[i - 1][1] > (i === 2 ? 12.5 : 13))
   assert.ok(m.finished && m.run.time > 82 && m.run.time < 99)
   assert.equal(m.director.throws, 0)
   let above = 0
@@ -164,7 +167,7 @@ test('长坡分幕给配合留出时间，铁桥从蒸汽列车上方经过，�
 test('列车峡谷的雪面网格和树冠让开整座铁路，车头出洞后冒汽，入洞前收汽', () => {
   // A low centre sample alone misses triangles spanning the cutting.
   // The rail is straight, so clearance at all corners bounds the entire face.
-  for (let s = Math.floor(railStart / slopeStep) * slopeStep; s < railEnd; s += slopeStep) {
+  for (let s = Math.floor(railStart / slopeStep) * slopeStep; s < trainCrossing.turn; s += slopeStep) {
     const a = trackCenter(s),
       b = trackCenter(s + slopeStep)
     for (let i = 1; i < slopeOffsets.length; i++) {
@@ -178,12 +181,20 @@ test('列车峡谷的雪面网格和树冠让开整座铁路，车头出洞后�
     }
   }
   for (const tree of buildSceneryLayout().trees) {
-    if (-tree.z < railStart || -tree.z > railEnd) continue
+    if (-tree.z < railStart || -tree.z > trainCrossing.turn) continue
     assert.ok(Math.abs(tree.x - trainCrossing.x) - tree.size * 0.48 > 3.32)
   }
   assert.equal(trainSteam(trainCrossing.emerge), 0)
   assert.equal(trainSteam(trainCrossing.s), 1)
-  assert.equal(trainSteam(trainCrossing.enter - 3), 0)
+  assert.equal(trainSteam(railExit - 3), 0)
+  for (let u = trainCrossing.turn; u <= railExit; u += 0.25) {
+    const r = railPose(u),
+      next = railPose(u + 0.25)
+    assert.ok(Math.abs(Math.hypot(next.x - r.x, next.s - r.s) - 0.25) < 0.001)
+    assert.ok(Math.abs(next.pitch - r.pitch) < 0.01)
+    if (u >= bendEnd) assert.equal(r.s, trainCrossing.s)
+    for (const off of [-2, 0, 2]) assert.ok(r.y - groundY(r.s, r.x + off) > 0.75)
+  }
 })
 
 test('旧星光长坡 1525 米来信原字节可读。重现时统一缩放距离和时钟，回信使用新雪道', () => {

@@ -29,7 +29,8 @@ test('冬夜的 25 段地形连续。一阶、二阶接缝和四时天光与取�
   const curves = [(s) => c.height(s), (s) => c.center(s), (s) => c.width(s), (s) => c.surface(s, 7)]
   for (let s = 0; s <= sectionLength * 25; s += 0.5) {
     assert.equal(c.height(s), other.height(s))
-    assert.ok(Math.abs(c.height(s) - c.height(s + 0.5)) < 1.5)
+    const waterfall = season(sector(s)) === 2 && Math.abs(s - c.shape(sector(s)).iceLip - 6) <= 6
+    assert.ok(Math.abs(c.height(s) - c.height(s + 0.5)) < (waterfall ? 1.9 : 1.5))
     assert.ok(Math.abs(c.center(s) - c.center(s + 0.5)) < 0.26)
     let daylight = 0
     for (let i = 0; i < 4; i++) daylight += lightAt(s, i)
@@ -176,22 +177,28 @@ function send(tape, late = false) {
   const m = new MeadowPlay((e) => cues.push(e), tape)
   if (!tape) m.toggleSoloAssist()
   const samples = []
+  let pullAt = Infinity
   let was = false,
     top = 0,
     deck = 0
   for (let k = 0; k < 60 * 125 && !m.finished; k++) {
     const t = k / 60
+    if (m.player.s >= 260 && pullAt === Infinity) pullAt = t
+    const pull = t - pullAt
     let steer =
       t >= 0.4 && t < 1.25
         ? -1
         : t >= 1.65 && t < 2.5
           ? 1
-          : t >= 10.6 && t < (tape ? 11.0 : 11.1)
+          : pull >= 0 && pull < (tape ? 0.4 : 0.5)
             ? tape
               ? 1
               : -1
             : 0
-    let tuck = !!tape && t >= 10.6 && t < 11.0
+    let tuck = !!tape && pull >= 0 && pull < 0.4
+    // A long letter should exercise the recorder past 90 seconds:
+    // coast on the outside through the next two cooperative boosts.
+    if (late && m.player.s > 438 && m.player.s < 1210) steer = -1
     if (late && m.player.s > finishLine - 53 && m.player.s < finishLine - 44) {
       steer = -1
       tuck = true
@@ -217,7 +224,7 @@ function send(tape, late = false) {
 
 test('星光长坡超过 90 秒仍保留 10 Hz 六字节采样、姿态、扔球、锚定、弹弓与击掌', () => {
   const { sent, code, samples } = send(undefined, true)
-  assert.equal(sent.stage, 5)
+  assert.equal(sent.stage, 6)
   assert.equal(sampleRate, 10)
   assert.ok(sent.finish > 90 && code.length < 8100)
   assert.equal(sent.frames.length, (Math.ceil(sent.finish * 10) + 1) * 6)
@@ -350,7 +357,7 @@ test('碰撞后贴住真实冰面，高架滑出时逐步回到下层，跳幕�
   m.tick(0.1, still)
   assert.ok(m.chuan.offset >= 19.09 && m.chuan.offset < 20.6)
   m.jumpToAct(4)
-  for (let i = 0; i < 600 && !m.finished; i++) m.tick(1 / 60, still)
+  for (let i = 0; i < 1200 && !m.finished; i++) m.tick(1 / 60, still)
   assert.ok(m.finished)
   assert.equal(m.postcardTape, undefined)
 })

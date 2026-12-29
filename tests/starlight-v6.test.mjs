@@ -8,7 +8,8 @@ import {
   skyHeight,
   ramps,
   finishLine,
-  breakaway
+  breakaway,
+  rollingSlopes
 } from '../src/starlightCourse.ts'
 import { caption } from '../src/starlightPostcard.ts'
 
@@ -82,7 +83,7 @@ test('弹弓靠相对速度和真实伸长，不靠站位。轮流甩飞，三�
         road = 0
       for (let n = 0; n < 2200 && flier.s < lane.end + 12; n++) {
         ski(m, 1 / 120)
-        peak = Math.max(peak, flier.pose.lift)
+        if (!flier.cliff) peak = Math.max(peak, flier.pose.lift)
         if (flier.upper >= 0) {
           assert.equal(flier.upper, index)
           assert.ok(Math.abs(flier.y - skyHeight(index, flier.s)) < 0.01)
@@ -109,8 +110,8 @@ test('弹弓靠相对速度和真实伸长，不靠站位。轮流甩飞，三�
 function roll() {
   const box = sample()
   const { play: m, a, b } = box
-  put(a, 121, -7)
-  put(b, 120, 4)
+  put(a, rollingSlopes[0] + 1, -7)
+  put(b, rollingSlopes[0], 4)
   ski(m, 0.22)
   assert.equal(a.state, 'snowball')
   return box

@@ -1,11 +1,13 @@
 import * as T from 'three'
 import { random, smooth } from './course'
 import { Paint, noise, tau, type XYZ } from './paint'
+import { cloudSea, iceFalls } from './iceFalls'
 import { steamTrain } from './railway'
 import { buildForest, buildSkyDome, iceDeer } from './starlightScenery'
 import {
   lanternAt,
   lakeGrade,
+  iceFall,
   lightAt,
   range,
   sector,
@@ -45,12 +47,13 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
       dusk: { value: 0 },
       night: { value: 0 },
       mirror: { value: reflection },
+      lakeStart: { value: 0 },
       polish: { value: 0 }
     },
     vertexShader: `attribute vec4 trail; varying vec4 path; varying vec3 at, screen;
       void main(){path=trail; at=position; gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
         screen=gl_Position.xyw;}`,
-    fragmentShader: `varying vec4 path; varying vec3 at, screen; uniform float clock,dusk,night,polish;
+    fragmentShader: `varying vec4 path; varying vec3 at, screen; uniform float clock,dusk,night,polish,lakeStart;
       uniform sampler2D mirror;
       ${noise}
       void main(){
@@ -88,11 +91,11 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
           glass+=night*vec3(1.,1.,.88)*scattered*smoothstep(.72,.99,h);
           float band=exp(-abs(abs(ray.y)-.28-.14*sin(reflected.x*4.+.51))*8.);
           glass+=night*band*vec3(.29,.21,.39)*brush(p*.65);
-          if(polish>0.){
+          if(polish>0. && path.y>=lakeStart){
             vec2 uv=screen.xy/screen.z*.5+.5;
             uv+=vec2(.005*(frost-.5),.011*flake+.006*furrow);
             vec4 twin=texture2D(mirror,uv);
-            glass=mix(glass,twin.rgb*vec3(.74,.92,1.)+vec3(.025,.048,.095),polish*twin.a*(.62-.19*frost));
+            glass=mix(glass,twin.rgb*vec3(.74,.92,1.)+vec3(.025,.048,.095),polish*twin.a*(.82-.12*frost));
           }
           glass=mix(glass,grains,.18*frost+.11*smoothstep(.24,.54,abs(path.x)*.01));
           grains=mix(grains,glass,icy*.93);
@@ -112,7 +115,8 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
     paint.uniforms.clock.value = time
     paint.uniforms.night.value = night
     paint.uniforms.dusk.value = dusk
-    paint.uniforms.polish.value = polishAt(m)
+    paint.uniforms.polish.value = m.course.polishAt(m.progressS)
+    paint.uniforms.lakeStart.value = c.shape(sector(m.progressS)).iceLip + iceFall.depth
     const start = Math.floor(m.progressS) - range.behind
     if (first === start) return
     const shift = base !== m.origin || start < first ? rows : Math.min(rows, start - first)
@@ -231,7 +235,10 @@ function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPl
         cloud = lightAt(s, 1)
       const off = c.width(s)
       const cx = c.center(s)
-      const clear = Math.abs(s - c.shape(sector(s)).lip) < 66 && cloud > 0.6
+      const profile = c.shape(sector(s))
+      const clear =
+        (Math.abs(s - profile.lip) < 66 && cloud > 0.6) ||
+        (season(sector(s)) === 2 && Math.abs(s - profile.iceLip) < 48)
       if (lanternAt(s)) {
         const y = c.height(s) - m.originY
         transform.position.set(cx, y, m.origin - s)
@@ -291,35 +298,7 @@ function goldenPass(scene: T.Scene, mat: T.Material, m: ZenPlay) {
       p.box([x, 0.93, side * 1.83], [10, 0.086, 0.083], 0x57473e)
     }
   }
-  const clouds = new T.Mesh(
-    new T.PlaneGeometry(304, 194, 54, 42).rotateX(-Math.PI / 2),
-    new T.ShaderMaterial({
-      transparent: true,
-      side: T.DoubleSide,
-      depthWrite: false,
-      forceSinglePass: true,
-      uniforms: { time: { value: 0 }, gold: { value: 0 } },
-      vertexShader: `varying vec2 v;varying float h; uniform float time,gold;${noise}
-      void main(){
-        v=position.xz;
-        vec2 uv=.042*v+time*vec2(.046,.012);
-        h=brush(uv)+.26*brush(uv*2.3);
-        vec3 p=position;p.y+=(5.+gold*3.2)*(h-.5);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-      }`,
-      fragmentShader: `varying vec2 v;varying float h;uniform float time,gold;${noise}
-      void main(){
-        float f=.22*brush(v*.32+time*.05)+h*.72;
-        vec3 sky=mix(vec3(.72,.54,.51),vec3(1.,.96,.77),smoothstep(.16,.92,f));
-        float wisp=.28*brush(v*.137+time*.022)+.12*brush(v*.48)+.046*brush(v*.87);
-        float sun=h*.62+wisp;
-        vec3 honey=mix(vec3(.82,.53,.41),vec3(1.,.86,.51),smoothstep(.24,.73,sun));
-        sky=mix(sky,mix(honey,vec3(1.,.977,.82),smoothstep(.6,.9,sun)),gold);
-        float edge=smoothstep(3.,22.+wisp*18.,abs(v.x))*(1.-smoothstep(61.,96.,abs(v.y)));
-        gl_FragColor=vec4(sky,edge*(.65+.34*smoothstep(.24,.61,f)));
-      }`
-    })
-  )
+  const clouds = cloudSea(false)
   clouds.position.y = -1.89
   group.add(p.draw(mat), train.group, clouds)
   scene.add(group)
@@ -423,17 +402,6 @@ function fallingSnow(scene: T.Scene) {
   }
 }
 
-function polishAt(m: ZenPlay) {
-  const s = m.progressS
-  if (season(sector(s)) !== 2) return 0
-  const d = s % sectionLength
-  const shore = m.course.shape(sector(s)).shore
-  return (
-    smooth(d, shore - 18, shore + 10) *
-    (1 - smooth(d, sectionLength - shore - 10, sectionLength - shore + 18))
-  )
-}
-
 export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m: ZenPlay) {
   // Only the two skiers and the deer are mirrored, never the whole valley.
   // Both eyes reuse one small target, consumed before the next view is drawn.
@@ -445,6 +413,7 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
   const grove = winterGrove(scene, mat, trees, m)
   const sky = buildSkyDome(scene)
   const train = goldenPass(scene, mat, m)
+  const falls = iceFalls(scene, iceFall.drop, iceFall.depth)
   const deer = slowDeer(subjects, mat, m)
   const flakes = fallingSnow(scene)
   const light = sky.material.uniforms
@@ -453,13 +422,13 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
     subjects,
     dispose: () => reflection.dispose(),
     reflect(renderer: T.WebGLRenderer, cam: T.Camera) {
-      if (!polishAt(m)) return
+      if (!m.course.polishAt(m.progressS)) return
       // Plane in the rebased world is y - k*z = b. Reflect across
       // its unit normal; the lifted skis leave the ice with their owner.
       const s = m.progressS
       const k = lakeGrade,
         r = 2 / (1 + k * k)
-      const b = m.course.height(s) - m.originY - k * (m.origin - s)
+      const b = m.course.mirrorHeight(s) - m.originY - k * (m.origin - s)
       subjects.matrix.set(1, 0, 0, 0, 0, 1 - r, r * k, r * b, 0, r * k, 1 - r * k * k, -r * k * b, 0, 0, 0, 1)
       subjects.matrixWorldNeedsUpdate = true
       const alpha = renderer.getClearAlpha()
@@ -487,6 +456,10 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
       grove.regenerate()
       ground(t, light.night.value, dusk)
       train(t)
+      const lakeIndex = sector(s + 300)
+      const lip = m.course.shape(lakeIndex - season(lakeIndex) + 2).iceLip
+      const x = m.course.center(lip)
+      falls(t, lip - s, x, m.course.height(lip) - m.originY, m.origin - lip)
       deer(t)
       flakes(m, t, low)
       return { day, dusk, lake, veil }

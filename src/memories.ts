@@ -238,8 +238,9 @@ export function followTape(tape: GhostTape, f: Skier, t: number) {
 
 // Untagged files are byte-identical to V4. A tagged file adds a short
 // revision suffix, never a photograph, arbitrary payload or second track.
+export const isFieldStage = (stage: number): stage is 5 | 6 => stage === 5 || stage === 6
 export function encodeTape(tape: GhostTape) {
-  const header = tape.stage === 5 ? fieldHeader(tape) : Math.round(tape.finish * 1000)
+  const header = isFieldStage(tape.stage) ? fieldHeader(tape) : Math.round(tape.finish * 1000)
   const data = String.fromCharCode(tape.stage, header >> 8, header & 255, ...tape.frames)
   const base = btoa(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
   return tape.move ? base + '.5' + tape.move.kind[0] + tape.move.frame.toString(36) : base
@@ -256,7 +257,7 @@ export function decodeTape(code: string, lengths: number[]): GhostTape | undefin
   const header = data.charCodeAt(1) * 256 + data.charCodeAt(2)
   const finish = header / 1000
   const frames = Array.from(data.slice(3), (c) => c.charCodeAt(0))
-  if (stage === 5) return match[2] ? undefined : readFieldTape(header, frames)
+  if (isFieldStage(stage)) return match[2] ? undefined : readFieldTape(stage, header, frames)
   const n = frames.length / stride
   if (
     stage > 2 ||
