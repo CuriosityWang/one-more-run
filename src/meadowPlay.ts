@@ -6,6 +6,11 @@ import { StarlightDirector } from './starlightDirector.ts'
 import { FieldSkier } from './fieldSkier.ts'
 import {
   actAt,
+  lake,
+  aurora,
+  canyonRoof,
+  snowBarrier,
+  slingLead,
   buildScenicLamps,
   breakaway,
   bridgeTile,
@@ -31,6 +36,10 @@ import {
 
 export type MeadowCue =
   | Change
+  | 'winter_wave'
+  | 'winter_carve'
+  | 'winter_arch'
+  | 'winter_ice'
   | 'bell_ring'
   | 'ice_chime'
   | 'high_five'
@@ -113,6 +122,9 @@ function latch(pulse: Pulse, input: PlayerInput) {
 }
 const gravity = 9.81
 const ribbonReach = 15
+const pullSpan = 10.5
+const pullWindow = 1.2
+const straightenWindow = 0.65
 const tOfFlight = (vy: number, rise: number) => (vy + Math.sqrt(vy * vy + 2 * gravity * rise)) / gravity
 
 export class MeadowPlay {
@@ -156,6 +168,16 @@ export class MeadowPlay {
   }
   get fullView() {
     return this.soloAssist || !!this.replay
+  }
+  get approachingSkyway() {
+    if (!this.ribbonActive || !this.chuan.skiing || !this.xiao.skiing) return false
+    for (const way of skyways) {
+      for (const f of this.pair) {
+        const lead = way.start - f.s
+        if (f !== this.recordingSkier && lead > 0 && lead <= slingLead) return true
+      }
+    }
+    return false
   }
   soloAssist = false
   litCount = 0
@@ -291,7 +313,7 @@ export class MeadowPlay {
     // The train joins without snapping back to the player on the whistle.
     const start = this.director.trainS
     const ride = start < 0 ? 0 : clamp(s - start, 0, 120)
-    return s + 21 + clamp((s - ride - 780) * 0.14, -8, 18)
+    return s + 21 + clamp((s - ride - (canyonRoof.start - 15)) * 0.14, -8, 18)
   }
   private announce(text: string, seconds = 1.65) {
     this.banner = text
@@ -307,7 +329,7 @@ export class MeadowPlay {
   jumpToAct(i: number) {
     this.restart()
     this.completeRoute = i === 0
-    const s = [villageStart.s, 295, 650, 1030, 1415][i]
+    const s = [villageStart.s, lake.start + 15, lake.end + 10, aurora.start + 10, aurora.end - 5][i]
     this.place(this.chuan, s, -villageStart.offset)
     this.place(this.xiao, s, villageStart.offset)
     this.currentActName = actAt(s).name
@@ -315,6 +337,7 @@ export class MeadowPlay {
   }
 
   resetControls() {
+    this.chuan.slingUntil = this.xiao.slingUntil = -1
     this.chuan.charge = this.xiao.charge = this.charge = this.tension = this.loaded = 0
     this.closeAt = -100
     this.straightenAt = -1
@@ -332,7 +355,7 @@ export class MeadowPlay {
     const { chuan: a, xiao: b } = this
     const gap = a.s - b.s
     const side = b.offset > a.offset ? 1 : -1
-    let aim = clamp(a.offset + side * 5.7, -13, 13)
+    const aim = clamp(a.offset + side * 5.7, -13, 13)
     let steer = clamp((aim - b.offset) * 0.38, -1, 1)
     let tuck = input.tuck
     if (a.state === 'snowball') {
@@ -340,6 +363,10 @@ export class MeadowPlay {
       tuck = gap > 0
     } else if (b.state === 'snowball') {
       steer = Math.cos(this.run.time * 12) > 0 ? 1 : -1
+    } else if (a.slingUntil >= this.run.time && input.tuck) {
+      // Keep the anchor on its edge when the guest releases steer first.
+      steer = side * 0.58
+      tuck = false
     } else if (Math.abs(input.steer) > 0.4 && this.ribbonActive) {
       // Match a held carve, or stay inside and give the faster outside ski an anchor.
       const outside = input.steer * side < -0.55 && input.tuck
@@ -347,7 +374,7 @@ export class MeadowPlay {
       if (outside) tuck = false
     } else if (this.charge > 0.4 || this.straightenAt >= 0) {
       steer = 0
-    } else if ((b.s > 408 && b.s < 455) || (b.s > 715 && b.s < 762)) {
+    } else if (starGates.some((g) => g.side === b.side && b.s > g.s - 47 && b.s < g.s)) {
       steer = clamp((8 - b.offset) * 0.3, -1, 1)
     }
     if (gap > 5) tuck = true
@@ -376,16 +403,24 @@ export class MeadowPlay {
   private ribbon(dt: number) {
     const { chuan: a, xiao: b } = this
     this.ribbonSpan = Math.hypot(a.x - b.x, a.s - b.s, a.y - b.y)
-    this.ribbonActive = !this.finished && this.ribbonSpan <= ribbonReach
+    const stretched = Math.max(a.slingUntil, b.slingUntil) >= this.run.time - dt - 1e-8
+    this.ribbonActive = !this.finished && this.ribbonSpan <= (stretched ? 19 : ribbonReach)
     const tight = a.state === 'rescue' || b.state === 'rescue'
-    const intensity = tight ? 1 : this.ribbonActive ? 1 - 0.51 * smooth(this.ribbonSpan, 13, 15) : 0
+    const intensity = tight
+      ? 1
+      : this.ribbonActive
+        ? stretched
+          ? 1
+          : 1 - 0.51 * smooth(this.ribbonSpan, 13, 15)
+        : 0
     this.ribbonStrength = damp(this.ribbonStrength, intensity, 10, dt)
   }
 
   private teamwork(dt: number, first: PlayerInput, second: PlayerInput) {
     const { chuan: a, xiao: b } = this,
       t = this.run.time
-    if (!this.ribbonActive || !a.skiing || !b.skiing || this.progressS > 1495) {
+    if (!this.ribbonActive || !a.skiing || !b.skiing || this.progressS > finishLine - 30) {
+      a.slingUntil = b.slingUntil = -1
       this.loaded = this.charge = this.tension = 0
       this.straightenAt = -1
       this.closeAt = -100
@@ -399,7 +434,10 @@ export class MeadowPlay {
       if (!wasReady && this.loaded >= 0.55) this.action('charge', this.run)
     } else if (this.loaded >= 0.55) {
       if (this.straightenAt < 0 && Math.min(aa, bb) < 0.25) this.straightenAt = t
-      if ((this.straightenAt >= 0 && t - this.straightenAt > 0.28) || a.pose.lean * b.pose.lean < -0.1)
+      if (
+        (this.straightenAt >= 0 && t - this.straightenAt > straightenWindow + 1e-8) ||
+        a.pose.lean * b.pose.lean < -0.1
+      )
         this.loaded = 0
       else if (Math.max(aa, bb) < 0.25) {
         this.aurora()
@@ -408,11 +446,23 @@ export class MeadowPlay {
     } else this.loaded = 0
     if (this.loaded === 0) this.straightenAt = -1
     this.charge = Math.min(1, this.loaded / 0.55)
-    if (this.ribbonSpan < 8) this.closeAt = t
-    this.tension = t - this.closeAt <= 0.4 ? smooth(this.ribbonSpan, 7.9, 11.5) : 0
-    if (this.tension < 1 || this.ribbonSpan > 14.8 || t - this.lastSling < 1.6) return
-    this.trySling(a, b, first, second, this.pendingBlue)
-    if (this.lastSling !== t) this.trySling(b, a, second, first, this.pendingOrange)
+    // Remember who actually pulled. A player may let go of the direction
+    // key before lifting their thumb off tuck, including on touch screens.
+    if (this.ribbonSpan < pullSpan || t - this.lastSling < 1.6) {
+      if (this.ribbonSpan < pullSpan) this.closeAt = t
+      a.slingUntil = b.slingUntil = -1
+      this.tension = 0
+      return
+    }
+    if (t - this.closeAt <= pullWindow) {
+      this.primeSling(a, b, first, second)
+      this.primeSling(b, a, second, first)
+    }
+    this.tension = +(Math.max(a.slingUntil, b.slingUntil) >= t)
+    // Read input at the beginning of this step: a release on the last
+    // visibly charged frame still belongs to that frame.
+    if (a.slingUntil >= t - dt - 1e-8) this.trySling(a, b, first, this.pendingBlue)
+    if (this.lastSling !== t && b.slingUntil >= t - dt - 1e-8) this.trySling(b, a, second, this.pendingOrange)
   }
 
   private aurora() {
@@ -425,9 +475,17 @@ export class MeadowPlay {
     this.action('aurora_burst', this.run)
   }
 
-  private trySling(f: FieldSkier, anchor: FieldSkier, input: PlayerInput, other: PlayerInput, pulse: Pulse) {
-    if (f === this.recordingSkier) return
-    const release = pulse.jump && f.charge > 0.12
+  private primeSling(f: FieldSkier, anchor: FieldSkier, input: PlayerInput, other: PlayerInput) {
+    if (f === this.recordingSkier || f.slingUntil >= 0 || f.charge < 0.12) return
+    const side = Math.sign(f.offset - anchor.offset)
+    const outward = side * f.vx > 0.5 || side * input.steer > 0.18
+    const faster = f.pose.speed - anchor.pose.speed >= 2.5
+    const braced =
+      anchor === this.recordingSkier ? this.replay!.anchor : Math.abs(anchor.pose.lean) > 0.5 && !other.tuck
+    if (outward || faster || braced) f.slingUntil = this.run.time + pullWindow
+  }
+
+  private trySling(f: FieldSkier, anchor: FieldSkier, input: PlayerInput, pulse: Pulse) {
     const ramp =
       input.tuck &&
       scenicJumps.some(
@@ -438,15 +496,13 @@ export class MeadowPlay {
           f.offset <= j.maxOff &&
           (j.boostOnly === undefined || this.gatesLit[j.boostOnly])
       )
-    if (!(release || ramp) || f.vx * (f.offset - anchor.offset) <= 0) return
-    const braced =
-      anchor === this.recordingSkier ? this.replay!.anchor : Math.abs(anchor.pose.lean) > 0.5 && !other.tuck
-    if (!(braced || f.pose.speed - anchor.pose.speed >= 2.5)) return
-    this.sling(f, anchor)
+    if (pulse.jump || ramp) this.sling(f, anchor)
   }
 
   private sling(f: FieldSkier, anchor: FieldSkier) {
     const t = (this.lastSling = this.run.time)
+    f.slingUntil = anchor.slingUntil = -1
+    this.tension = 0
     f.slung = true
     f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
     if (f !== this.recordingSkier) {
@@ -568,7 +624,11 @@ export class MeadowPlay {
       }
     }
 
-    if (this.trainAt < 0 && this.progressS < 955 && Math.max(a.s, b.s) >= trainCrossing.s - 105) {
+    if (
+      this.trainAt < 0 &&
+      this.progressS < snowBarrier + 12 &&
+      Math.max(a.s, b.s) >= trainCrossing.s - 105
+    ) {
       this.trainAt = t
       this.action('train', run)
     }
@@ -581,17 +641,9 @@ export class MeadowPlay {
     if (!this.shownTurn && t >= 3.6 && this.progressS < 106) {
       this.shownTurn = true
       this.announce('一起压弯，变金就回正！', 1.97)
-    } else if (
-      !this.shownSling &&
-      this.progressS > 126 &&
-      this.progressS < 198 &&
-      this.ribbonActive &&
-      !d.throws &&
-      a.skiing &&
-      b.skiing
-    ) {
+    } else if (!this.shownSling && this.approachingSkyway && !d.throws && t > this.bannerUntil) {
       this.shownSling = true
-      this.announce('俯身拉开丝带，松手！', 2.03)
+      this.announce('俯身往外拉，变金就松手！', 2.03)
     }
     const act = actAt(this.progressS)
     if (this.currentActName !== act.name) {
@@ -600,7 +652,7 @@ export class MeadowPlay {
     }
     if (d.trainLitAt >= 0 && t - d.trainLitAt < 0.7 && !this.finished) {
       const lower = a.upper < 0 ? a : b
-      if (lower.s < 944) lower.powder = Math.max(lower.powder, 0.15)
+      if (lower.s < snowBarrier + 1) lower.powder = Math.max(lower.powder, 0.15)
     }
     if (!this.finished && a.s >= finishLine && b.s >= finishLine) {
       this.finishedAt = t
@@ -679,7 +731,7 @@ export class MeadowPlay {
       d = this.director
     const oldS = f.s,
       axis = input.steer
-    const brake = smooth(f.s, 1495, finishLine)
+    const brake = smooth(f.s, finishLine - 30, finishLine)
     a.landing = Math.max(0, a.landing - 3 * dt)
     a.stomp = Math.max(0, a.stomp - dt)
     f.boost = Math.max(0, f.boost - dt)
@@ -768,6 +820,11 @@ export class MeadowPlay {
         const slide = 1 - smooth(t - f.lastBump, 0.43, 1.05)
         const traction = 8.5 * (1 - 0.62 * f.ice) * (1 - 0.91 * slide)
         f.vx = damp(f.vx, axis * carveSpeed * (1 - brake), traction, dt)
+        // Let the elastic absorb the outward motion. Without it two held
+        // directions would break the ribbon ~0.2s after it turns gold.
+        if (this.tension && f.vx * (f.offset - mate.offset) > 0) {
+          f.vx *= 1 - smooth(this.ribbonSpan, pullSpan, 13.2)
+        }
         if (f.upper >= 0) {
           const lane = skyOffset(f.upper, f.s)
           const bend = skyOffset(f.upper, f.s + a.speed * dt) - lane
@@ -776,8 +833,8 @@ export class MeadowPlay {
         }
         if (pulse.jump && charge >= 0.18 && brake === 0 && f.upper < 0) this.launch(f, 6.8, true)
       } else {
-        const aim = f.flyingTo < 0 ? 0 : clamp((skyOffset(f.flyingTo, f.s + 8) - f.offset) * 2.38, -13, 13)
-        f.vx = damp(f.vx, aim + axis * 3.6, 6, dt)
+        const aim = f.flyingTo < 0 ? 0 : clamp((skyOffset(f.flyingTo, f.s + 8) - f.offset) * 2.7, -16, 16)
+        f.vx = damp(f.vx, aim + axis * (f.flyingTo < 0 ? 3.6 : 1.65), 6, dt)
         if (pulse.press || Math.abs(axis) > 0.4) a.trick = damp(a.trick, 1, 7, dt)
         a.spin += axis * 4.7 * dt
       }
@@ -820,7 +877,8 @@ export class MeadowPlay {
       dt
     )
     if (f.skiing) {
-      if (oldS < 940 && f.s >= 940 && Math.abs(f.offset) < 8 && d.trainLitAt < 0) this.launch(f, 5.3, false)
+      if (oldS < snowBarrier - 3 && f.s >= snowBarrier - 3 && Math.abs(f.offset) < 8 && d.trainLitAt < 0)
+        this.launch(f, 5.3, false)
       for (const j of scenicJumps) {
         if (oldS >= j.s || f.s < j.s || f.offset < j.minOff || f.offset > j.maxOff) continue
         if (j.boostOnly !== undefined && !this.gatesLit[j.boostOnly]) continue

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MeadowPlay } from '../src/meadowPlay.ts'
-import { trackCenter, groundY, skyways, skyHeight, ramps, finishLine } from '../src/starlightCourse.ts'
+import {
+  trackCenter,
+  groundY,
+  skyways,
+  skyHeight,
+  ramps,
+  finishLine,
+  breakaway
+} from '../src/starlightCourse.ts'
 import { caption } from '../src/starlightPostcard.ts'
 
 const cmd = (steer = 0, tuck = false, released = false, action = false) => ({ steer, tuck, released, action })
@@ -44,7 +52,7 @@ test('同向压刃必须蓄足再一起回正，横扫半径内每一盏灯，�
   for (const duration of [0.3, 0.8]) {
     const { play: m, events } = sample()
     ski(m, duration, cmd(-1), cmd(-1))
-    if (duration > 0.5) ski(m, 0.38, still, cmd(-1))
+    if (duration > 0.5) ski(m, 0.74, still, cmd(-1))
     ski(m, 0.5)
     assert.ok(!events.includes('aurora_burst'))
   }
@@ -63,7 +71,7 @@ test('弹弓靠相对速度和真实伸长，不靠站位。轮流甩飞，三�
       const pull = cmd(side, true),
         brace = cmd(-side)
       ski(m, 0.35, swap ? brace : pull, swap ? pull : brace)
-      assert.ok(m.ribbonSpan >= 11.5 && m.ribbonSpan <= 14.8)
+      assert.ok(m.ribbonSpan >= 10.5 && m.ribbonSpan <= 14.8)
       const before = flier.pose.speed,
         anchorBefore = anchor.pose.speed
       const letGo = cmd(0, false, true)
@@ -72,7 +80,7 @@ test('弹弓靠相对速度和真实伸长，不靠站位。轮流甩飞，三�
       let peak = 0,
         deck = 0,
         road = 0
-      for (let n = 0; n < 1450 && flier.s < lane.end + 12; n++) {
+      for (let n = 0; n < 2200 && flier.s < lane.end + 12; n++) {
         ski(m, 1 / 120)
         peak = Math.max(peak, flier.pose.lift)
         if (flier.upper >= 0) {
@@ -135,7 +143,7 @@ test('雪球仍向前滚。摇三下、自然脱困、侧撞救人和背后推�
 test('冰湖相向碰撞交换侧向动量，进星环高跳，进雪堆可提前冲出或自动回到雪板', () => {
   for (const outcome of ['rise', 'free', 'wait']) {
     const { play: m, a, b, events } = sample()
-    const at = outcome === 'rise' ? ramps[1].s - 3 : 410
+    const at = outcome === 'rise' ? ramps[1].s - 3 : 558
     const off = outcome === 'rise' ? -1.5 : 19.4
     put(a, at, off - 1.43)
     put(b, at, off)
@@ -158,8 +166,8 @@ test('冰湖相向碰撞交换侧向动量，进星环高跳，进雪堆可提�
 
 test('薄冰在领滑者通过 1.4 秒后才落，尾绳在 0.7 秒内将掉落者拽回同一段', () => {
   const { play: m, a, b, events } = sample()
-  put(a, 665, -3)
-  put(b, 616, 3)
+  put(a, breakaway.start, -3)
+  put(b, breakaway.start - 49, 3)
   ski(m, 1.39)
   assert.equal(m.director.rescues, 0)
   assert.ok(!events.includes('tile_crack'))
@@ -191,7 +199,7 @@ test('同滑、掉队和单人跟滑都能到篝火。重开不带走雪团、�
     if (solo) m.toggleSoloAssist()
     let gap = 0,
       joined = false
-    for (let i = 0; i < 80 * 60 && !m.finished; i++) {
+    for (let i = 0; i < 120 * 60 && !m.finished; i++) {
       ski(m, 1 / 60, blue, orange)
       gap = Math.max(gap, Math.abs(a.s - b.s))
       if (gap > 24 && m.ribbonActive) joined = true
@@ -222,17 +230,17 @@ test('明信片只按确实发生的互动落款，优先互坑、甩飞、兜�
 test('并肩不掉桥，错过窄侧缺口只救一次，拉回后继续滑；强弱两手仍能重新牵上', () => {
   for (const offset of [-11, 11]) {
     const { play: m, a, b, events } = sample()
-    put(a, 690, 2)
-    put(b, 678, offset)
+    put(a, breakaway.start + 33, 2)
+    put(b, breakaway.start + 21, offset)
     ski(m, 1.3)
     assert.ok(m.director.rescues === 1 && b.state === 'ski' && m.ribbonActive)
-    ski(m, 5, cmd(0, true), cmd(Math.sign(offset)))
+    ski(m, 7, cmd(0, true), cmd(Math.sign(offset)))
     assert.equal(count(events, 'rope_rescue'), 1)
-    assert.ok(a.s > 765 && b.s > 765)
+    assert.ok(a.s > breakaway.end && b.s > breakaway.end)
   }
   const { play: m, a, b, events } = sample()
-  put(a, 685, -3)
-  put(b, 685, 3)
+  put(a, breakaway.start + 28, -3)
+  put(b, breakaway.start + 28, 3)
   ski(m, 5)
   assert.ok(!events.includes('rope_rescue'))
 })
@@ -240,8 +248,8 @@ test('并肩不掉桥，错过窄侧缺口只救一次，拉回后继续滑；�
 test('单人伴滑会稳住内侧，连续滑到屋顶。搭子扔出的球也能救人', () => {
   const { play: m, a, b } = sample()
   m.toggleSoloAssist()
-  put(a, 182, -3.2)
-  put(b, 182, 3.2)
+  put(a, skyways[0].start - 43, -3.2)
+  put(b, skyways[0].start - 43, 3.2)
   ski(m, 0.35, cmd(-1, true), still, 60)
   ski(m, 1 / 60, cmd(0, false, true), still, 60)
   ski(m, 2.72)

@@ -5,6 +5,10 @@ import type { FieldSkier } from './fieldSkier'
 import type { MeadowPlay } from './meadowPlay'
 import {
   finishLine,
+  aurora,
+  canyonRoof,
+  snowBarrier,
+  lake,
   groundY,
   starGates,
   trackCenter,
@@ -110,10 +114,10 @@ export function buildPartnerRibbon(scene: T.Scene) {
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
-    uniforms: { time: { value: 0 }, strength: { value: 1 }, charge: { value: 0 } },
+    uniforms: { time: { value: 0 }, strength: { value: 1 }, charge: { value: 0 }, beckon: { value: 0 } },
     vertexShader: `varying vec2 uv0; void main(){ uv0=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `
-      varying vec2 uv0; uniform float time, strength, charge;
+      varying vec2 uv0; uniform float time, strength, charge, beckon;
       void main(){
         float across = 1. - abs(uv0.y * 2. - 1.);
         float core = pow(across, 1.8);
@@ -122,6 +126,8 @@ export function buildPartnerRibbon(scene: T.Scene) {
         vec3 cOrange = vec3(1.,.37,.024);
         vec3 base = uv0.x < .5 ? mix(cBlue, cGold, uv0.x * 2.) : mix(cGold, cOrange, (uv0.x - .5) * 2.);
         base=mix(base,vec3(1.,.62,.035),charge);
+        base=mix(base,vec3(1.,.67,.09),.82*beckon);
+        base+=vec3(.32,.25,.075)*beckon*across;
         float pulse = .72 + .28 * sin(uv0.x * 16. - time * 7.5);
         float ends = smoothstep(0., .08, uv0.x) * (1. - smoothstep(.92, 1., uv0.x));
         gl_FragColor = vec4(mix(base,vec3(1.,.95,.71),.44*pow(core,4.)+.08*pulse),pow(core,.58)*ends*strength);
@@ -135,7 +141,8 @@ export function buildPartnerRibbon(scene: T.Scene) {
   return (
     model: Pick<MeadowPlay, 'chuan' | 'xiao' | 'run' | 'ribbonStrength' | 'charge'>,
     tension: number,
-    slungAt: number
+    slungAt: number,
+    beckon = 0
   ) => {
     const str = model.ribbonStrength
     mesh.visible = str > 0.02
@@ -143,13 +150,14 @@ export function buildPartnerRibbon(scene: T.Scene) {
     const t = model.run.time
     mat.uniforms.time.value = t
     mat.uniforms.strength.value = str
+    mat.uniforms.beckon.value = beckon
     const a = model.chuan,
       b = model.xiao
     const rescue = a.state === 'rescue' || b.state === 'rescue'
     const release = 1 - smooth(t - slungAt, 0, 0.34)
     const load = Math.max(tension, model.charge, +rescue, release)
     mat.uniforms.charge.value = load
-    const halfThick = 0.106 + 0.081 * str + 0.082 * load
+    const halfThick = 0.106 + 0.081 * str + 0.082 * load + 0.105 * beckon
     for (let i = 0; i <= segs; i++) {
       const u = i / segs
       const sag = (1 - load + 0.93 * release) * 4 * u * (1 - u) * (0.35 + 0.18 * Math.sin(t * 5 + u * 6))
@@ -215,7 +223,7 @@ export function buildInteractiveVisuals(
     const cx = trackCenter(g.s) + g.offset
     const yL = groundY(g.s, cx - g.half),
       yR = groundY(g.s, cx + g.half)
-    const yTop = Math.max(yL, yR) + (g.s > 700 ? 16.8 : 6.5)
+    const yTop = Math.max(yL, yR) + (g.s > lake.end ? 16.8 : 6.5)
     const p = new Paint()
     const col = g.side > 0 ? blueCol : orangeCol
     p.pole([cx - g.half, yL - 0.3, -g.s], [cx - g.half, yTop, -g.s], 0.2, wood, 0.14)
@@ -340,14 +348,18 @@ export function buildInteractiveVisuals(
 
   const updateRibbon = buildPartnerRibbon(scene)
 
-  return (height: number) => {
+  return (height: number, reduced: boolean) => {
     const t = model.run.time
     const az = model.chuan.z,
       bz = model.xiao.z
     glowMat.uniforms.px.value = height
     dustMat.uniforms.px.value = height
 
-    updateRibbon(model, model.tension, model.director.slingAt)
+    // Two soft pulses over the approach, a solid gold line when a
+    // release will actually launch a skier. No additional HUD.
+    const hint =
+      model.tension || (model.approachingSkyway ? (reduced ? 0.78 : 0.63 + 0.37 * Math.sin(t * 6.7)) : 0)
+    updateRibbon(model, model.tension, model.director.slingAt, hint)
 
     // Update scenic lamps.
     let k = 0
@@ -356,6 +368,21 @@ export function buildInteractiveVisuals(
       gPos.setXYZ(k, x, y, z)
       gCol.setXYZ(k, r, g, b)
       gSz.setX(k++, size)
+    }
+    if (hint) {
+      const { chuan: a, xiao: b } = model
+      for (let j = 1; j < 12; j++) {
+        const u = j / 12
+        addGlow(
+          mix(a.x, b.x, u),
+          mix(a.y, b.y, u) + 1.04 + 0.26 * model.tension * Math.sin(u * Math.PI),
+          mix(a.z, b.z, u),
+          1,
+          0.63,
+          0.1,
+          (1.25 + model.tension * 0.52) * hint
+        )
+      }
     }
 
     for (const lv of lampVisuals) {
@@ -472,12 +499,16 @@ export function buildInteractiveVisuals(
     if (clear < 1.52) {
       for (let j = 0; j < 117; j++) {
         const [a, b, c, e] = seeds[j]
-        const x = trackCenter(943) + (b - 0.5) * (12 + 23 * clear)
-        const y = groundY(943, x) + a * (1 + Math.sin(clear * 2) * 10)
-        addGlow(x, y, -943 + e * clear * 4, 1, 0.67 + 0.28 * c, 0.16, 1.6 * (1 - clear / 1.52))
+        const x = trackCenter(snowBarrier) + (b - 0.5) * (12 + 23 * clear)
+        const y = groundY(snowBarrier, x) + a * (1 + Math.sin(clear * 2) * 10)
+        addGlow(x, y, -snowBarrier + e * clear * 4, 1, 0.67 + 0.28 * c, 0.16, 1.6 * (1 - clear / 1.52))
       }
     }
-    if (model.progressS > d.trainS && model.progressS - d.trainS < 120 && model.engineS > 777) {
+    if (
+      model.progressS > d.trainS &&
+      model.progressS - d.trainS < 120 &&
+      model.engineS > canyonRoof.start - 20
+    ) {
       const s = model.engineS
       for (let j = 0; j < 64; j++) {
         const [a, b, c] = seeds[j],
@@ -493,7 +524,7 @@ export function buildInteractiveVisuals(
         )
       }
     }
-    if (model.progressS > 1420) {
+    if (model.progressS > aurora.end) {
       const s = finishLine + 31,
         x = trackCenter(s)
       addGlow(x, groundY(s, x) + 2.1, -s, 1, 0.43, 0.07, 11)

@@ -1,4 +1,5 @@
 import { smooth } from './course.ts'
+import { aurora, canyonRoof, lake } from './starlightCourse.ts'
 
 // One clock for what the two skiers see. Landmarks remember where the
 // interaction happened, so their responses keep moving after the turn.
@@ -37,7 +38,7 @@ export class StarlightDirector {
     this.slingS = s
     this.throws++
     this.add(0.105)
-    if (s >= 1020 && s <= 1420) this.owlS = s
+    if (s >= aurora.start && s <= aurora.end) this.owlS = s
   }
 
   burst(t: number, s: number, x: number) {
@@ -45,11 +46,11 @@ export class StarlightDirector {
     this.burstS = s
     this.burstX = x
     this.add(0.115)
-    if (s >= 285 && s <= 610) this.deerS = s
+    if (s >= lake.start && s <= lake.end - 28) this.deerS = s
   }
 
   train(s: number) {
-    if (s < 727 || s > 922 || this.trainS >= 0) return
+    if (s < canyonRoof.start - 68 || s > canyonRoof.end - 3 || this.trainS >= 0) return
     this.trainS = s
     this.add(0.09)
   }

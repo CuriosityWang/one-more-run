@@ -7,6 +7,7 @@ import {
   breakaway,
   bridgeHalf,
   finishLine,
+  snowBarrier,
   groundY,
   ramps,
   skyHeight,
@@ -38,7 +39,7 @@ function highLanes(scene: T.Scene, mat: T.Material) {
   })
   const obstacle = new Paint()
   for (let j = -6; j <= 6; j++) {
-    const pos = foot(943, j * 1.2)
+    const pos = foot(snowBarrier, j * 1.2)
     obstacle.oval(pos, [1.73, 0.7 + 0.35 * Math.cos(j * 4), 1.95], snow, undefined, 9)
   }
   const bank = obstacle.draw(mat)
@@ -80,7 +81,7 @@ function highLanes(scene: T.Scene, mat: T.Material) {
       }
     }
     if (i === 0) {
-      for (let n = 0; n < 6; n++) {
+      for (let n = 0; n < Math.floor(len / 13); n++) {
         const s = way.start + 7 + 13 * n
         // The cabins carry the overhanging eaves from outside the piste.
         const x = trackCenter(s) - 19.75,
@@ -209,11 +210,12 @@ function thinBridge(scene: T.Scene, mat: T.Material) {
     }`
     })
   )
-  cloud.position.set(trackCenter(715), baseHeight(715) - 13, -715)
+  const mid = (start + end) / 2
+  cloud.position.set(trackCenter(mid), baseHeight(mid) - 13, -mid)
   cloud.rotation.x = -0.14
   group.add(cloud)
   return (m: MeadowPlay, low: boolean) => {
-    group.visible = m.progressS > 480 && m.progressS < 852
+    group.visible = m.progressS > start - 185 && m.progressS < end + 90
     if (!group.visible) return
     cloud.material.uniforms.t.value = low ? 0 : m.run.time
     for (let j = 0; j < count; j++) {
@@ -332,7 +334,7 @@ function camp(scene: T.Scene, mat: T.Material) {
   scene.add(fire, lamps)
   return (m: MeadowPlay, low: boolean) => {
     const t = m.run.time
-    fire.visible = m.progressS > 1360
+    fire.visible = m.progressS > finishLine - 165
     lamps.visible = m.finished
     if (fire.visible) {
       for (let j = 0; j < 11; j++) {

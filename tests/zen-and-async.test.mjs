@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import { runs } from '../src/race.ts'
 import { decodeTape, encodeTape } from '../src/memories.ts'
 import { MeadowPlay } from '../src/meadowPlay.ts'
-import { finishLine, groundY, trackCenter, trackHalf } from '../src/starlightCourse.ts'
+import { finishLine, groundY, trackCenter, trackHalf, breakaway, canyonRoof } from '../src/starlightCourse.ts'
 import { gesture, sampleRate, TrailPartner } from '../src/starlightTape.ts'
 import {
   ZenCourse,
   ZenPlay,
-  cliffAt,
   lightAt,
   originAt,
   range,
@@ -24,19 +23,19 @@ const still = { blue: idle, orange: idle }
 const nop = () => {}
 
 test('冬夜的 25 段地形连续。一阶、二阶接缝和四时天光与取样顺序无关', () => {
-  assert.deepEqual([sectionLength, range.behind, range.ahead], [400, 80, 360])
+  assert.deepEqual([sectionLength, range.behind, range.ahead], [600, 80, 360])
   const c = new ZenCourse(35),
     other = new ZenCourse(35)
   const curves = [(s) => c.height(s), (s) => c.center(s), (s) => c.width(s), (s) => c.surface(s, 7)]
-  for (let s = 0; s <= 10000; s += 0.5) {
+  for (let s = 0; s <= sectionLength * 25; s += 0.5) {
     assert.equal(c.height(s), other.height(s))
     assert.ok(Math.abs(c.height(s) - c.height(s + 0.5)) < 1.5)
     assert.ok(Math.abs(c.center(s) - c.center(s + 0.5)) < 0.26)
     let daylight = 0
     for (let i = 0; i < 4; i++) daylight += lightAt(s, i)
     assert.ok(Math.abs(daylight - 1) < 1e-9)
-    if (s % 400 !== 0) continue
-    assert.equal(season(sector(s)), (s / 400) % 4)
+    if (s % sectionLength !== 0) continue
+    assert.equal(season(sector(s)), (s / sectionLength) % 4)
     for (const f of curves) {
       const h = 0.02,
         x = f(s)
@@ -48,12 +47,12 @@ test('冬夜的 25 段地形连续。一阶、二阶接缝和四时天光与取�
       assert.ok(Math.abs(left - right) < 0.0001, '曲率跳变 ' + s)
     }
     // Evict all slots before the second sampler visits the next point.
-    for (let j = 1; j <= 4; j++) other.center(s - j * 400)
+    for (let j = 1; j <= 4; j++) other.center(s - j * sectionLength)
   }
   assert.equal(c.cacheSize, 4)
   assert.notEqual(c.center(155), new ZenCourse(36).center(155))
-  assert.ok(c.height(cliffAt(1)) - c.height(cliffAt(1) + 13) > 14)
-  assert.ok(c.ice(990, 2) > 0.98)
+  assert.ok(c.height(c.shape(1).lip) - c.height(c.shape(1).lip + 13) > 14)
+  assert.ok(c.ice(sectionLength * 2.5, 2) > 0.98)
 })
 
 test('冬夜 1 小时物理推演，回折只换坐标原点，绝对位置、速度、计时和同行都不跳', () => {
@@ -113,11 +112,11 @@ test('冬夜松开俯身会一起起跳，分屏时另一人可独立转向、�
 })
 
 test('金云岭提前松手或恰在台沿松手，慢速搭子也不会钻进助滑坡或碰到车顶', () => {
-  const lip = cliffAt(1)
-  const rail = lip + winterRail.beyondLip
   for (const speed of [15.8, 19, 20, 24, 27, 31.8]) {
     for (const frames of [1, 32, 74, 102, 145, 165, 166, 167, 168, 169, 188, 217]) {
       const m = new ZenPlay(nop, 35 + (frames % 6))
+      const lip = m.course.shape(1).lip
+      const rail = lip + winterRail.beyondLip
       const start = lip - speed * (frames / 120 + 0.0002)
       for (const f of m.pair) {
         f.s = f.pose.s = start
@@ -180,20 +179,20 @@ function send(tape, late = false) {
   let was = false,
     top = 0,
     deck = 0
-  for (let k = 0; k < 60 * 90 && !m.finished; k++) {
+  for (let k = 0; k < 60 * 125 && !m.finished; k++) {
     const t = k / 60
     let steer =
       t >= 0.4 && t < 1.25
         ? -1
         : t >= 1.65 && t < 2.5
           ? 1
-          : t >= 7.2 && t < (tape ? 7.6 : 7.7)
+          : t >= 10.6 && t < (tape ? 11.0 : 11.1)
             ? tape
               ? 1
               : -1
             : 0
-    let tuck = !!tape && t >= 7.2 && t < 7.6
-    if (late && m.player.s > 1472 && m.player.s < 1481) {
+    let tuck = !!tape && t >= 10.6 && t < 11.0
+    if (late && m.player.s > finishLine - 53 && m.player.s < finishLine - 44) {
       steer = -1
       tuck = true
     }
@@ -216,11 +215,11 @@ function send(tape, late = false) {
   return { m, code, sent, cues, samples, top, deck }
 }
 
-test('星光长坡超过 65 秒仍保留 10 Hz 六字节采样、姿态、扔球、锚定、弹弓与击掌', () => {
+test('星光长坡超过 90 秒仍保留 10 Hz 六字节采样、姿态、扔球、锚定、弹弓与击掌', () => {
   const { sent, code, samples } = send(undefined, true)
   assert.equal(sent.stage, 5)
   assert.equal(sampleRate, 10)
-  assert.ok(sent.finish > 65 && code.length < 5600)
+  assert.ok(sent.finish > 90 && code.length < 8100)
   assert.equal(sent.frames.length, (Math.ceil(sent.finish * 10) + 1) * 6)
   assert.equal(Buffer.from(code, 'base64url').length, sent.frames.length + 3)
   const ghost = new TrailPartner(sent),
@@ -231,7 +230,7 @@ test('星光长坡超过 65 秒仍保留 10 Hz 六字节采样、姿态、扔球
       raw = samples[i]
     flags |= ghost.place(t, f)
     assert.equal(ghost.place(t, f), 0)
-    assert.ok(Math.abs(f.s - raw.s) < 0.013)
+    assert.ok(Math.abs(f.s - raw.s) < 0.017)
     assert.ok(Math.abs(f.offset - raw.x) <= 0.10001)
     assert.ok(Math.abs(f.y - raw.y) < 0.29)
     assert.ok(Math.abs(f.pose.tuck - raw.tuck) < 0.034 && Math.abs(f.pose.lean - raw.lean) < 0.067)
@@ -256,7 +255,7 @@ test('收到 36 号整趟雪迹，35 号借弯、回正、弹上屋脊、扔球�
   assert.equal(reply.m.chuan.ended, first.sent.finish)
   assert.ok(reply.cues.includes('aurora_burst') && reply.cues.includes('slingshot_launch'))
   assert.ok(reply.top >= 12 && reply.deck > 75 && reply.cues.includes('bell_ring'))
-  assert.ok(reply.cues.includes('snowball_save') && reply.cues.includes('chuckle'))
+  assert.ok(reply.cues.includes('snowball_hit') && reply.cues.includes('chuckle'))
   assert.ok(reply.m.golden.some((strip) => strip.side === 1 && strip.s > 0))
   assert.equal(encodeTape(first.sent), first.code)
   const back = send(reply.sent)
@@ -287,7 +286,8 @@ test('雪迹拒绝越界、回退、异常姿态、坏时长、超长数据和�
     change(1, 128),
     change(1, Buffer.from(code, 'base64url')[1] | 0x80),
     change(2, 255),
-    change(3, 0),
+    change(3, 1),
+    change(4, 1),
     change(5, 128),
     change(6, 64),
     change(-6, 200),
@@ -310,9 +310,9 @@ test('一个全程俯身、另一个放松慢滑，收信人仍能拉住丝带�
     const slide = (m, fast) => {
       let longest = 0
       const input = { blue: { steer: 0, tuck: fast }, orange: idle }
-      for (let i = 0; i < 90 * 60 && !m.finished; i++) {
+      for (let i = 0; i < 125 * 60 && !m.finished; i++) {
         m.tick(1 / 60, input)
-        if (m.progressS < 1495) {
+        if (m.progressS < finishLine - 30) {
           longest = Math.max(longest, Math.abs(m.chuan.s - m.xiao.s))
           if (m.replay) assert.ok(m.ribbonActive)
         }
@@ -332,7 +332,7 @@ test('一个全程俯身、另一个放松慢滑，收信人仍能拉住丝带�
 test('碰撞后贴住真实冰面，高架滑出时逐步回到下层，跳幕不能导出半截雪迹', () => {
   const m = new MeadowPlay(nop)
   for (const f of m.pair) {
-    f.s = f.pose.s = 450
+    f.s = f.pose.s = 565
     f.offset = 23.9
     f.x = trackCenter(f.s) + f.offset
     f.y = groundY(f.s, f.x)
@@ -342,10 +342,11 @@ test('碰撞后贴住真实冰面，高架滑出时逐步回到下层，跳幕�
     assert.ok(Math.abs(f.offset) <= trackHalf(f.s))
     assert.equal(f.y, groundY(f.s, f.x))
   }
-  m.chuan.s = m.chuan.pose.s = 865
+  const exit = canyonRoof.start + 96
+  m.chuan.s = m.chuan.pose.s = exit
   m.chuan.offset = 20.6
   m.chuan.pose.airDuration = 1
-  m.chuan.y = groundY(865, trackCenter(865) + 20.6) + 9
+  m.chuan.y = groundY(exit, trackCenter(exit) + 20.6) + 9
   m.tick(0.1, still)
   assert.ok(m.chuan.offset >= 19.09 && m.chuan.offset < 20.6)
   m.jumpToAct(4)
@@ -361,7 +362,7 @@ test('冰湖相撞后持续朝外压，雪人滑到雪堤边停住横移，左�
       [m.chuan, 19.4, -3],
       [m.xiao, 17.97, 12]
     ]) {
-      const s = 410,
+      const s = 560,
         offset = off * side,
         x = trackCenter(s) + offset
       Object.assign(f, { s, offset, x, z: -s, y: groundY(s, x), vx: side * speed })
@@ -374,23 +375,26 @@ test('冰湖相撞后持续朝外压，雪人滑到雪堤边停住横移，左�
       peak = Math.max(peak, Math.abs(m.chuan.offset))
     }
     assert.equal(m.director.tumbles, 1)
-    assert.equal(peak, trackHalf(410))
+    assert.equal(peak, trackHalf(560))
   }
 })
 
 test('来信已经跌下薄冰时，收信人沿完整桥面借力救人，不会两人同时悬空或把绳速带过终点', () => {
   const source = new MeadowPlay(nop)
-  for (let j = 0; j < 60 * 90 && !source.finished; j++) {
+  for (let j = 0; j < 60 * 125 && !source.finished; j++) {
     const s = source.chuan.s
-    source.tick(1 / 60, { blue: { tuck: s < 610, steer: s > 710 ? 1 : 0 }, orange: { tuck: true, steer: 0 } })
+    source.tick(1 / 60, {
+      blue: { tuck: s < breakaway.start - 55, steer: s > breakaway.start + 45 ? 1 : 0 },
+      orange: { tuck: true, steer: 0 }
+    })
   }
   assert.equal(source.director.caught, 1)
   const sent = decodeTape(encodeTape(source.postcardTape), lengths)
   const actions = []
   const m = new MeadowPlay((e) => actions.push(e), sent)
   let reaching = 0
-  for (let j = 0; j < 60 * 90 && !m.finished; j++) {
-    m.tick(1 / 60, { blue: { tuck: false, steer: m.player.s > 600 ? -1 : 0 }, orange: idle })
+  for (let j = 0; j < 60 * 125 && !m.finished; j++) {
+    m.tick(1 / 60, { blue: { tuck: false, steer: m.player.s > breakaway.start - 65 ? -1 : 0 }, orange: idle })
     if (m.recordingSkier.state === 'rescue') {
       assert.equal(m.player.state, 'ski')
       assert.ok(m.player.lending && m.player.reaching * m.recordingSkier.reaching < 0)

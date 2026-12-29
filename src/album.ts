@@ -1,4 +1,12 @@
-import { decodeTape, encodeTape, moves, sharedMoment, type GhostTape, type TrailMove } from './memories'
+import {
+  decodeTape,
+  encodeTape,
+  maxTapeLength,
+  moves,
+  sharedMoment,
+  type GhostTape,
+  type TrailMove
+} from './memories'
 import type { Exposure } from './postcard'
 import { runs, type Run } from './race'
 import { meets } from './timeline'
@@ -412,7 +420,7 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
     const entry = file.files?.[0]
     if (!entry) return
     file.value = ''
-    invitation(entry.size <= 8100 ? (await entry.text()).trim() : '')
+    invitation(entry.size <= maxTapeLength ? (await entry.text()).trim() : '')
   }
   open.onclick = page
   chapters.forEach((b, i) => {

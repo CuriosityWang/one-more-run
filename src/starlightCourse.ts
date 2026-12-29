@@ -1,11 +1,16 @@
 import { clamp, random, smooth } from './course.ts'
 
-// Linear 1580m scenic two-player downhill: "Starlight Descent".
+// A two-kilometre downhill with a short runout beyond the timing line.
 // Five seamless vistas from golden sunset village → frozen deer lake →
 // clocktower & steam-train canyon → emerald aurora lantern corridor → starlight plaza.
-export const courseLength = 1580
+export const finishLine = 2100
+export const courseLength = finishLine + 55
 export const villageStart = { s: 8, offset: 3.25 }
-export const finishLine = 1525
+export const lake = { start: 390, end: 880 }
+export const aurora = { start: 1400, end: 1945 }
+export const forestGate = 1642
+export const snowBarrier = 1300
+export const slingLead = 50
 
 export interface ScenicAct {
   name: string
@@ -14,11 +19,11 @@ export interface ScenicAct {
 }
 
 export const scenicActs: ScenicAct[] = [
-  { name: '雪人村薄暮', start: 0, end: 280 },
-  { name: '蓝冰湖与鹿林', start: 280, end: 640 },
-  { name: '钟楼与列车峡谷', start: 640, end: 1020 },
-  { name: '极光星夜灯廊', start: 1020, end: 1420 },
-  { name: '山脚星光广场', start: 1420, end: courseLength }
+  { name: '雪人村薄暮', start: 0, end: lake.start },
+  { name: '蓝冰湖与鹿林', ...lake },
+  { name: '钟楼与列车峡谷', start: lake.end, end: aurora.start },
+  { name: '极光星夜灯廊', ...aurora },
+  { name: '山脚星光广场', start: aurora.end, end: courseLength }
 ]
 
 export function actAt(s: number) {
@@ -30,14 +35,14 @@ export function actAt(s: number) {
 
 // Gentle sweeping S-curves so each bend reveals the next landmark.
 export function trackCenter(s: number) {
-  const c1 = 22 * Math.sin(s * 0.0058)
-  const c2 = 13 * Math.sin(s * 0.0124 + 0.7)
+  const c1 = 22 * Math.sin(s * 0.00421)
+  const c2 = 13 * Math.sin(s * 0.00901 + 0.7)
   // Straighten nicely through the frozen lake, railway canyon & finish plaza.
   const straight =
     1 -
-    0.55 * smooth(s, 310, 380) * (1 - smooth(s, 540, 610)) -
-    0.7 * smooth(s, 790, 840) * (1 - smooth(s, 910, 970)) -
-    0.85 * smooth(s, 1440, 1500)
+    0.55 * smooth(s, 418, 524) * (1 - smooth(s, 743, 838)) -
+    0.7 * smooth(s, 1086, 1156) * (1 - smooth(s, 1254, 1336)) -
+    0.85 * smooth(s, 1982, 2060)
   return (c1 + c2) * clamp(straight, 0.12, 1)
 }
 
@@ -47,10 +52,10 @@ export function trackSlopeX(s: number) {
 
 // Generous playable width: wide enough for a sweeping 14m ribbon without feeling lost.
 export function trackHalf(s: number) {
-  const lakeWide = 9.5 * smooth(s, 290, 355) * (1 - smooth(s, 575, 635))
-  const auroraWide = 4.5 * smooth(s, 1050, 1110) * (1 - smooth(s, 1370, 1430))
-  const plazaWide = 7 * smooth(s, 1440, 1510)
-  const railBank = 2.05 * smooth(s, 810, 840) * (1 - smooth(s, 943, 981))
+  const lakeWide = 9.5 * smooth(s, 397, 485) * (1 - smooth(s, 790, 874))
+  const auroraWide = 4.5 * smooth(s, 1440, 1528) * (1 - smooth(s, 1886, 1968))
+  const plazaWide = 7 * smooth(s, 1978, 2080)
+  const railBank = 2.05 * smooth(s, 1114, 1156) * (1 - smooth(s, snowBarrier, 1352))
   return 15.5 + lakeWide + auroraWide + plazaWide - railBank
 }
 
@@ -66,34 +71,35 @@ export interface JumpRamp {
 
 export const scenicJumps: JumpRamp[] = [
   // 1. Village outlook hop
-  { s: 218, length: 18, height: 1.9, minOff: -12, maxOff: 12 },
+  { s: 298, length: 18, height: 1.9, minOff: -12, maxOff: 12 },
   // 2. Lake partner-unlocked golden ramps (left for Blue, right for Orange)
-  { s: 528, length: 20, height: 2.35, minOff: -17, maxOff: -2, boostOnly: 1 },
-  { s: 528, length: 20, height: 2.35, minOff: 2, maxOff: 17, boostOnly: 0 },
+  { s: 726, length: 20, height: 2.35, minOff: -17, maxOff: -2, boostOnly: 1 },
+  { s: 726, length: 20, height: 2.35, minOff: 2, maxOff: 17, boostOnly: 0 },
   // Low kickers keep the middle lane open under the crystal bridges.
-  { s: 783, length: 16, height: 1.25, minOff: -5, maxOff: 4 },
-  { s: 1127, length: 15, height: 1.4, minOff: -4, maxOff: 6 },
-  { s: 1285, length: 22, height: 2.3, minOff: -5, maxOff: 16 }
+  { s: 1082, length: 16, height: 1.25, minOff: -5, maxOff: 4 },
+  { s: 1556, length: 15, height: 1.4, minOff: -4, maxOff: 6 },
+  { s: 1770, length: 22, height: 2.3, minOff: -5, maxOff: 16 }
 ]
 
-export const trainCrossing = { s: 888, x: 7.4 }
-export const railHeight = (s: number) => 113.3 - 0.162 * (s - 855)
-export const canyonRoof = { start: 795, end: 925, offset: 9.4, nodes: [848, 868, 889, 910] }
+export const trainCrossing = { s: 1222, x: 7.4 }
+export const railGrade = 0.155
+export const railHeight = (s: number) => 230.5 - 0.138 * trainCrossing.s - railGrade * (s - trainCrossing.s)
+export const canyonRoof = { start: 1092, end: 1278, offset: 9.4, nodes: [1166, 1195, 1224, 1254] }
 export const skyways = [
-  { start: 225, end: 310, offset: -9.4, nodes: [248, 259, 270, 281, 292, 303] },
+  { start: 306, end: 426, offset: -9.4, nodes: [338, 353, 368, 383, 398, 413] },
   canyonRoof,
-  { start: 1140, end: 1310, offset: -11.6, nodes: [1185, 1241, 1297] }
+  { start: 1568, end: 1810, offset: -11.6, nodes: [1628, 1709, 1792] }
 ]
 export const ramps = [
-  { s: 389, offset: -13.3 },
-  { s: 437, offset: 0 },
-  { s: 507, offset: 13.3 }
+  { s: 535, offset: -13.3 },
+  { s: 600, offset: 0 },
+  { s: 693, offset: 13.3 }
 ]
-export const breakaway = { start: 665, end: 765, size: 5, count: 20 }
+export const breakaway = { start: 914, end: 1054, size: 5, count: 28 }
 // The middle span has already lost its outside shoulders. These are
 // visible openings; intact plates still wait 1.4 s after the leader.
 export function bridgeHalf(s: number) {
-  return 15.48 - 7.68 * smooth(s, 668, 704) * (1 - smooth(s, 724, 761))
+  return 15.48 - 7.68 * smooth(s, 918, 967) * (1 - smooth(s, 992, 1046))
 }
 export function bridgeTile(s: number) {
   return Math.floor((s - breakaway.start) / breakaway.size)
@@ -103,7 +109,10 @@ export function skyOffset(i: number, s: number) {
   const way = skyways[i]
   const lane = way.offset + 1.35 * Math.sin((s - way.start) * 0.053)
   return i === 1
-    ? lane + (trainCrossing.x - trackCenter(s) - lane) * smooth(s, 833, 862) * (1 - smooth(s, 893, 925))
+    ? lane +
+        (trainCrossing.x - trackCenter(s) - lane) *
+          smooth(s, 1145, 1186) *
+          (1 - smooth(s, 1230, canyonRoof.end))
     : lane
 }
 
@@ -114,12 +123,12 @@ export function skyHeight(i: number, s: number) {
     i === 0
       ? 0.58 * Math.cos(((d - 1) * Math.PI) / 5.5)
       : i === 1
-        ? 0.86 * Math.cos((d * Math.PI) / 65)
-        : 1.12 * Math.sin((d * 6 * Math.PI) / 170)
+        ? 0.86 * Math.cos((d * 2 * Math.PI) / (skyways[1].end - skyways[1].start))
+        : 1.12 * Math.sin((d * 6 * Math.PI) / (skyways[2].end - skyways[2].start))
   return baseHeight(s) + 10.35 + rise
 }
 
-export const rollingSlopes = [120, 1040]
+export const rollingSlopes = [120]
 export function buildRollers() {
   return rollingSlopes.flatMap((start) =>
     [-7, 6.7, 0.45].map((offset, j) => ({
@@ -136,19 +145,19 @@ export function buildRollers() {
 }
 
 export function lakeIceAt(s: number, offset: number) {
-  const along = smooth(s, 295, 345) * (1 - smooth(s, 580, 625))
+  const along = smooth(s, 405, 474) * (1 - smooth(s, 796, 862))
   const across = 1 - smooth(Math.abs(offset), 17, 23)
   return along * across
 }
 
 export function baseHeight(s: number) {
-  // Continuous comfortable downhill drop (~215m vertical across 1580m).
+  // Retain the downhill grade through the longer approaches.
   const drop = -0.138 * s
   // Gentle flat shelf over the frozen lake and finish plaza.
-  const lakeShelf = 4.2 * smooth(s, 300, 420) * (1 - smooth(s, 560, 660))
-  const canyonDip = -5.5 * smooth(s, 840, 888) * (1 - smooth(s, 915, 975))
-  const plazaFlat = 5.5 * smooth(s, 1450, 1560)
-  const wave = 1.15 * Math.sin(s * 0.022) + 0.55 * Math.cos(s * 0.049)
+  const lakeShelf = 4.2 * smooth(s, 413, 576) * (1 - smooth(s, 770, 907))
+  const canyonDip = -5.5 * smooth(s, 1157, trainCrossing.s) * (1 - smooth(s, 1259, 1342))
+  const plazaFlat = 5.5 * smooth(s, 1990, 2135)
+  const wave = 1.15 * Math.sin(s * 0.01595) + 0.55 * Math.cos(s * 0.0355)
   return 230 + drop + lakeShelf + canyonDip + plazaFlat + wave
 }
 
@@ -159,19 +168,21 @@ export function groundY(s: number, worldX: number) {
   const base = baseHeight(s)
   // Soft snowbanks outside trackHalf keep players naturally guided into the valley.
   const rail =
-    smooth(s, 745, 779) * (1 - smooth(s, 980, 1002)) * (1 - smooth(Math.abs(worldX - trainCrossing.x), 3, 7))
+    smooth(s, 1028, 1072) *
+    (1 - smooth(s, 1348, 1380)) *
+    (1 - smooth(Math.abs(worldX - trainCrossing.x), 3, 7))
   // Only the immediate shoulder banks up. Extending a power function to
   // the far edge raises a 400-metre wall and hides the entire mountain.
   const margin = absOff - half
   const bank = (1 - rail) * (2.4 * smooth(margin, 0, 9) + 3.7 * smooth(margin, 6, 26))
   const canyon =
     -32 *
-    smooth(s, 657, 675) *
-    (1 - smooth(s, 755, 774)) *
+    smooth(s, breakaway.start - 9, breakaway.start + 10) *
+    (1 - smooth(s, breakaway.end - 10, breakaway.end + 9)) *
     smooth(absOff, 15.42, 17.8) *
     (1 - smooth(absOff, 18, 36))
   // Subtle halfpipe bowl curve during the aurora lantern corridor!
-  const auroraCurve = smooth(s, 1050, 1110) * (1 - smooth(s, 1380, 1435)) * 1.95 * smooth(absOff, 7, half)
+  const auroraCurve = smooth(s, 1440, 1528) * (1 - smooth(s, 1898, 1975)) * 1.95 * smooth(absOff, 7, half)
   let ramp = 0
   for (const j of scenicJumps) {
     if (s >= j.s - j.length && s <= j.s + 3 && off >= j.minOff - 2 && off <= j.maxOff + 2) {
@@ -200,51 +211,51 @@ export interface StarGate {
 export const starGates: StarGate[] = [
   {
     id: 0,
-    s: 455,
+    s: 651,
     offset: -8.5,
     half: 5.5,
     side: 1,
-    boostStart: 465,
-    boostEnd: 545,
+    boostStart: 664,
+    boostEnd: 748,
     boostSide: -1,
     label: '小满，接着！'
   },
   {
     id: 1,
-    s: 455,
+    s: 651,
     offset: 8.5,
     half: 5.5,
     side: -1,
-    boostStart: 465,
-    boostEnd: 545,
+    boostStart: 664,
+    boostEnd: 748,
     boostSide: 1,
     label: '阿川，接着！'
   },
   {
     id: 2,
-    s: 762,
+    s: 1055,
     offset: -8,
     half: 5.5,
     side: 1,
-    boostStart: 774,
-    boostEnd: 882,
+    boostStart: 1068,
+    boostEnd: 1210,
     boostSide: -1,
     label: '快看，火车！'
   },
   {
     id: 3,
-    s: 762,
+    s: 1055,
     offset: 8,
     half: 5.5,
     side: -1,
-    boostStart: 774,
-    boostEnd: 882,
+    boostStart: 1068,
+    boostEnd: 1210,
     boostSide: 1,
     label: '轮到你飞了！'
   }
 ]
 
-// 52 scenic lights lining the 5 vistas — swept alight by the players' blue-orange ribbon!
+// Scenic lights lining the 5 vistas — swept alight by the players' blue-orange ribbon!
 export type LampKind = 'village' | 'crystal' | 'banner' | 'aurora' | 'plaza'
 export interface ScenicLamp {
   id: number
@@ -268,35 +279,35 @@ export function buildScenicLamps(): ScenicLamp[] {
 
   // Act 1: Snowman Village warm posts (starts right in front of spawn at s = 38m so players understand in 2 seconds!)
   for (let i = 0; i < 10; i++) {
-    const s = 38 + i * 24
+    const s = 38 + i * 34
     const sway = (i % 2 ? 1 : -1) * (3.5 + (i % 3) * 1.4)
     add(s, sway, 'village')
   }
 
   // Act 2: Frozen Lake crystal chimes (sweeping arcs across the wide mirror ice!)
   for (let i = 0; i < 12; i++) {
-    const s = 315 + i * 26
+    const s = 425 + i * 37
     const arc = Math.sin(i * 0.72) * 10.5
     add(s, arc, 'crystal')
   }
 
   // Act 3: Clocktower & Train Canyon lanterns
   for (let i = 0; i < 10; i++) {
-    const s = 660 + i * 33
+    const s = 906 + i * 48
     const off = i === 6 ? -5 : i % 2 ? 5.2 : -5.2
     add(s, off, 'banner')
   }
 
   // Act 4: Emerald Aurora Corridor (wide S-wave of glowing star lanterns!)
   for (let i = 0; i < 14; i++) {
-    const s = 1045 + i * 26
+    const s = 1435 + i * 37
     const off = Math.sin(i * 0.85) * 9.8
     add(s, off, 'aurora')
   }
 
   // Act 5: Finish Starlight Plaza finale archway lights
   for (let i = 0; i < 6; i++) {
-    const s = 1435 + i * 15
+    const s = 1970 + i * 23
     add(s, (i % 2 ? 1 : -1) * 6.5, 'plaza')
   }
   return list
@@ -344,37 +355,38 @@ export function buildSceneryLayout() {
   placeCabin(84, 1, 7, 7, 8, 3.8, 0x89513d)
   placeCabin(136, -1, 7.5, 9, 8, 4.4, 0xb86442)
   placeCabin(182, 1, 6.5, 7.5, 8, 4.0, 0x7e4e3f)
-  placeCabin(246, -1, 8, 8.5, 9, 4.2, 0x995339)
+  placeCabin(231, 1, 7, 7.5, 9, 3.9, 0x854e3c)
+  placeCabin(286, -1, 8, 8.5, 9, 4.2, 0x995339)
 
   // Clocktower village cabins (Act 3)
-  placeCabin(645, 1, 7, 8.5, 9, 4.4, 0xa15137)
-  placeCabin(775, -1, 8, 9, 8, 4.5, 0x865049)
+  placeCabin(883, 1, 7, 8.5, 9, 4.4, 0xa15137)
+  placeCabin(1074, -1, 8, 9, 8, 4.5, 0x865049)
 
   // Plaza cabins (Act 5)
-  placeCabin(1485, -1, 6, 9, 9, 4.5, 0xb25f3f)
-  placeCabin(1495, 1, 6, 8.5, 9, 4.3, 0x91533b)
-  placeCabin(1548, -1, 4, 8, 8, 4.1, 0x854e3c)
-  placeCabin(1552, 1, 4, 8, 8, 4.1, 0xa4573a)
+  placeCabin(2040, -1, 6, 9, 9, 4.5, 0xb25f3f)
+  placeCabin(2052, 1, 6, 8.5, 9, 4.3, 0x91533b)
+  placeCabin(finishLine + 23, -1, 4, 8, 8, 4.1, 0x854e3c)
+  placeCabin(finishLine + 27, 1, 4, 8, 8, 4.1, 0xa4573a)
 
   // Smiling snowmen greeting along the trail
   for (const [s, off] of [
     [24, -6.2],
     [66, 8.4],
     [164, -9.2],
-    [695, 9.5],
-    [1465, -11],
-    [1465, 11]
+    [890, 9.5],
+    [2012, -11],
+    [2012, 11]
   ]) {
     const x = trackCenter(s) + off
     snowmen.push({ x, z: -s, y: groundY(s, x), yaw: off > 0 ? -0.45 : 0.45 })
   }
 
-  // Framing spruce forest lining both banks of the 1580m valley (never blocking the piste!).
+  // Framing spruce forest lining both banks of the valley (never blocking the piste!).
   for (let s = -20; s <= courseLength + 60; s += 5.5) {
     const c = trackCenter(s)
     const half = trackHalf(s)
-    const isLake = s > 305 && s < 610
-    const isBridge = Math.abs(s - trainCrossing.s) < 18 || (s > 664 && s < 764)
+    const isLake = s > lake.start + 30 && s < lake.end - 40
+    const isBridge = Math.abs(s - trainCrossing.s) < 18 || (s > breakaway.start && s < breakaway.end)
     if (isBridge) continue
     for (const side of [-1, 1]) {
       const count = isLake ? 2 : 3
@@ -382,7 +394,7 @@ export function buildSceneryLayout() {
         const margin = (isLake ? 4.5 : 2.8) + k * 7.5 + rng() * 5.5
         const x = c + side * (half + margin)
         const z = -(s + (rng() - 0.5) * 4.5)
-        if (s >= 748 && s <= 1000 && Math.abs(x - trainCrossing.x) < 5.5) continue
+        if (s >= 1025 && s <= 1380 && Math.abs(x - trainCrossing.x) < 5.5) continue
         if (cabins.some((h) => Math.abs(h.x - x) < h.w * 0.7 + 3.5 && Math.abs(h.z - z) < h.d * 0.7 + 3.5))
           continue
         trees.push({ x, z, y: groundY(-z, x), size: 9.5 + rng() * 11 })
@@ -391,9 +403,9 @@ export function buildSceneryLayout() {
   }
 
   const clockSpot = {
-    x: trackCenter(650) - trackHalf(650) - 5.5,
-    z: -650,
-    y: groundY(650, trackCenter(650) - trackHalf(650) - 5.5)
+    x: trackCenter(894) - trackHalf(894) - 5.5,
+    z: -894,
+    y: groundY(894, trackCenter(894) - trackHalf(894) - 5.5)
   }
 
   return { cabins, snowmen, trees, clockSpot }

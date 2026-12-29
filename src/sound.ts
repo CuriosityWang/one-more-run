@@ -125,7 +125,7 @@ export class Score {
     void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
   }
   prepareWinter() {
-    const notes = ['piano', 'soft', 'cello', 'pluck', 'bow']
+    const notes = ['piano', 'soft', 'cello', 'pluck', 'bow', 'laugh_warm']
     if (!this.enabled) return this.preload(...notes)
     return this.load(notes)
   }
@@ -754,6 +754,25 @@ export class Score {
       return
     }
     switch (event) {
+      case 'winter_wave':
+        this.scrape([1120, 330], 0.12, 0.14, 0, pan)
+        this.chime(739.99, 0.43, 0.056, 0, pan, 'sine')
+        this.chime(739.99, 0.85, 0.033, 0.4, -pan, 'sine')
+        this.sound('laugh_warm', 0.29, 1.03, 0.43, 0, 0.93, -pan)
+        break
+      case 'winter_carve':
+      case 'winter_arch':
+      case 'winter_ice': {
+        // Draw from the same D-major pentatonic colour as the ice bells.
+        const pitch = [74, 76, 78, 81, 83][weight]
+        const arch = event === 'winter_arch'
+        const ice = event === 'winter_ice'
+        const frequency = 440 * 2 ** ((pitch - 69) / 12)
+        if (!ice) this.note(pitch, arch ? 0.09 : 0.13, 0, 'pluck', pan, 1.2)
+        this.chime(frequency, ice ? 1.6 : 1.18, ice ? 0.043 : 0.027, 0.03, pan, 'sine')
+        this.chime(2 * frequency, 0.78, arch ? 0.021 : 0.013, arch ? 0.105 : 0.047, -pan, 'sine')
+        break
+      }
       case 'charge':
         this.chime(440, 0.55, 0.054, 0, -0.2, 'sine')
         this.chime(554.36, 0.45, 0.066, 0.08, 0.1, 'sine')

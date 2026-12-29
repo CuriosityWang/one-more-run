@@ -8,7 +8,7 @@ import { disposeViews, shadowDisk } from './fieldView'
 import { skiTrail, buildPartnerRibbon } from './starlightEffects'
 import type { FieldSkier } from './fieldSkier'
 import type { DualInput, MeadowAction } from './meadowPlay'
-import { ZenPlay, cliffAt, sector, season, zenNames } from './zenCourse'
+import { ZenPlay, sector, season, zenNames } from './zenCourse'
 import { zenScenery } from './zenScenery'
 
 function spindrift(scene: T.Scene) {
@@ -67,7 +67,7 @@ function spindrift(scene: T.Scene) {
 }
 
 export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Texture, action: MeadowAction) {
-  const model = new ZenPlay(action)
+  const model = new ZenPlay(action, Math.floor(Math.random() * 0x100000000))
   const { course: c, run, chuan: a, xiao: b } = model
   const scene = new T.Scene()
   const world = landscape(sky)
@@ -117,7 +117,7 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
   function aim(f: FieldSkier, aspect: number, low: boolean) {
     const s = full ? model.progressS : f.s
     const i = sector(s)
-    const d = season(i) === 1 ? s - cliffAt(i) : -200
+    const d = season(i) === 1 ? s - c.shape(i).lip : -200
     const over = smooth(d, -14, 21) * (1 - smooth(d, 38, 82))
     const mid = full ? (a.x + b.x) * 0.5 : f.x
     const offset = full ? (a.offset + b.offset) * 0.5 : f.offset
@@ -133,7 +133,7 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     // Keep the horizon and both silhouettes in frame as the ground falls away.
     gaze.set(
       mix(mid + slope * 10, c.center(s + 10) + offset, 0.68),
-      down + 0.04 - 5.48 * over,
+      down + 0.04 - 5.48 * over + (low ? 0 : 1.1 * model.meteorShower),
       model.origin - s - 10 + 8.2 * over
     )
     cam.aspect = aspect

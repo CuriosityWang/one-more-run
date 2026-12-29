@@ -1,5 +1,5 @@
 import './style.css'
-import { fieldControls } from './fieldControls'
+import { activeInput, fieldControls, tuckHeld } from './fieldControls'
 import { album, Film, printCard, download } from './album'
 import { newMemories, Recorder, type GhostTape, encodeTape } from './memories'
 import { winterFace } from './ending'
@@ -91,7 +91,7 @@ let transition:
   | { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void }
   | undefined
 let activeStill: Frame | undefined, activeInsert: Frame | undefined
-const keyHeld = () => pressing || keys.has('Space')
+const keyHeld = () => pressing || tuckHeld(keys)
 
 void Promise.all([
   slope(play),
@@ -546,11 +546,7 @@ function drawField(dt: number) {
   if (done && coopFinish.hidden) setupTrail(active.model.postcardTape, !!replay)
   coopFinish.hidden = !done
   const intro = choosing || t < (winter ? 1.6 : 3.4)
-  const blue = touch
-    ? '左边横拖转向　松开俯身跳'
-    : solo
-      ? 'A / D 转向　空格俯身　Q 扔雪球'
-      : 'A / D 转向　W 俯身　Q 扔雪球'
+  const blue = touch ? '左边横拖转向　松开俯身跳' : 'A / D 转向　空格俯身　Q 扔雪球'
   const orange = touch ? '右边横拖转向　松开俯身跳' : '← → 转向　↑ 俯身　/ 扔雪球'
   if (winter) {
     message(
@@ -559,11 +555,14 @@ function drawField(dt: number) {
         ? touch
           ? '横拖转向　松开俯身跳'
           : solo
-            ? 'A / D 转向　空格俯身　C 留影'
-            : 'A / D 转向　W 俯身'
+            ? 'A / D 转向　空格俯身　Q 挥杖　C 留影'
+            : 'A / D 转向　空格俯身　Q 挥杖'
         : ''
     )
-    message('hint-orange', intro && !solo ? (touch ? '横拖转向　松开俯身跳' : '← → 转向　↑ 俯身') : '')
+    message(
+      'hint-orange',
+      intro && !solo ? (touch ? '横拖转向　松开俯身跳' : '← → 转向　↑ 俯身　/ 挥杖') : ''
+    )
     beaconBlue.hidden = beaconOrange.hidden = true
     return
   }
@@ -826,7 +825,7 @@ function storyTick(dt: number) {
     if (canRespond(photo, photoTime)) {
       message(
         'hint',
-        touch ? '按住「俯身」应战' : keyHeld() ? '松开空格，再按住俯身应战' : '按住 空格 俯身应战'
+        touch ? '按住「俯身」应战' : keys.has('Space') ? '松开空格，再按住俯身应战' : '按住 空格 俯身应战'
       )
       tuck.hidden = !touch
     }
@@ -974,8 +973,14 @@ function event(e: Change) {
 }
 function raceTick(dt: number) {
   if (field) {
-    if (fieldPreview > 0) fieldPreview = Math.max(0, fieldPreview - dt)
-    else if (field.kind === 'zen' || !field.photos.ready) field.tick(dt, fieldPads.read(onePlayer(field)))
+    const input = fieldPads.read(onePlayer(field))
+    if (activeInput(input.blue) || activeInput(input.orange)) fieldPreview = 0
+    if (fieldPreview > 0) {
+      // The local pair needs time to choose. An invitation and a winter
+      // glide can start by themselves, as they already have a partner.
+      if (field.kind === 'starlight' && !field.model.replay) return
+      fieldPreview = Math.max(0, fieldPreview - dt)
+    } else if (field.kind === 'zen' || !field.photos.ready) field.tick(dt, input)
     if (field.kind === 'zen' || !field.photos.ready || coopFinish.hidden) drawField(dt)
     return
   }
@@ -1222,23 +1227,10 @@ function snow(dt: number) {
 function onePlayer(f: NonNullable<typeof field>) {
   return f.kind === 'zen' ? f.model.soloAssist : f.model.fullView
 }
-function fieldKey(k: string) {
-  if (!field || !onePlayer(field)) return k
-  if (k === 'ArrowLeft') return 'KeyA'
-  if (k === 'ArrowRight') return 'KeyD'
-  if (k === 'ArrowUp') return 'KeyW'
-  if (k === 'Slash') return 'KeyQ'
-  return k
-}
 function boot() {
   app.toggleAttribute('data-touch', touch)
   startButton.onclick = start
   el('field-photo').onclick = takePhoto
-  for (const pad of document.querySelectorAll<HTMLElement>('.field-pad')) {
-    pad.onpointerdown = () => {
-      fieldPreview = 0
-    }
-  }
   el('post-back').onclick = () => cut(title, 'dim', 0.42)
   el('post-plain').onclick = () => enterField('album')
   exit.onclick = () => (field ? leaveField() : enterField('race'))
@@ -1333,7 +1325,7 @@ function boot() {
   }
   tuck.onpointerup = (e) => {
     if (e.pointerId !== tuckFinger) return
-    if (pressing && !keys.has('Space')) tuckUp = true
+    if (pressing && !tuckHeld(keys)) tuckUp = true
     tuckFinger = undefined
     pressing = false
   }
@@ -1344,10 +1336,17 @@ function boot() {
     field?.resetControls()
   }
   play.onpointerdown = (e) => {
-    if (mode !== 'race' || paused || transition || buffering || drag || e.button !== 0) return
+    if (
+      mode !== 'race' ||
+      paused ||
+      (transition && !(field && fieldPreview)) ||
+      buffering ||
+      drag ||
+      e.button !== 0
+    )
+      return
     if (field) {
       fieldPads.down(e, onePlayer(field))
-      if (fieldPreview > 0) fieldPreview = 0
       return
     }
     play.setPointerCapture(e.pointerId)
@@ -1391,7 +1390,7 @@ function boot() {
       if (!e.repeat) void fullscreen()
       return
     }
-    if (paused || buffering || (transition && (field || (mode === 'race' && run?.last)))) return
+    if (paused || buffering || (transition && (field ? !fieldPreview : mode === 'race' && run?.last))) return
     if (mode === 'race' && !e.repeat && !transition) {
       if (!field && k === 'KeyQ') playSnow = true
       if (k === 'KeyC') takePhoto()
@@ -1431,26 +1430,12 @@ function boot() {
           return
         }
       }
-      if (
-        [
-          'KeyA',
-          'KeyD',
-          'KeyW',
-          'KeyQ',
-          'ArrowUp',
-          'ArrowLeft',
-          'ArrowRight',
-          'Slash',
-          'Enter',
-          'Space'
-        ].includes(k)
-      )
-        fieldPreview = 0
-      fieldPads.key(fieldKey(k), true, onePlayer(field), field.run.time)
+      fieldPads.key(k, true, onePlayer(field), field.run.time)
       return
     }
-    if (k === 'Space' && !pressing) tuckDown = true
+    const held = keyHeld()
     keys.add(k)
+    if (!held && keyHeld()) tuckDown = true
     if (k === 'Space' || k === 'Enter') {
       if (mode === 'title') start()
       else if (mode === 'story' && photo === 'again') {
@@ -1460,8 +1445,10 @@ function boot() {
   })
   window.addEventListener('keyup', (e) => {
     const k = e.code
-    if (field) fieldPads.key(fieldKey(k), false, onePlayer(field), field.run.time)
-    if (keys.delete(k) && k === 'Space' && !pressing) tuckUp = true
+    if (field) fieldPads.key(k, false, onePlayer(field), field.run.time)
+    const held = keyHeld()
+    keys.delete(k)
+    if (held && !keyHeld()) tuckUp = true
   })
   window.addEventListener('blur', () => {
     if (mode === 'race' && !transition && !paused && !buffering) dialog(true)

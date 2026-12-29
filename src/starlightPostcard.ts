@@ -1,3 +1,4 @@
+import { aurora, lake, forestGate, trainCrossing } from './starlightCourse.ts'
 import type { MeadowPlay } from './meadowPlay.ts'
 import type { StarlightDirector } from './starlightDirector.ts'
 
@@ -36,8 +37,11 @@ export class StarlightPostcard {
     // Choose the expression following the contact rather than the collision itself.
     const slap = t - d.mishapAt,
       pull = t - d.ropeAt
-    if (!this.taken[2] && ((slap >= 0.19 && slap < 0.63) || (pull >= 0.36 && pull < 0.62) || s > 1193)) {
-      this.gateShot = s > 1193 && !d.tumbles && !d.rescues
+    if (
+      !this.taken[2] &&
+      ((slap >= 0.19 && slap < 0.63) || (pull >= 0.36 && pull < 0.62) || s > forestGate - 1)
+    ) {
+      this.gateShot = s > forestGate - 1 && !d.tumbles && !d.rescues
       return 2
     }
     if (
@@ -47,10 +51,14 @@ export class StarlightPostcard {
           t - m.highFive.at < 0.85 &&
           Math.min(m.chuan.pose.lift, m.xiao.pose.lift) > 1.5) ||
         (s - d.trainS >= 27 && s - d.trainS < 92) ||
-        s > 885)
+        s > trainCrossing.s - 3)
     )
       return 0
-    if (!this.taken[1] && (s > 1274 || (s > 315 && s < 585 && t - d.burstAt >= 0.17 && t - d.burstAt < 0.52)))
+    if (
+      !this.taken[1] &&
+      (s > aurora.end - 195 ||
+        (s > lake.start + 30 && s < lake.end - 50 && t - d.burstAt >= 0.17 && t - d.burstAt < 0.52))
+    )
       return 1
     if (m.finished && t - m.finishedAt > 2.6 && !this.taken[3]) return 3
     return -1

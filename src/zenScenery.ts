@@ -4,7 +4,7 @@ import { Paint, noise, tau, type XYZ } from './paint'
 import { steamTrain } from './railway'
 import { buildForest, buildSkyDome, iceDeer } from './starlightScenery'
 import {
-  cliffAt,
+  lanternAt,
   lakeGrade,
   lightAt,
   range,
@@ -16,7 +16,7 @@ import {
 } from './zenCourse'
 
 // Recycle one strip. Only rows entering the front are sampled, even when a
-// frame crosses a 400 m boundary. All texture coordinates are course-local.
+// frame crosses a section boundary. All texture coordinates are course-local.
 function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
   const xs = [
     -148,
@@ -112,7 +112,7 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
     paint.uniforms.clock.value = time
     paint.uniforms.night.value = night
     paint.uniforms.dusk.value = dusk
-    paint.uniforms.polish.value = polishAt(m.progressS)
+    paint.uniforms.polish.value = polishAt(m)
     const start = Math.floor(m.progressS) - range.behind
     if (first === start) return
     const shift = base !== m.origin || start < first ? rows : Math.min(rows, start - first)
@@ -198,9 +198,12 @@ function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPl
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      vertexShader: `varying float strength;void main(){
+      uniforms: { riderZ: { value: 0 } },
+      vertexShader: `varying float strength;uniform float riderZ;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p;
-      gl_PointSize=clamp(2300./-p.z,1.,271.);strength=smoothstep(.9,6.,-p.z)*(1.-smoothstep(80.,192.,-p.z));}`,
+      float glow=1.-smoothstep(0.,12.,abs(position.z-riderZ));
+      gl_PointSize=clamp((2300.+820.*glow)/-p.z,1.,271.);
+      strength=(1.+.45*glow)*smoothstep(.9,6.,-p.z)*(1.-smoothstep(80.,192.,-p.z));}`,
       fragmentShader: `varying float strength;void main(){
       float d=length(gl_PointCoord-.5);gl_FragColor=vec4(1.,.61,.17,strength*exp(-d*7.));}`
     })
@@ -210,6 +213,7 @@ function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPl
   let last = -Infinity,
     origin = 0
   function regenerate() {
+    pools.material.uniforms.riderZ.value = m.origin - m.progressS
     const cell = Math.floor(m.progressS / 5)
     if (last === cell && origin === m.origin) return
     last = cell
@@ -224,12 +228,11 @@ function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPl
       // An object derives from its permanent course address, never its slot.
       const rng = random(c.seed + Math.imul(step, 31051))
       const dawn = lightAt(s, 0),
-        night = lightAt(s, 3),
         cloud = lightAt(s, 1)
       const off = c.width(s)
       const cx = c.center(s)
-      const clear = Math.abs(s - cliffAt(sector(s))) < 66 && cloud > 0.6
-      if (night > 0.42 && step % 5 === 0) {
+      const clear = Math.abs(s - c.shape(sector(s)).lip) < 66 && cloud > 0.6
+      if (lanternAt(s)) {
         const y = c.height(s) - m.originY
         transform.position.set(cx, y, m.origin - s)
         transform.rotation.set(0, 0, 0)
@@ -295,21 +298,25 @@ function goldenPass(scene: T.Scene, mat: T.Material, m: ZenPlay) {
       side: T.DoubleSide,
       depthWrite: false,
       forceSinglePass: true,
-      uniforms: { time: { value: 0 } },
-      vertexShader: `varying vec2 v;varying float h; uniform float time;${noise}
+      uniforms: { time: { value: 0 }, gold: { value: 0 } },
+      vertexShader: `varying vec2 v;varying float h; uniform float time,gold;${noise}
       void main(){
         v=position.xz;
-        vec2 uv=.062*v+time*vec2(.046,.012);
-        h=brush(uv)+.33*brush(uv*2.3);
-        vec3 p=position;p.y+=5.*(h-.5);
+        vec2 uv=.042*v+time*vec2(.046,.012);
+        h=brush(uv)+.26*brush(uv*2.3);
+        vec3 p=position;p.y+=(5.+gold*3.2)*(h-.5);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
       }`,
-      fragmentShader: `varying vec2 v;varying float h;uniform float time;${noise}
+      fragmentShader: `varying vec2 v;varying float h;uniform float time,gold;${noise}
       void main(){
         float f=.22*brush(v*.32+time*.05)+h*.72;
         vec3 sky=mix(vec3(.72,.54,.51),vec3(1.,.96,.77),smoothstep(.16,.92,f));
-        float edge=smoothstep(3.,26.,abs(v.x))*(1.-smoothstep(61.,96.,abs(v.y)));
-        gl_FragColor=vec4(sky,edge*.92);
+        float wisp=.28*brush(v*.137+time*.022)+.12*brush(v*.48)+.046*brush(v*.87);
+        float sun=h*.62+wisp;
+        vec3 honey=mix(vec3(.82,.53,.41),vec3(1.,.86,.51),smoothstep(.24,.73,sun));
+        sky=mix(sky,mix(honey,vec3(1.,.977,.82),smoothstep(.6,.9,sun)),gold);
+        float edge=smoothstep(3.,22.+wisp*18.,abs(v.x))*(1.-smoothstep(61.,96.,abs(v.y)));
+        gl_FragColor=vec4(sky,edge*(.65+.34*smoothstep(.24,.61,f)));
       }`
     })
   )
@@ -317,13 +324,14 @@ function goldenPass(scene: T.Scene, mat: T.Material, m: ZenPlay) {
   group.add(p.draw(mat), train.group, clouds)
   scene.add(group)
   return (t: number) => {
-    const i = sector(m.progressS + 204)
+    const i = sector(m.progressS + sectionLength / 2)
     const idx = i - season(i) + 1
-    const at = cliffAt(idx)
-    const d = at - m.progressS
-    group.visible = d < 246 && d > -58
-    if (!group.visible) return
     const c = m.course
+    const profile = c.shape(idx)
+    const at = profile.lip
+    const d = at - m.progressS
+    group.visible = d < 270 && d > -105
+    if (!group.visible) return
     const crossing = at + winterRail.beyondLip
     group.position.set(
       c.center(crossing),
@@ -332,31 +340,51 @@ function goldenPass(scene: T.Scene, mat: T.Material, m: ZenPlay) {
     )
     train.move(t, 7 - 0.154 * d)
     clouds.material.uniforms.time.value = t
+    clouds.material.uniforms.gold.value = profile.wonder === 'clouds' ? 1 : 0
   }
 }
 
 function slowDeer(scene: T.Group, mat: T.Material, m: ZenPlay) {
-  const herd = iceDeer(scene, mat)
+  const herd = iceDeer(scene, mat, 10)
   return (t: number) => {
     const idx = sector(m.progressS)
     const near = idx - season(idx) + 2
     const start = near * sectionLength
     const d = m.progressS - start
+    const gathering = m.course.shape(near).wonder === 'herd'
+    const trot = smooth(d, 110, 193) * (1 - smooth(d, 400, 474))
     for (let j = 0; j < herd.length; j++) {
       const { fig, legs } = herd[j]
-      fig.visible = d > -38 && d < 395
+      fig.visible = gathering ? d > 12 && d < 521 : j < 4 && d > -38 && d < sectionLength
       if (!fig.visible) continue
-      const side = j < 2 ? -1 : 1
-      const pace = 1.43 * t + j
-      const s = start + (j < 2 ? 130 : 259) - (j % 2) * 6 + 5.4 * Math.sin(0.29 * pace)
-      const x = side * (14.2 + (j % 2) * 2.7 + 1.9 * Math.sin(pace * 0.22))
+      const side = gathering ? (j % 2 ? 1 : -1) : j < 2 ? -1 : 1
+      const pace = (gathering ? 6.7 : 1.43) * t + j * 1.83
+      const s =
+        start +
+        (gathering
+          ? Math.min(469, Math.max(119, d)) + 8 + (j % 5) * 4.3 + 1.7 * Math.sin(0.71 * t + j)
+          : (j < 2 ? 172 : 407) - (j % 2) * 6 + 5.4 * Math.sin(0.29 * pace))
+      const x =
+        side *
+        (gathering
+          ? 5.8 + (j % 3) * 2.3 + 18 * (1 - trot) + Math.sin(0.91 * t + j)
+          : 14.2 + (j % 2) * 2.7 + 1.9 * Math.sin(pace * 0.22))
+      const bound = gathering && t > 0 ? Math.max(0, Math.sin(pace)) : 0
       fig.position.set(
         m.course.center(s) + x,
-        m.course.surface(s, x) - m.originY + 0.06 + 0.085 * Math.abs(Math.sin(pace)),
+        m.course.surface(s, x) - m.originY + 0.06 + 0.085 * Math.abs(Math.sin(pace)) + 0.71 * bound,
         m.origin - s
       )
-      fig.rotation.y = Math.PI * (0.5 + 0.44 * smooth(-Math.cos(pace * 0.29), -0.65, 0.65))
-      legs.forEach((leg, n) => (leg.rotation.z = (n === 0 || n === 3 ? 1 : -1) * 0.32 * Math.cos(pace)))
+      fig.rotation.y = gathering
+        ? Math.PI / 2 + 0.13 * Math.sin(t + j) + side * (1 - trot) * (d < 300 ? 0.78 : -0.78)
+        : Math.PI * (0.5 + 0.44 * smooth(-Math.cos(pace * 0.29), -0.65, 0.65))
+      fig.rotation.z = gathering ? 0.12 * Math.cos(pace) : 0
+      legs.forEach(
+        (leg, n) =>
+          (leg.rotation.z = gathering
+            ? (n < 2 ? -1 : 1) * 0.73 * Math.cos(pace + 0.39 * (n % 2))
+            : (n === 0 || n === 3 ? 1 : -1) * 0.32 * Math.cos(pace))
+      )
     }
   }
 }
@@ -395,10 +423,15 @@ function fallingSnow(scene: T.Scene) {
   }
 }
 
-function polishAt(s: number) {
+function polishAt(m: ZenPlay) {
+  const s = m.progressS
   if (season(sector(s)) !== 2) return 0
   const d = s % sectionLength
-  return smooth(d, 82, 112) * (1 - smooth(d, 288, 318))
+  const shore = m.course.shape(sector(s)).shore
+  return (
+    smooth(d, shore - 18, shore + 10) *
+    (1 - smooth(d, sectionLength - shore - 10, sectionLength - shore + 18))
+  )
 }
 
 export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m: ZenPlay) {
@@ -420,7 +453,7 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
     subjects,
     dispose: () => reflection.dispose(),
     reflect(renderer: T.WebGLRenderer, cam: T.Camera) {
-      if (!polishAt(m.progressS)) return
+      if (!polishAt(m)) return
       // Plane in the rebased world is y - k*z = b. Reflect across
       // its unit normal; the lifted skis leave the ice with their owner.
       const s = m.progressS
@@ -448,6 +481,7 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
       light.veil.value = veil + 0.17 * lake
       light.wonder.value = 0.71 + 0.24 * veil + (0.05 * m.run.flow.tier) / 3
       light.time.value = t * 0.46
+      light.shower.value = m.meteorShower
       light.meteor.value = low ? -1 : ((t % 17) - 3) / 2.82
       sky.visible = light.night.value > 0.005
       grove.regenerate()

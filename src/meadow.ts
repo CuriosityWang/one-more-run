@@ -141,12 +141,13 @@ export function meadow(
     const high = me.pose.lift >= partner.pose.lift ? me : partner
     if (model.fullView && (high.upper >= 0 || high.slung || (high.pose.launchS > 0 && high.airborne))) {
       const raised = smooth(high.pose.lift, 4.5, 9.8) * (1 - smooth(Math.abs(along), 15, 26))
-      const side = high.offset > 0 ? -1 : 1
       const x = (me.x + partner.x) * 0.5,
         z = Math.max(me.z, partner.z)
-      const far = Math.max(me.y, partner.y)
-      cam.position.lerp(proj.set(x + side * (low ? 5.4 : 8.6), far + 6.2, z + 9.4), raised)
-      look.lerp(proj.set(x, (me.y + partner.y) * 0.5 + 1.2, (me.z + partner.z) * 0.5 - 1.2), raised)
+      // Keep the flying bib against the snow. Follow its crossing of the
+      // centreline continuously, including the transfer to the train bridge.
+      const inward = clamp(high.offset, -10, 10) * (low ? 0.32 : 0.42)
+      cam.position.lerp(proj.set(x - inward, Math.max(me.y, partner.y) + 11.5, z + 10.6), raised)
+      look.lerp(proj.set(x, (me.y + partner.y) * 0.5 + 1.1, (me.z + partner.z) * 0.5 - 1.2), raised)
     }
     if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
     cam.lookAt(look)
@@ -154,7 +155,7 @@ export function meadow(
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
     cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst)
     if (model.fullView) {
-      const weight = 1 - smooth(Math.abs(along), 10, 21)
+      const weight = 1 - smooth(Math.abs(along), 14, 22)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)
       else cam.translateZ(Math.max(0, ((spread + 3) / Math.max(0.3, aspect)) * 0.77 - dist) * weight)
     }
@@ -251,7 +252,13 @@ export function meadow(
       // exact track. Come around the pair on the side that opens up the gap.
       const side = Math.sign((right.x - left.x) * (right.s - left.s)) || (slot === 1 ? -1 : 1)
       const aligned = (1 - smooth(w, 0.85, 3.9)) * (1 - smooth(gap, 5.2, 13))
-      const angle = side * (0.16 + 0.98 * aligned + 0.29 * smooth(gap, 15, 24))
+      // On the longer decks both skiers can follow the same line at two
+      // heights. Shoot from inside the piste, clear of the lamps and trees.
+      const upper = left.upper >= 0 ? left : right.upper >= 0 ? right : undefined
+      const angle =
+        upper && dy > 4.5
+          ? Math.atan2(-upper.offset, d)
+          : side * (0.16 + 0.98 * aligned + 0.29 * smooth(gap, 15, 24))
       portrait.position.set(
         x + d * Math.sin(angle),
         Math.max(left.y, right.y) + 1.75 + 0.16 * d,
@@ -297,7 +304,7 @@ export function meadow(
     world.light.value = 0.14 + 0.08 * (model.litCount / Math.max(1, model.totalLamps))
     scenery.updateShared(model, low)
     props(low)
-    visuals(height)
+    visuals(height, low)
     const slot = photos.next(model)
     if (slot >= 0) shoot(slot, width, height)
 

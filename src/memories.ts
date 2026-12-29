@@ -1,5 +1,5 @@
 import { clamp, mix, surface } from './course.ts'
-import { readFieldTape } from './starlightTape.ts'
+import { fieldHeader, readFieldTape } from './starlightTape.ts'
 import type { Run, Skier } from './race.ts'
 
 export interface RunMemories {
@@ -31,6 +31,7 @@ export interface GhostTape {
   frames: number[]
   move?: TrailMove
   orange?: boolean
+  shortCourse?: boolean
 }
 
 export interface TrailMove {
@@ -238,18 +239,17 @@ export function followTape(tape: GhostTape, f: Skier, t: number) {
 // Untagged files are byte-identical to V4. A tagged file adds a short
 // revision suffix, never a photograph, arbitrary payload or second track.
 export function encodeTape(tape: GhostTape) {
-  const header =
-    tape.stage === 5
-      ? Math.round(tape.finish * 100) | (tape.orange ? 0x8000 : 0)
-      : Math.round(tape.finish * 1000)
+  const header = tape.stage === 5 ? fieldHeader(tape) : Math.round(tape.finish * 1000)
   const data = String.fromCharCode(tape.stage, header >> 8, header & 255, ...tape.frames)
   const base = btoa(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
   return tape.move ? base + '.5' + tape.move.kind[0] + tape.move.frame.toString(36) : base
 }
 
+// 140 s at 10 Hz, including the endpoint, a 3-byte header and base64.
+export const maxTapeLength = 11212
 export function decodeTape(code: string, lengths: number[]): GhostTape | undefined {
-  if (code.length > 8100) return
-  const match = /^([\w-]{120,8100})(?:\.5([scjw])([0-9a-z]{1,2}))?$/.exec(code)
+  if (code.length > maxTapeLength) return
+  const match = /^([\w-]{120,})(?:\.5([scjw])([0-9a-z]{1,2}))?$/.exec(code)
   if (!match || match[1].length % 4 === 1) return
   const data = atob(match[1].replaceAll('-', '+').replaceAll('_', '/'))
   const stage = data.charCodeAt(0)

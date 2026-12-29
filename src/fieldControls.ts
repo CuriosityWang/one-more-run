@@ -1,5 +1,16 @@
-import { clamp } from './course'
-import type { PlayerInput } from './meadowPlay'
+import { clamp } from './course.ts'
+import type { PlayerInput } from './meadowPlay.ts'
+
+export function tuckHeld(keys: ReadonlySet<string>, player: 'single' | 'blue' | 'orange' = 'single') {
+  return (
+    (player !== 'orange' && (keys.has('Space') || keys.has('KeyW') || keys.has('ShiftLeft'))) ||
+    (player !== 'blue' && (keys.has('ArrowUp') || keys.has('ShiftRight')))
+  )
+}
+
+export function activeInput(p: PlayerInput) {
+  return !!(p.steer || p.tuck || p.action || p.pressed || p.released)
+}
 
 // Steering and the two buttons may be held by different fingers. A drag
 // keeps its original half even when fingers cross the middle of the screen.
@@ -114,22 +125,25 @@ export function fieldControls() {
     },
     key(k: string, on: boolean, solo: boolean, t: number) {
       if (on === keys.has(k)) return
+      const primary = solo ? 'single' : 'blue'
+      const a = tuckHeld(keys, primary),
+        b = tuckHeld(keys, 'orange')
       if (on) keys.add(k)
       else keys.delete(k)
-      if (k === 'KeyW' || k === 'ShiftLeft' || (solo && k === 'Space')) {
+      if (a !== tuckHeld(keys, primary)) {
         if (on) pressA = true
         else jumpA = true
       }
-      if (k === 'ArrowUp' || k === 'ShiftRight') {
+      if (!solo && b !== tuckHeld(keys, 'orange')) {
         if (on) pressB = true
         else jumpB = true
       }
       if (k === 'Space' && solo) {
-        if (on) spaceAt = t
-        else if (spaceAt >= 0 && t - spaceAt < 0.18) throwA = true
+        if (on) spaceAt = a ? -1 : t
+        else if (!tuckHeld(keys) && spaceAt >= 0 && t - spaceAt < 0.18) throwA = true
       }
-      if (on && k === 'KeyQ') throwA = true
-      if (on && (k === 'Slash' || k === 'Enter')) throwB = true
+      if (on && (k === 'KeyQ' || (solo && k === 'Slash'))) throwA = true
+      if (on && !solo && (k === 'Slash' || k === 'Enter')) throwB = true
     },
     read(solo: boolean) {
       const pads = navigator.getGamepads?.()
@@ -145,16 +159,16 @@ export function fieldControls() {
           }
       const blue = players[0].read(
         first,
-        axis('KeyA', 'KeyD'),
-        keys.has('KeyW') || keys.has('ShiftLeft') || (solo && keys.has('Space')),
+        axis('KeyA', 'KeyD') + (solo ? axis('ArrowLeft', 'ArrowRight') : 0),
+        tuckHeld(keys, solo ? 'single' : 'blue'),
         pressA,
         jumpA,
         throwA
       )
       const orange = players[1].read(
-        second,
-        axis('ArrowLeft', 'ArrowRight'),
-        keys.has('ArrowUp') || keys.has('ShiftRight'),
+        solo ? undefined : second,
+        solo ? 0 : axis('ArrowLeft', 'ArrowRight'),
+        !solo && tuckHeld(keys, 'orange'),
         pressB,
         jumpB,
         throwB

@@ -3,6 +3,7 @@ import type { FieldSkier } from './fieldSkier.ts'
 import type { GhostTape } from './memories.ts'
 import {
   finishLine,
+  breakaway,
   groundY,
   lakeIceAt,
   skyways,
@@ -12,29 +13,44 @@ import {
 } from './starlightCourse.ts'
 
 // A field run lasts longer than 65.535 s and covers more than 1,310 m.
-// Stage five alone uses hundredths of a second and 2.5 cm position units.
-// The high header bit identifies a reply recorded in the orange bib.
+// Both long-piste formats use hundredths of a second and six-byte frames.
+// Bit 15 selects the bib, bit 14 the new 2,100 m course. Scale old trails
+// on playback only; their bytes and the 15 Hz main story stay untouched.
+const extended = 0x4000
+const stretch = (finishLine - villageStart.s) / (1525 - villageStart.s)
+const units = 30
+export const fieldHeader = (tape: GhostTape) =>
+  Math.round(tape.finish * 100) | (tape.orange ? 0x8000 : 0) | (tape.shortCourse ? 0 : extended)
 export const sampleRate = 10
 const stride = 6
 export const gesture = { anchor: 1, sling: 2, throw: 4, five: 8 }
 const kind = { ski: 0, air: 1, upper: 2, snowball: 3, snowman: 4, rescue: 5 }
-const metres = (a: number[], k: number) => (a[k] * 256 + a[k + 1]) / 40
+function metres(a: number[], k: number, short = false) {
+  const value = a[k] * 256 + a[k + 1]
+  return short ? villageStart.s + (value / 40 - villageStart.s) * stretch : value / units
+}
 const offset = (a: number[], k: number) => (a[k + 2] - 128) / 5
 const packOffset = (x: number) => Math.round(x * 5) + 128
 const lift = (a: number[], k: number) => (a[k + 3] - 48) / 10
 
 export function readFieldTape(header: number, frames: number[]): GhostTape | undefined {
-  const time = header & 0x7fff
+  const short = !(header & extended)
+  const time = header & 0x3fff
   const finish = time / 100
   const count = Math.ceil(time / 10) + 1
-  if (time < 2800 || time > 10000 || frames.length !== count * stride) return
-  if (metres(frames, 0) !== villageStart.s || metres(frames, frames.length - stride) !== finishLine) return
+  if (time < (short ? 2800 : 3900) || time > (short ? 10000 : 14000) || frames.length !== count * stride)
+    return
+  if (
+    metres(frames, 0, short) !== villageStart.s ||
+    metres(frames, frames.length - stride, short) !== finishLine
+  )
+    return
   const orange = !!(header & 0x8000)
   if (frames[2] !== packOffset(orange ? villageStart.offset : -villageStart.offset)) return
   let last = villageStart.s,
     previousMode = 0
   for (let k = 0; k < frames.length; k += stride) {
-    const s = metres(frames, k),
+    const s = metres(frames, k, short),
       off = offset(frames, k),
       h = lift(frames, k)
     const bits = frames[k + 5],
@@ -43,13 +59,13 @@ export function readFieldTape(header: number, frames: number[]): GhostTape | und
     if (
       mode > kind.rescue ||
       s < last ||
-      s - last > (rescue ? 21 : 6.5) ||
+      s - last > (rescue ? 21 : 6.5) * (short ? stretch : 1) ||
       Math.abs(off) > 25 ||
       h < -4.3 ||
       h > 19.8 ||
       (mode !== kind.rescue && h < 0) ||
       (h > 0 && (mode === kind.ski || mode === kind.snowman || mode === kind.snowball)) ||
-      (mode === kind.rescue && (s < 664 || s > 865)) ||
+      (mode === kind.rescue && (s < breakaway.start - 2 || s > breakaway.end + 140)) ||
       (mode === kind.upper && !skyways.some((w) => s >= w.start - 0.02 && s <= w.end + 0.02)) ||
       (k > 0 && Math.abs(off - offset(frames, k - stride)) > (rescue ? 18 : 8))
     )
@@ -59,12 +75,13 @@ export function readFieldTape(header: number, frames: number[]): GhostTape | und
   }
   const tape: GhostTape = { stage: 5, finish, frames }
   if (orange) tape.orange = true
+  if (short) tape.shortCourse = true
   return tape
 }
 
 function append(frames: number[], f: FieldSkier, signals: number, s = f.s) {
   const p = f.pose
-  const dist = Math.round(s * 40)
+  const dist = Math.round(s * units)
   const mode =
     f.state !== 'ski' ? kind[f.state] : f.airborne ? kind.air : f.upper >= 0 ? kind.upper : kind.ski
   const tuck = Math.round(p.tuck * 15),
@@ -119,18 +136,22 @@ export class TrailRecorder {
 export class TrailPartner {
   readonly tape: GhostTape
   readonly takesRope: boolean
+  readonly duration: number
+  private readonly scale: number
   private sample = -1
   private readonly finalVy: number
   anchor = false
   constructor(tape: GhostTape) {
     this.tape = tape
+    this.scale = tape.shortCourse ? stretch : 1
+    this.duration = tape.finish * this.scale
     // The file ends at the timing line, sometimes mid-flight. Estimate
     // vertical velocity across two ticks, not the quantised final fraction.
     const a = tape.frames
     this.takesRope = a.some((byte, i) => i % stride === 5 && byte >> 4 === kind.rescue)
     const last = a.length - stride
     const earlier = last - 2 * stride
-    const dt = tape.finish - earlier / (sampleRate * stride)
+    const dt = this.duration - (earlier * this.scale) / (sampleRate * stride)
     this.finalVy = (lift(a, last) - lift(a, earlier)) / dt - (9.81 * dt) / 2
   }
   reset() {
@@ -139,14 +160,16 @@ export class TrailPartner {
   }
 
   place(t: number, f: FieldSkier) {
-    const { finish, frames: a } = this.tape
-    const index = Math.min(Math.floor(t * sampleRate + 1e-7), a.length / stride - 2)
+    const { shortCourse, frames: a } = this.tape
+    const finish = this.duration
+    const index = Math.min(Math.floor((t * sampleRate) / this.scale + 1e-7), a.length / stride - 2)
     const k = index * stride,
       next = k + stride
-    const step = Math.min(1 / sampleRate, finish - index / sampleRate)
-    const u = clamp((t - index / sampleRate) / step, 0, 1)
-    const s0 = metres(a, k),
-      s1 = metres(a, next)
+    const start = (index * this.scale) / sampleRate
+    const step = Math.min(this.scale / sampleRate, finish - start)
+    const u = clamp((t - start) / step, 0, 1)
+    const s0 = metres(a, k, shortCourse),
+      s1 = metres(a, next, shortCourse)
     const x0 = offset(a, k),
       x1 = offset(a, next)
     const y0 = groundY(s0, trackCenter(s0) + x0) + lift(a, k)

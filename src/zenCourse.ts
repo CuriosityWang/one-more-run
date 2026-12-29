@@ -3,7 +3,7 @@ import { FieldSkier } from './fieldSkier.ts'
 import type { DualInput, MeadowAction, PlayerInput } from './meadowPlay.ts'
 import { Run } from './race.ts'
 
-export const sectionLength = 400
+export const sectionLength = 600
 export const originSpacing = 4000
 export const range = { behind: 80, ahead: 360 }
 export const zenNames = ['晨雾白桦林', '落日金云岭', '星夜蓝冰湖', '极光破晓谷'] as const
@@ -14,8 +14,21 @@ export const ease = (x: number, a: number, b: number) => {
   const t = clamp((x - a) / (b - a), 0, 1)
   return t * t * t * (10 + t * (-15 + t * 6))
 }
-const ridge = 196
-export const cliffAt = (idx: number) => idx * sectionLength + ridge
+export const archSpacing = 25
+export const lanternAt = (s: number) => s % archSpacing === 0 && lightAt(s, 3) > 0.42
+const hillocks = [
+  [132, 282],
+  [156, 250, 428],
+  [108, 353, 450]
+]
+const wonders = ['clouds', 'herd', 'shower'] as const
+// Shuffle the three looks in blocks. Each comes round before it repeats,
+// and visiting a chunk early for the camera never consumes a random draw.
+function pick(seed: number, lap: number) {
+  const first = Math.floor(random(seed)() * 3)
+  const reverse = random(seed ^ Math.imul(Math.floor(lap / 3) + 1, 0x9e3779b9))() < 0.5
+  return (((first + (reverse ? -lap : lap)) % 3) + 3) % 3
+}
 // The slowest skier in a split view must clear the chimney as well.
 export const winterRail = { beyondLip: 24, deck: 4.4 }
 const grade = 0.151
@@ -34,6 +47,11 @@ export function lightAt(s: number, kind: number) {
 
 interface Shape {
   index: number
+  variation: number
+  wonder: (typeof wonders)[number] | undefined
+  lip: number
+  hops: number[]
+  shore: number
   amplitude: number
   phase: number
   hill: number
@@ -49,8 +67,17 @@ export class ZenCourse {
     const cached = this.cache[slot]
     if (cached?.index === index) return cached
     const rng = random(this.seed + Math.imul(57413, index))
+    const lap = Math.floor(index / 4),
+      kind = season(index)
+    const variation = pick(this.seed + Math.imul(10847, kind + 1), lap)
+    const feature = pick(this.seed ^ 0x71c2f, lap)
     const chunk = {
       index,
+      variation,
+      wonder: feature + 1 === kind ? wonders[feature] : undefined,
+      lip: index * sectionLength + 249 + variation * 47,
+      hops: hillocks[variation],
+      shore: 128 + 16 * variation,
       amplitude: 7 + rng() * 5,
       phase: rng() * tau,
       hill: 1.25 + 1.6 * rng()
@@ -63,9 +90,13 @@ export class ZenCourse {
       p = this.shape(i),
       u = s / sectionLength - i
     const wave = Math.sin(Math.PI * u) ** 4
-    return (
-      8.3 * Math.sin(s * 0.014) + 4.1 * Math.sin(s * 0.025) + p.amplitude * wave * Math.sin(tau * u + p.phase)
-    )
+    const bend =
+      p.variation === 0
+        ? Math.sin(tau * u + p.phase)
+        : p.variation === 1
+          ? 0.87 * Math.sin(tau * 2 * u + p.phase)
+          : Math.sin(tau * u + p.phase) + 0.36 * Math.sin(3 * tau * u - p.phase)
+    return 8.3 * Math.sin(s * 0.014) + 4.1 * Math.sin(s * 0.025) + p.amplitude * wave * bend
   }
   heading(s: number) {
     return this.center(s + 0.5) - this.center(s - 0.5)
@@ -78,27 +109,43 @@ export class ZenCourse {
     const envelope = Math.sin((Math.PI * d) / sectionLength) ** 4
     const base = -grade * s + 0.59 * Math.cos(s * 0.022)
     if (kind === 2) {
-      const shelf = ease(d, 0, 102) * (1 - ease(d, 298, 400))
-      return mix(base, -grade * (i * sectionLength + 200) - lakeGrade * (d - 200), shelf)
+      const middle = sectionLength / 2
+      const shelf = ease(d, 0, p.shore) * (1 - ease(d, sectionLength - p.shore, sectionLength))
+      return mix(base, -grade * (i * sectionLength + middle) - lakeGrade * (d - middle), shelf)
     }
     if (kind === 1) {
       // A rounded lip, a real fourteen-metre step, then a long gentle receiving slope.
+      const ridge = p.lip - i * sectionLength
       const lip = ease(d, ridge - 34, ridge) * (1 - ease(d, ridge, ridge + 10))
-      const descent = ease(d, ridge, ridge + 13) * (1 - ease(d, ridge + 21, 400))
-      return base + 2.46 * lip - 14 * descent + envelope * Math.sin(d * 0.027 + p.phase) * 0.54
+      const descent = ease(d, ridge, ridge + 13) * (1 - ease(d, ridge + 21, sectionLength))
+      return (
+        base +
+        2.46 * lip -
+        (13.4 + 1.1 * p.variation) * descent +
+        envelope * Math.sin(d * 0.027 + p.phase) * 0.54
+      )
     }
-    const ripple =
-      kind === 0 ? 0.92 * Math.cos(((d - 132) * Math.PI) / 38) : 0.52 * Math.sin(d * 0.03 + p.phase)
-    return base + envelope * (p.hill * Math.cos(d * 0.033 + p.phase) + ripple)
+    let ripple = 0
+    if (kind === 0) {
+      for (const jump of p.hops) ripple += 1.25 * ease(d, jump - 24, jump) * (1 - ease(d, jump, jump + 26))
+    } else ripple = envelope * 0.52 * Math.sin(d * (0.023 + 0.009 * p.variation) + p.phase)
+    return base + envelope * p.hill * Math.cos(d * 0.033 + p.phase) + ripple
   }
   width(s: number) {
     return 13 + 11 * lightAt(s, 2) + 4 * lightAt(s, 3)
   }
   ice(s: number, x: number) {
-    const lane = 5.1 * Math.sin(s * 0.039)
+    const i = sector(s)
+    const p = this.shape(i)
+    const wave = Math.sin(Math.PI * (s / sectionLength - i)) ** 4
+    const lane = 5.1 * Math.sin(s * 0.039) + wave * (p.variation - 1) * 3.2 * Math.sin(s * 0.019)
+    const distance =
+      p.variation === 2
+        ? mix(Math.abs(x - lane), Math.min(Math.abs(x - lane), Math.abs(x + lane)), wave)
+        : Math.abs(x - lane)
     return (
-      lightAt(s, 2) * (1 - smooth(Math.abs(x), 15, 21)) +
-      lightAt(s, 0) * (1 - smooth(Math.abs(x - lane), 1.9, 4.2)) * smooth(Math.sin(0.024 * s), -0.85, -0.15)
+      lightAt(s, 2) * (1 - smooth(Math.abs(x) - wave * (p.variation - 1) * 2 * Math.sin(s * 0.025), 15, 21)) +
+      lightAt(s, 0) * (1 - smooth(distance, 1.9, 4.2)) * smooth(Math.sin(0.024 * s), -0.85, -0.15)
     )
   }
   surface(s: number, x: number) {
@@ -142,6 +189,9 @@ export class ZenPlay {
   private carve = 0
   private sign = 0
   private waveAt = -10
+  private iceAt = -10
+  private turnAt = -10
+  private degree = 0
   private initiator = 1
   private linkedAt = -10
   private action: MeadowAction
@@ -161,6 +211,12 @@ export class ZenPlay {
   }
   get progressS() {
     return (this.chuan.s + this.xiao.s) * 0.5
+  }
+  get meteorShower() {
+    const s = this.progressS
+    if (this.course.shape(sector(s)).wonder !== 'shower') return 0
+    const d = s % sectionLength
+    return smooth(d, 90, 146) * (1 - smooth(d, 354, 405))
   }
   get nearby() {
     const minutes = Math.floor((this.run.time + step / 2) / 60)
@@ -190,6 +246,7 @@ export class ZenPlay {
     const { chuan: a, xiao: b, run, course } = this
     run.time += dt
     const t = run.time
+    const startS = this.progressS
     if (this.soloAssist) {
       const side = b.offset >= a.offset ? 1 : -1
       const edge = course.width(b.s) - 1.6
@@ -202,6 +259,7 @@ export class ZenPlay {
     if ((this.left.action || this.right.action) && t - this.waveAt > 1.5) {
       this.waveAt = t
       this.initiator = this.left.action ? 1 : -1
+      this.action('winter_wave', run, -0.45 * this.initiator)
     }
     this.ski(a, b, this.left, dt)
     this.ski(b, a, this.right, dt)
@@ -236,23 +294,43 @@ export class ZenPlay {
       this.linkedAt = t
       run.flow.hit('near')
     }
-    const lean = a.pose.lean
-    if (Math.abs(lean) > 0.44 && !a.airborne) {
+    const lead = !this.soloAssist && Math.abs(b.pose.lean) > Math.abs(a.pose.lean) ? b : a
+    const lean = lead.pose.lean
+    if (Math.abs(lean) > 0.44 && !lead.airborne) {
       if (this.sign !== Math.sign(lean)) {
         this.carve = 0
         this.sign = Math.sign(lean)
       }
+      const before = this.carve
       this.carve += dt
+      if (before < 0.45 && this.carve >= 0.45 && t - this.turnAt > 0.78) {
+        this.turnAt = t
+        this.playNote('winter_carve', lean * 0.55, 2)
+      }
     } else if (Math.abs(lean) < 0.24) {
       if (this.carve >= 0.41) run.flow.hit('carve')
       this.carve = 0
     }
     run.ice = a.ice
+    // The two riders share one phrase. Use a crossing, not the number
+    // of rendered frames in the light, so the arch only sounds once.
+    const gate = Math.floor(this.progressS / archSpacing) * archSpacing
+    if (startS < gate && lanternAt(gate)) this.playNote('winter_arch', clamp(a.offset / 18, -0.6, 0.6), 1)
+    const ice = (!a.airborne && a.ice > 0.62) || (!this.soloAssist && !b.airborne && b.ice > 0.62)
+    if (ice && t - this.iceAt > 2.05) {
+      this.iceAt = t
+      this.playNote('winter_ice', a.ice >= b.ice ? -0.31 : 0.31, 3)
+    }
     run.flow.tick(dt, a.airborne ? 0 : a.ice, 0, 0, 0)
     run.salute.blue.side = delta > 0 ? 1 : -1
     run.salute.orange.side = -run.salute.blue.side
     run.salute.blue.pose(t - this.waveAt, this.initiator === 1 ? 0 : 0.42, 1)
     run.salute.orange.pose(t - this.waveAt, this.initiator === -1 ? 0 : 0.42, 1)
+  }
+
+  private playNote(cue: 'winter_ice' | 'winter_carve' | 'winter_arch', pan: number, step: number) {
+    this.action(cue, this.run, pan, this.degree)
+    this.degree = (this.degree + step) % 5
   }
 
   private ski(f: FieldSkier, partner: FieldSkier, input: PlayerInput, dt: number) {
@@ -284,14 +362,13 @@ export class ZenPlay {
     f.s = a.s = prev + a.speed * dt
     const ground = c.surface(f.s, f.offset) - this.originY
     const i = sector(prev)
-    const lip = cliffAt(i)
+    const shape = c.shape(i)
+    const lip = shape.lip
     const cliff = season(i) === 1 && prev < lip && f.s >= lip
     const freeJump = input.released && f.charge > 0.17 && !f.airborne
     a.landing = Math.max(0, a.landing - dt * 3.5)
     const start = i * sectionLength
-    const springs =
-      season(i) === 0 &&
-      ((prev < start + 135 && f.s >= start + 135) || (prev < start + 219 && f.s >= start + 219))
+    const springs = season(i) === 0 && shape.hops.some((h) => prev < start + h && f.s >= start + h)
     f.charge = input.tuck && !f.airborne ? f.charge + dt : 0
     if (cliff && f === this.chuan) this.action('launch', r)
     if (!f.airborne && (cliff || freeJump || springs)) {

@@ -19,6 +19,7 @@ export class FieldSkier {
   upper = -1
   flyingTo = -1
   slung = false
+  slingUntil = -1
   boost = 0
   impulse = 0
   impulseUntil = -1

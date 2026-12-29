@@ -19,7 +19,7 @@ function play(rng, hz, solo, tape, label) {
   const input = { blue: skier(), orange: skier() }
   const riders = solo ? [input.blue] : [input.blue, input.orange]
   let change = 0
-  for (let tick = 0; tick < hz * 92 && !game.finished; tick++) {
+  for (let tick = 0; tick < hz * 125 && !game.finished; tick++) {
     const move = game.run.time > change
     if (move) change = game.run.time + 0.25 + rng() * 1.3
     for (const control of riders) {
