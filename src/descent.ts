@@ -6,6 +6,8 @@ import { skyURL, spruceURL } from './images'
 import { enamel, vignette } from './paint'
 import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
 import { relayScene } from './relayScene'
+import type { meadow } from './meadow'
+import type { MeadowAction } from './meadowPlay'
 import { snowFan } from './snowFan'
 import { Run, type Skier } from './race'
 import { developPrint, posePrint, type Exposure } from './postcard'
@@ -1259,6 +1261,9 @@ export async function slope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     project()
   }
+  function clearing(create: typeof meadow, action: MeadowAction) {
+    return create(renderer, sky, evergreen, action)
+  }
   function photograph(shot: Exposure) {
     const tape = (shot.blue ?? shot.orange)!
     if (printRun?.index !== tape.stage) {
@@ -1280,5 +1285,5 @@ export async function slope(canvas: HTMLCanvasElement) {
     for (const o of scene.children) o.visible = visible.includes(o)
     return jpeg
   }
-  return { resize, begin, draw, memorial, reunion, photograph }
+  return { resize, begin, draw, memorial, reunion, clearing, photograph }
 }

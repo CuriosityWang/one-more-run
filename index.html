@@ -80,6 +80,9 @@
           <button class="go" id="start" disabled>
             <span>准备雪道…</span><svg><use href="#arrow" /></svg>
           </button>
+          <div id="outdoor-actions">
+            <button id="starlight" class="link"><svg><use href="#peak"/></svg>去星光长坡（双人）</button>
+          </div>
         </div>
         <button id="book" class="link" hidden><svg><use href="#print"/></svg>老友相册</button>
       </section>
@@ -102,7 +105,7 @@
             <h2 id="post-name"></h2>
             <h3 id="post-title"></h3>
             <p id="post-story"></p>
-            <div class="post-actions"><button id="post-race" class="go"></button></div>
+            <div class="post-actions"><button id="post-race" class="go"></button><button id="post-plain" class="link">再去星光长坡</button></div>
             <div id="bookmark" hidden>
               <button id="pick-move" aria-expanded="false" aria-controls="post-tricks">给他留一招</button>
               <div id="post-tricks" hidden></div>
@@ -119,11 +122,39 @@
         <button class="link" id="post-back"><svg><use href="#again"/></svg>回到封面</button>
       </section>
       <section id="hud">
+        <div id="coop-hud" hidden>
+          <div id="split-line" aria-hidden="true"></div>
+          <div id="field-modes" aria-label="选择同滑方式">
+            <button id="split-select" aria-pressed="true">双人分屏</button>
+            <button id="solo-select" aria-pressed="false">单人伴滑</button>
+          </div>
+          <div id="valley-banner" aria-live="polite"></div>
+          <div class="pane-hint blue" id="hint-blue"></div>
+          <div class="pane-hint orange" id="hint-orange"></div>
+          <i id="beacon-blue" class="beacon orange" hidden></i>
+          <i id="beacon-orange" class="beacon blue" hidden></i>
+          <div id="pad-blue" class="field-pad blue">
+            <button class="field-throw" aria-label="阿川扔雪球">雪球</button><button class="field-tuck" aria-label="阿川俯身">俯身</button>
+          </div>
+          <div id="pad-orange" class="field-pad orange">
+            <button class="field-throw" aria-label="小满扔雪球">雪球</button><button class="field-tuck" aria-label="小满俯身">俯身</button>
+          </div>
+          <div id="coop-finish" hidden>
+            <div id="four-prints"></div>
+            <div class="coop-finish-actions">
+              <button id="coop-snap" class="go"><svg><use href="#print" /></svg>存为明信片</button>
+              <button id="coop-again" class="link">再来一趟</button>
+              <button id="coop-home" class="link">返回封面</button>
+            </div>
+          </div>
+        </div>
         <div id="hint"></div>
         <div id="callout" aria-live="polite"></div>
         <button id="flurry-action" hidden aria-keyshortcuts="Q" aria-label="向小满扬雪">
           <svg><use href="#flurry"/></svg><b>扬雪</b><kbd>Q</kbd>
         </button>
+        <button id="field-photo" class="orb" aria-label="保存雪原合影" aria-keyshortcuts="C"><svg><use href="#print"/></svg></button>
+        <button id="field-action" hidden>去雪原玩</button>
         <button id="grip" class="control" hidden aria-keyshortcuts="E" aria-label="按住 E 抓住铜把手">
           <span class="grip-verb">按住</span><kbd>E</kbd><strong>抓住</strong>
         </button>
@@ -185,6 +216,16 @@
           </div>
           <h2 id="heading">暂停</h2>
           <p id="info"></p>
+          <details id="outings">
+            <summary>一起滑的小窍门</summary>
+            <p><b>蓝衣</b>　A / D 转向，按 W 俯身，松开起跳，Q 扔雪球。</p>
+            <p><b>橙衣</b>　左右键转向，按 ↑ 俯身，松开起跳，/ 或回车扔雪球。</p>
+            <p>手机在各自半屏横拖，用「俯身」「雪球」。手柄用左摇杆、A 和 X。</p>
+            <p><b>拉起丝带</b>　并肩向同一侧转弯，等丝带变金再一起回正。想送搭子上天，就一人压弯，另一人俯身往外拉，丝带绷紧时松手。</p>
+            <p><b>互相搭把手</b>　被裹进雪球就左右摇。搭子从后面推，从侧面撞碎。冰湖上试试把他撞进星环。</p>
+            <p>按 Tab 切换单人伴滑。空格短按扔球，按住再松开一起跳。按 C 留影，R 重滑，G 返回。</p>
+          </details>
+          <button id="toggle-solo" class="link" hidden></button>
           <button class="go" id="resume">继续滑雪</button>
           <div id="pauseLinks">
             <button class="link" id="restart">再滑这一段</button
@@ -196,6 +237,11 @@
       <div id="chapter" hidden><span id="year"></span><small id="category"></small></div>
       <output id="buffering" hidden>正在加载下一幕…</output>
       <button class="go" id="retry" hidden>下一幕加载失败，点击重试</button>
+      <div id="load-field" hidden>
+        <output>正在加载雪原…</output>
+        <button class="go" id="retry-field" hidden>雪原加载失败，点击重试</button>
+        <button class="link" id="cancel-field">取消</button>
+      </div>
       <output id="error" hidden></output>
     </main>
     <script type="module" src="/src/main.ts"></script>

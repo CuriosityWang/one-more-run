@@ -288,9 +288,11 @@ h1 {
   overflow-y: auto;
   touch-action: pan-y;
 }
+#app:not([data-scene='meadow']) #snow-choices,
 #app[data-scene='challenge'] #remember-choice {
   display: none;
 }
+#snow-choices,
 #open-letter {
   border-top: 1px solid #18395521;
 }
@@ -891,6 +893,27 @@ h2 {
 #sheet .go {
   font-size: 17px;
 }
+#app:not([data-scene='meadow']) #outings {
+  display: none;
+}
+#outings {
+  margin: -12px auto 12px;
+  font-size: 14px;
+  touch-action: pan-y;
+}
+#outings summary {
+  color: #a34221;
+  cursor: pointer;
+  line-height: 44px;
+}
+#outings p {
+  text-align: left;
+  margin: 0.7em 0;
+  line-height: 1.62;
+}
+#outings b {
+  color: #0a5880;
+}
 #sheet {
   touch-action: pan-y;
 }
@@ -1009,6 +1032,24 @@ h2 {
   background: #102d45dc;
   color: var(--cream);
   border-radius: 2em;
+}
+#load-field {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: #102d458f;
+  color: var(--cream);
+}
+#load-field button {
+  min-height: 44px;
+}
+#cancel-field {
+  color: var(--cream);
 }
 #error {
   position: absolute;
@@ -1455,7 +1496,7 @@ h2 {
   color: #b3461e;
 }
 #post-name {
-  font: 750 clamp(34px, 4.25vw, 56px)/1.2 var(--serif);
+  font: 750 clamp(34px, 4.25vw, 56px) / 1.2 var(--serif);
   letter-spacing: 0.06em;
   margin: 20px 0 8px;
 }
@@ -1555,14 +1596,15 @@ h2 {
   max-width: 100%;
   padding: 8px;
 }
-#flurry-action {
+#flurry-action,
+#field-action {
   pointer-events: auto;
   position: absolute;
   display: flex;
   align-items: center;
   gap: 8px;
   color: #fffbee;
-  background: #ba4314ed;
+  background: #163654ea;
   border: 1px solid #fff6d1db;
   box-shadow: 0 3px 11px #15385435;
   min-height: 44px;
@@ -1570,8 +1612,11 @@ h2 {
   border-radius: 40px;
   animation: rise 0.26s ease-out both;
   font: 600 15px var(--serif);
+}
+#flurry-action {
   bottom: 6%;
   right: var(--pad);
+  background: #ba4314ed;
 }
 #flurry-action svg {
   width: 27px;
@@ -1584,6 +1629,10 @@ h2 {
   padding: 3px 5px;
   font: 700 14px var(--type);
 }
+#field-action {
+  top: max(5vh, env(safe-area-inset-top));
+  left: max(var(--pad), env(safe-area-inset-left));
+}
 #app[data-touch] #flurry-action {
   right: auto;
   left: max(var(--pad), env(safe-area-inset-left));
@@ -1592,6 +1641,12 @@ h2 {
 }
 #app[data-touch] #flurry-action kbd {
   display: none;
+}
+#app[data-scene='meadow'] #hint {
+  bottom: max(17%, 110px);
+}
+#app[data-scene='meadow']:not([data-touch]) #hint {
+  bottom: 8.5%;
 }
 @media (max-width: 700px) and (orientation: portrait) {
   #album {
@@ -1692,7 +1747,8 @@ h2 {
   #photo-window {
     max-height: 49vh;
   }
-  #app[data-touch] #hint {
+  #app[data-touch] #hint,
+  #app[data-scene='meadow'] #hint {
     max-width: 62%;
     bottom: 8%;
   }
@@ -1702,11 +1758,35 @@ h2 {
   filter: saturate(0.35);
   cursor: default;
 }
+
+#app:not([data-scene='meadow']) #field-photo {
+  display: none;
+}
+#field-photo {
+  position: absolute;
+  pointer-events: auto;
+  right: calc(max(var(--pad), env(safe-area-inset-right)) + 114px);
+  top: max(env(safe-area-inset-top), 4.45vh);
+}
+#app[data-scene='meadow'] :is(#tools .orb, #field-photo, #close) {
+  min-width: 44px;
+  min-height: 44px;
+}
 #app:not([data-touch]) #hud:has(#grip.latched:not([hidden])) #hint {
   bottom: calc(7vh + 60px);
 }
 #post-print:disabled {
   opacity: 0.5;
+}
+@media (max-width: 520px) {
+  #field-photo {
+    right: calc(max(var(--pad), env(safe-area-inset-right)) + 106px);
+    top: max(3.65vh, env(safe-area-inset-top));
+  }
+  #field-action {
+    font-size: 13px;
+    padding: 8px 12px;
+  }
 }
 
 @media (max-height: 690px) and (orientation: portrait) {
@@ -1745,4 +1825,281 @@ h2 {
     font-size: 12px;
     bottom: 2.4vh;
   }
+}
+
+/* Trailhead and local pair controls. Once moving, leave only the snow in the middle. */
+#outdoor-actions {
+  margin-top: clamp(12px, 2.2vh, 28px);
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#outdoor-actions .link {
+  background: #fff9e5d6;
+  border-radius: 2.5em;
+  padding: 0.76em 1.21em;
+  box-shadow: 0 2px 9px #70492621;
+  font-size: clamp(13px, 1.13vw, 20px);
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+#outdoor-actions svg {
+  width: 22px;
+  height: 17px;
+}
+#app:not(.loaded) #outdoor-actions,
+[data-snow-start] #outdoor-actions {
+  visibility: hidden;
+}
+#post-plain {
+  color: #925031;
+  letter-spacing: 0.01em;
+}
+#coop-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#split-line {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 2px;
+  background: #fffbe5aa;
+  box-shadow: 0 0 7px #132c4670;
+}
+#field-modes,
+#valley-banner,
+.pane-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#field-modes {
+  top: clamp(76px, 10vh, 130px);
+  display: flex;
+  pointer-events: auto;
+  background: #142d48e3;
+  border: 1px solid #ffedc788;
+  border-radius: 40px;
+  padding: 4px;
+  box-shadow: 0 4px 20px #14253e28;
+}
+#field-modes button {
+  color: #fcf3dd;
+  padding: 0.66em 1.25em;
+  font: 600 clamp(14px, 1.3vw, 19px) var(--serif);
+  border-radius: 36px;
+  white-space: nowrap;
+}
+#field-modes button[aria-pressed='true'],
+#field-modes button:hover {
+  background: var(--cream);
+  color: var(--navy);
+}
+#valley-banner {
+  top: 14%;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 5px #132b49,
+    0 1px 12px #132b49;
+  letter-spacing: 0.15em;
+  color: #fff6dd;
+  font-size: clamp(18px, 1.7vw, 32px);
+  transition: opacity 0.35s;
+}
+.pane-hint {
+  font-size: clamp(13px, 1vw, 18px);
+  max-width: 44%;
+  padding: 0.62em 1em;
+  background: #122c48bb;
+  border-radius: 40px;
+  bottom: 10%;
+  color: #fffae9;
+  transition: opacity 0.28s;
+}
+.pane-hint.blue {
+  left: 25%;
+}
+.pane-hint.orange {
+  left: 75%;
+}
+.field-pad {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  bottom: max(4%, env(safe-area-inset-bottom));
+  width: 50%;
+  padding: 0 max(2vw, env(safe-area-inset-left), env(safe-area-inset-right));
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.field-pad.orange {
+  left: 50%;
+}
+#app[data-touch] .field-pad {
+  display: flex;
+}
+#app[data-touch] .pane-hint {
+  bottom: clamp(85px, 20vh, 145px);
+}
+.field-pad button {
+  color: #fffdeb;
+  pointer-events: auto;
+  border: 1px solid #fffadbaf;
+  text-shadow: 0 1px 3px #142b488c;
+  border-radius: 50%;
+  width: 49px;
+  height: 49px;
+  font: 600 13px var(--serif);
+  background: #113556ae;
+  touch-action: none;
+}
+.field-pad .field-tuck {
+  width: 62px;
+  height: 62px;
+  background: #19609bc4;
+  font-size: 15px;
+}
+.field-pad.orange .field-tuck {
+  background: #bf511fca;
+}
+.field-pad .held {
+  box-shadow: inset 0 0 16px #fff6c5;
+  background: #174269;
+}
+#coop-hud.merged :is(#split-line, .pane-hint.orange, .field-pad.orange),
+#coop-hud.finishing :is(.pane-hint, .field-pad, #field-modes, .beacon),
+#app:has(#coop-finish:not([hidden])) :is(#field-action, #field-photo, #tools) {
+  display: none;
+}
+.merged .pane-hint.blue {
+  left: 50%;
+  max-width: 94%;
+}
+.merged .field-pad.blue {
+  width: 100%;
+}
+.beacon {
+  position: absolute;
+  background: linear-gradient(90deg, transparent, currentColor);
+  width: 45px;
+  height: 2px;
+}
+.beacon.blue {
+  color: #277ed8;
+}
+.beacon.orange {
+  color: #f0813f;
+}
+.beacon:after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -1px;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow:
+    0 0 7px white,
+    0 0 11px currentColor;
+}
+#coop-finish {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: clamp(10px, 2vh, 24px);
+  background: linear-gradient(#122c4655, #0e2039b5);
+  backdrop-filter: blur(4px);
+  animation: rise 0.72s both;
+  pointer-events: auto;
+}
+#four-prints {
+  width: min(86vw, 83dvh, 850px);
+  transform: rotate(-2deg);
+  box-shadow: 0 16px 42px #10223685;
+}
+#four-prints canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+.coop-finish-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 6px;
+}
+.coop-finish-actions .link {
+  color: white;
+  text-shadow: 0 1px 5px #052242;
+}
+.coop-finish-actions .go {
+  font-size: clamp(14px, 1.25vw, 20px);
+  min-width: auto;
+  padding: 0.75em 1.32em;
+  letter-spacing: 0.03em;
+}
+#toggle-solo {
+  display: block;
+  margin: 2px auto 11px;
+  color: #a54724;
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  #outdoor-actions {
+    margin-top: 10px;
+    min-height: 33px;
+  }
+  .mast .go {
+    margin-top: 2.4vh;
+  }
+  #valley-banner {
+    top: 18%;
+  }
+  .pane-hint {
+    bottom: 13%;
+  }
+  #field-modes {
+    top: 19%;
+  }
+  #four-prints {
+    width: min(62vw, 86dvh);
+  }
+}
+@media (max-width: 550px) {
+  #field-modes {
+    top: 16%;
+  }
+  #outdoor-actions {
+    margin-top: 10px;
+  }
+  #outdoor-actions .link {
+    font-size: 14px;
+  }
+  #coop-finish {
+    gap: 26px;
+  }
+  .coop-finish-actions {
+    width: min(320px, 94%);
+  }
+  .coop-finish-actions .go {
+    margin: 0 15%;
+  }
+  .pane-hint {
+    font-size: 12px;
+    padding: 8px;
+  }
+}
+
+#coop-hud.rescuing :is(#split-line, .pane-hint, .beacon) {
+  display: none;
 }

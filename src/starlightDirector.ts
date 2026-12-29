@@ -1,0 +1,68 @@
+import { smooth } from './course.ts'
+
+// One clock for what the two skiers see. Landmarks remember where the
+// interaction happened, so their responses keep moving after the turn.
+export class StarlightDirector {
+  wonder = 0
+  burstAt = -100
+  burstS = 0
+  burstX = 0
+  slingAt = -100
+  slingS = 0
+  deerS = -100
+  owlS = -100
+  trainS = -200
+  trainLitAt = -100
+  gateAt = -100
+  mishapAt = -100
+  ropeAt = -100
+  ropeSide = 1
+  caught = 1
+  iceAt = -100
+  starAt = -100
+  throws = 0
+  pushes = 0
+  tumbles = 0
+  rescues = 0
+  saves = 0
+  bumps = 0
+  highestPair = 0
+
+  add(amount: number) {
+    this.wonder = Math.min(1, this.wonder + amount)
+  }
+
+  soar(t: number, s: number) {
+    this.slingAt = t
+    this.slingS = s
+    this.throws++
+    this.add(0.105)
+    if (s >= 1020 && s <= 1420) this.owlS = s
+  }
+
+  burst(t: number, s: number, x: number) {
+    this.burstAt = t
+    this.burstS = s
+    this.burstX = x
+    this.add(0.115)
+    if (s >= 285 && s <= 610) this.deerS = s
+  }
+
+  train(s: number) {
+    if (s < 727 || s > 922 || this.trainS >= 0) return
+    this.trainS = s
+    this.add(0.09)
+  }
+
+  get enthusiasm() {
+    return smooth(this.wonder, 0.25, 0.95)
+  }
+
+  get playCount() {
+    return this.tumbles + this.pushes
+  }
+
+  get lanterns() {
+    return Math.round(14 + 46 * this.wonder)
+  }
+}

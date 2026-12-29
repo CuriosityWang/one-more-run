@@ -288,11 +288,11 @@ export function steamTrain(paint: T.Material) {
   rolling.add(body, wheels, rods, steam, crowd.riders, crowd.arms)
   return {
     group: rolling,
-    move(t: number, x: number, s = station, relay = false, gold = relay) {
+    move(t: number, x: number, s = station, relay = false, gold = relay, distance = x) {
       rolling.position.x = x
       crowd.wave(t, s, relay)
       steam.visible = Math.abs(x + stackX) < 24.2
-      const turn = -x / wheelR
+      const turn = -distance / wheelR
       for (let i = 0; i < 5; i++)
         wheels.setMatrixAt(i, axle.makeRotationZ(turn).setPosition((i - 2) * 1.34, 0.21 + wheelR, 0))
       wheels.instanceMatrix.needsUpdate = true

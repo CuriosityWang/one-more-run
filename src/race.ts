@@ -511,6 +511,9 @@ export class Run {
     if (!this.obstacleTreeS) return 0
     return 1 - smooth(this.obstacleTreeS - this.blue.s, 90, 107)
   }
+  get snowfieldExit() {
+    return this.last && !this.cutin && this.blue.s >= 440 && this.blue.s <= 530
+  }
   get kick() {
     return this.sprintAt < 0 ? 0 : 1 - smooth(this.time - this.sprintAt, 0.07, 0.68)
   }

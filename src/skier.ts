@@ -4,6 +4,7 @@ import { Paint, tau, rgb } from './paint'
 import { clamp, smooth, mix, random } from './course'
 import { silkRibbon } from './ribbon'
 import { greatcoat, longPole, whiteHair } from './winterWear'
+import type { FieldSkier } from './fieldSkier'
 import type { Run } from './race'
 
 const wool = 0xffe9be,
@@ -484,15 +485,22 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     stumble = 0,
     plow = 0,
     sledRoot?: T.Group,
-    activeBlue = run.mirror ? !blue : blue
+    activeBlue = run.mirror ? !blue : blue,
+    field?: FieldSkier
   ) {
     const rider = activeBlue ? run.blue : run.orange
     const { lean: turn, speed, trick, landing } = rider
-    const { winter: age, prank, tension: strain, contact: grip, loosen: loose, releaseTime: release } = run
-    const recall = !activeBlue ? run.recognition : 0
+    const prank = run.prank
+    const tap = field?.tap ?? 0
+    const recall = !field && !activeBlue ? run.recognition : 0
     const pennant = run.mirror && !activeBlue ? run.waveToFriend : 0
     const guard = run.index === 1 ? Math.abs(recall) : 0
     const protectSide = Math.sign(recall)
+    const topple = field ? smooth(field.recovery, 0, 0.43) : 0
+    const pushBall = field?.pushing ?? 0
+    const ageOfSnow = field ? run.time - field.buriedAt : 10
+    const buried = smooth(ageOfSnow, 0, 0.075) * (1 - smooth(ageOfSnow, 0.65, 1.38))
+    const { winter: age, tension: strain, contact: grip, loosen: loose, releaseTime: release } = run
     const linked = rider.linked ? airborne : 0
     const mourning = blue && age === 74
     const kid = 1 - smooth(age, 11, 23),
@@ -538,6 +546,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const toward = -signal.side * (0.94 + 1.36 * behind - 0.3 * airborne)
     skis.rotation.set(0.46 * grab, sweep - grabSide * 0.36 * grab, grabSide * 0.49 * grab, 'YXZ')
     skis.position.set(grabSide * 0.06 * grab, 0.116 * grab, -0.13 * grab)
+    if (field?.rest) skis.rotation.y = 0.21 * Math.sin(t * 0.74)
+    if (topple) skis.rotation.x += 0.24 * topple
     skis.visible = !mourning
     borrowed.visible = mourning
     const brake = Math.max(plow, smooth(release, 0, 0.27) * (1 - smooth(release, 0.48, 1.39)))
@@ -616,6 +626,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
           grab
         )
     // The legs dig in first. As the pull grows his upper body is dragged forwards.
+    h -= 0.41 * topple + 0.11 * pushBall
     const brace = grip * (1 - strain)
     pelvis.position.set(
       0.097 * turn + 0.19 * edging + 0.116 * (sign * dipping - cut + carve),
@@ -690,6 +701,16 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       reach.setFromEuler(aim.set(0.1 + 0.12 * flick, toward, -0.14 * signal.side))
       head.quaternion.slerp(reach.premultiply(local), glance)
     }
+    if (Math.abs(tap) > 0.02) {
+      upper.rotation.x += 0.21 * Math.abs(tap)
+      head.rotation.x += 0.37 * Math.abs(tap)
+      head.rotation.y = -0.69 * tap
+    }
+    if (buried) {
+      head.rotation.z += 0.32 * buried * Math.sin(ageOfSnow * 22)
+      head.rotation.x -= 0.38 * buried
+      upper.rotation.x -= 0.1 * buried
+    }
     if (pennant) {
       upper.rotation.y -= 0.38 * pennant
       head.rotation.y = mix(head.rotation.y, -Math.sign(pennant) * 1.34, Math.abs(pennant))
@@ -700,14 +721,36 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       upper.rotation.x = mix(upper.rotation.x, -0.36, amount)
       head.rotation.y = mix(head.rotation.y, -Math.sign(recall) * 1.21, amount)
     }
+    if (field) {
+      if (field.reaching) {
+        const tell = Math.abs(field.reaching)
+        upper.rotation.x = mix(upper.rotation.x, field.lending ? -0.32 : -0.62, tell)
+        upper.rotation.y = mix(
+          upper.rotation.y,
+          -Math.sign(field.reaching) * (field.lending ? 0.72 : 0.23),
+          tell
+        )
+        head.rotation.set(0.06, -field.reaching * (field.lending ? 1.32 : 0.36), 0)
+      }
+      if (Math.abs(field.point) > 0.01) {
+        upper.rotation.y -= 0.31 * field.point
+        head.rotation.y = mix(head.rotation.y, -1.05 * Math.sign(field.point), Math.abs(field.point))
+      }
+      // The bindings follow the bank. Keep the shoulders balanced over
+      // the boots, particularly when reaching into the snowball chute.
+      upper.rotation.z -= root.rotation.z * 0.52
+      upper.rotation.x += 0.72 * topple - 0.32 * pushBall - 0.34 * root.rotation.x * (1 - airborne)
+    }
     let smileBack = 0
     if (!activeBlue && run.remember) {
       const lookUp = run.canopyLook
-      const fork = run.index === 1 && run.memories.sameFork24
-        ? smooth(rider.s, 338, 352) * (1 - smooth(rider.s, 388, 413)) : 0
+      const fork =
+        run.index === 1 && run.memories.sameFork24
+          ? smooth(rider.s, 338, 352) * (1 - smooth(rider.s, 388, 413))
+          : 0
       smileBack = Math.max(lookUp, fork, run.oldWave)
       if (smileBack) {
-        const side = lookUp ? 1 : (rider.x >= run.blue.x ? 1 : -1)
+        const side = lookUp ? 1 : rider.x >= run.blue.x ? 1 : -1
         head.rotation.x += lookUp * 0.68
         head.rotation.y = mix(head.rotation.y, side * 1.31, smileBack)
         upper.rotation.y += side * 0.35 * smileBack
@@ -726,10 +769,12 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       laugh + 0.75 * startled + 0.18 * chuckle + grin,
       1
     )
-    const frost =
-      hit && feature && prank.surface !== 'water'
+    const frost = Math.max(
+      buried,
+      hit && feature && (!field || prank.flinch > 0) && prank.surface !== 'water'
         ? smooth(prank.since, 0.41, 0.55) * (1 - smooth(prank.since, 0.96, 1.46))
         : 0
+    )
     hatSnow.visible = shoulderSnow.visible = mittenSnow.visible = frost > 0
     if (frost) {
       hatSnow.position.set(sign * 0.063, 0.245, 0.21)
@@ -747,7 +792,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       const step = (1 - glide) * 0.018 * Math.cos(2 * t + s)
       a.set(pelvis.position.x + s * 0.16, h, pelvis.position.z)
       b.set(s * (0.22 + 0.248 * brake - 0.15 * plow), 0.276, 0.024 + s * 0.142 * brake)
-      if (grab || sweep) b.applyQuaternion(skis.quaternion).add(skis.position)
+      if (grab || sweep || topple) b.applyQuaternion(skis.quaternion).add(skis.position)
       const bend = Math.sqrt(Math.max(0.012, 0.425 ** 2 - a.distanceToSquared(b) * 0.25))
       knee.position.set(s * 0.207 + 0.117 * turn + 0.085 * edging, (h + 0.276) * 0.5, step - bend + 0.025)
       if (grab) {
@@ -917,6 +962,36 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         arm.rotation.z += s * 1.33 * salute
         posePole(arm, stick, s, salute, h + 1.72, 0.62, 0.13)
       }
+      if (tap * s > 0.02) {
+        local.copy(upper.quaternion).invert()
+        const hand = axis.set(0.021 * s, -0.386, -0.349).normalize()
+        const lift = folded
+          .set(s * 0.42, 0.48, -0.23)
+          .normalize()
+          .applyQuaternion(local)
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, lift), Math.abs(tap))
+        posePole(arm, stick, s, Math.abs(tap), h + 2.1, 0.67, -0.12)
+      }
+      if (field && field.point * s > 0.01) {
+        const amount = Math.abs(field.point)
+        const hand = axis.copy(stick.position).normalize()
+        const target = folded
+          .set(0.48 * s, 0.04, -0.25)
+          .applyQuaternion(local.copy(upper.quaternion).invert())
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
+        posePole(arm, stick, s, amount, h + 0.53 + 0.14 * Math.sin(t * 6), 0.97, -0.72)
+      }
+      if (field && field.reaching * s > 0) {
+        const amount = Math.abs(field.reaching)
+        const hand = axis.copy(stick.position).normalize()
+        const target = folded
+          .set(s * 0.31, -0.08, field.lending ? 0.46 : -0.46)
+          .applyQuaternion(local.copy(upper.quaternion).invert())
+        arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
+        posePole(arm, stick, s, amount, h + 0.1, 0.16, 1)
+      }
+      arm.rotation.z += s * 0.79 * topple
+      arm.rotation.x += 0.8 * pushBall
     }
     for (const { mesh, wave } of streamers) {
       mesh.visible = !mourning

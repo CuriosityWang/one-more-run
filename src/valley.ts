@@ -893,6 +893,27 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       stage.add(ribbon)
       own.push(ribbon.geometry)
     }
+    if (run.last) {
+      // Two little flags and an open arch on the left, well clear of the racing line.
+      const gate = new Paint()
+      for (const s of [472, 514]) {
+        const x = centre(s, i) - 6.63, y = height(s, i)
+        for (const side of [-1, 1]) {
+          gate.pole([x + side * 1.72, y - 0.3, -s], [x + side * 1.72, y + 3.2, -s], 0.068, wood)
+          gate.box([x + side * 1.72, y + 1.45, -s], [0.21, 2.6, 0.183], side < 0 ? navy : vermilion)
+          gate.oval([x + side * 1.72, y + 3.16, -s], [0.15, 0.15, 0.15], amber)
+        }
+        for (let k = -3; k <= 3; k++) {
+          const u = k * 0.46
+          gate.add(new T.ConeGeometry(0.2, 0.67, 3).rotateZ(Math.PI).translate(x+u,y+2.48+u*u*.16,-s),
+            [navy, snow, vermilion, 0xffbf28][k + 3 & 3])
+        }
+        gate.curved([ -1.72,-0.8,0,0.8,1.72 ].map(u=>[x+u,y+2.74+u*u*.14,-s]), 0.026, wood)
+      }
+      const mesh = gate.draw(paint)
+      own.push(mesh.geometry)
+      stage.add(mesh)
+    }
     const glow: XYZ[] = []
     const { creek, bridge, cloud } = crossings[i]
     const surfaces: { mesh: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>; s: number }[] = []

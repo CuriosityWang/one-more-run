@@ -1,4 +1,5 @@
 import { clamp, cliffs, random, smooth } from './course'
+import type { MeadowCue } from './meadowPlay'
 import type { Change, Run } from './race'
 
 import { gripFrames as g } from './grip'
@@ -87,6 +88,7 @@ export class Score {
   private backing!: GainNode
   private underSpeech!: GainNode
   private speaking?: AudioBufferSourceNode
+  private fieldSources?: Set<AudioScheduledSourceNode>
   private song!: GainNode
   private hall!: ConvolverNode
   private noise!: AudioBuffer
@@ -120,6 +122,25 @@ export class Score {
   }
   preload(...families: string[]) {
     void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
+  }
+  prepareField() {
+    const sounds = [
+      'pluck',
+      'bow',
+      'horn',
+      'bass',
+      'cello',
+      'ski_air',
+      'ski_landing',
+      'snow_fan',
+      'snow_edge',
+      'snow_glove',
+      'laugh_tease',
+      'laugh_warm',
+      'laugh_kid'
+    ]
+    if (!this.enabled) return this.preload(...sounds)
+    return this.load(sounds)
   }
   private load(families: string[]) {
     const tasks: Promise<void>[] = []
@@ -355,6 +376,7 @@ export class Score {
       g.gain.linearRampToValueAtTime(volume, start + 0.012)
       g.connect(placement).connect(this.out)
     } else g.connect(name === 'timpani' ? this.song : this.out)
+    this.trackEffect(source)
     source.start(ac.currentTime + delay, offset, duration)
   }
   stopSpeech() {
@@ -429,6 +451,7 @@ export class Score {
       direction.pan.value = pan
       v.connect(direction).connect(bus)
     } else v.connect(bus)
+    this.trackEffect(s)
     s.start(start, this.rnd())
     s.stop(start + seconds)
   }
@@ -670,6 +693,141 @@ export class Score {
       this.sound('snow_glove', counter ? 0.44 : 0.79, 1, 0.2, 0, undefined, to)
     else this.scrape(530, 0.48, 0.77, 0.37, to)
   }
+  // Music and the two continuous wind/edge layers are shared with the
+  // race. Only cut short, locally scheduled effects when leaving the park.
+  enterField(standalone: boolean) {
+    this.fieldSources = new Set()
+    if (standalone) this.play('return')
+  }
+  private trackEffect(source: AudioScheduledSourceNode) {
+    const sources = this.fieldSources
+    if (!sources) return
+    sources.add(source)
+    source.onended = () => sources.delete(source)
+  }
+  leaveField() {
+    for (const source of this.fieldSources!) source.stop()
+    this.fieldSources = undefined
+    if (!this.ac) return
+    const t = this.ac.currentTime
+    this.backing.gain.cancelScheduledValues(t)
+    this.backing.gain.setTargetAtTime(1, t, 0.05)
+    this.song.gain.setTargetAtTime(1.22, t, 0.19)
+    this.carve.gain.setTargetAtTime(0, t, 0.08)
+    this.air.gain.setTargetAtTime(0.04, t, 0.11)
+  }
+  private chime(
+    freq: number,
+    duration: number,
+    vol = 0.08,
+    delay = 0,
+    pan = 0,
+    wave: OscillatorType = 'triangle'
+  ) {
+    const ac = this.ac!
+    const t = ac.currentTime + delay
+    const osc = ac.createOscillator(),
+      gain = ac.createGain(),
+      p = ac.createStereoPanner()
+    osc.type = wave
+    osc.frequency.setValueAtTime(freq, t)
+    p.pan.setValueAtTime(pan, t)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.linearRampToValueAtTime(vol, t + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    osc.connect(gain).connect(p).connect(this.out)
+    this.trackEffect(osc)
+    osc.start(t)
+    osc.stop(t + duration + 0.02)
+  }
+  meadow(event: MeadowCue, run: Run, pan = 0, weight = 1) {
+    if (!this.live) return
+    switch (event) {
+      case 'charge':
+        this.chime(440, 0.55, 0.054, 0, -0.2, 'sine')
+        this.chime(554.36, 0.45, 0.066, 0.08, 0.1, 'sine')
+        this.chime(659.26, 0.41, 0.077, 0.16, 0.25, 'sine')
+        break
+      case 'aurora_burst':
+        this.note(50, 0.18, 0, 'bass', 0, 0.82)
+        this.note(69, 0.16, 0.04, 'bow', -0.31, 1.26)
+        this.note(74, 0.15, 0.08, 'bow', 0.31, 1.08)
+        this.scrape([540, 1840], 0.69, 0.35)
+        break
+      case 'slingshot_launch':
+        for (const [i, n] of [57, 62, 69, 78].entries()) this.note(n, 0.21, 0.042 * i, 'pluck', pan)
+        this.scrape([1940, 240], 0.38, 0.31, 0, pan)
+        break
+      case 'ice_bump':
+      case 'sky_ring':
+        this.chime(880, 0.32, 0.11, 0, pan, 'sine')
+        this.chime(1318.5, 0.56, 0.074, 0.036, -pan, 'sine')
+        if (event === 'ice_bump') this.scrape([2560, 408], 0.24, 0.31, 0, pan)
+        break
+      case 'tile_crack':
+        this.chime(960 + weight * 180, 0.24, 0.026, 0, pan, 'sine')
+        this.scrape(2090, 0.12, 0.08)
+        break
+      case 'wrap':
+      case 'snowball_push':
+        this.sound('snow_fan', 0.44, 0.86, 0, 0.06, 0.41, pan)
+        this.scrape([232, 96], 0.38, 0.38)
+        break
+      case 'snowball_save':
+      case 'break_free':
+      case 'rope_rescue':
+        this.scrape([483, 2305], 0.37, 0.34, 0, pan)
+        this.sound('snow_glove', 0.48, 0.88, 0, 0.08, 0.48, -pan)
+        this.sound('laugh_tease', 0.41, 1.08, 0.14, 0, 0.74, pan)
+        if (event === 'rope_rescue') this.note(69, 0.23, 0.2, 'pluck', -pan)
+        break
+      case 'bell_ring':
+        this.duckBacking(0.66, 0.5)
+        this.chime(523.25, 1.35, 0.13 * weight, 0, pan, 'sine')
+        this.chime(1046.5, 0.9, 0.07 * weight, 0, pan, 'triangle')
+        this.chime(1568, 0.65, 0.045 * weight, 0.01, pan, 'sine')
+        break
+      case 'ice_chime': {
+        // D-major pentatonic crystal chime (D5, E5, F#5, A5, B5, D6)
+        const scale = [587.33, 659.25, 739.99, 880, 987.77, 1174.66]
+        const note = scale[Math.max(0, Math.min(scale.length - 1, Math.round(weight)))]
+        this.chime(note, 1.15, 0.11, 0, pan, 'sine')
+        this.chime(note * 2, 0.55, 0.045, 0.015, pan, 'triangle')
+        break
+      }
+      case 'high_five':
+        this.sound('snow_glove', 0.65, 1.15, 0, 0.12, 0.4, pan)
+        this.chime(739.99, 0.45, 0.09, 0.02, -0.25, 'sine')
+        this.chime(1174.66, 0.65, 0.09, 0.09, 0.25, 'triangle')
+        break
+      case 'zone_lit':
+        this.duckBacking(0.58, 0.9)
+        ;[587.33, 739.99, 880, 1174.66].forEach((f, i) =>
+          this.chime(f, 1.35, 0.095, i * 0.085, (i - 1.5) * 0.22, i % 2 ? 'sine' : 'triangle')
+        )
+        this.sound('laugh_warm', 0.65, 1.02, 0.18)
+        break
+      case 'festival':
+        this.duckBacking(0.45, 1.6)
+        ;[293.66, 440, 587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) =>
+          this.chime(f, 2.2, 0.1, i * 0.11, Math.sin(i) * 0.45, i % 2 ? 'sine' : 'triangle')
+        )
+        this.sound('laugh_warm', 0.8, 1, 0.35)
+        break
+      case 'snowball_throw':
+        this.scrape([760, 2150], 0.16, 0.3, 0, pan, this.out)
+        break
+      case 'snowball_hit':
+        this.sound('snow_glove', 0.68, 1.08, 0, 0.14, 0.45, pan)
+        this.scrape([480, 140], 0.19, 0.35, 0, pan, this.out)
+        break
+      case 'train':
+        this.action('relay_flight', run)
+        break
+      default:
+        this.action(event, run)
+    }
+  }
   action(event: Change, run: Run) {
     if (!this.live) return
     switch (event) {
@@ -699,6 +857,8 @@ export class Score {
           volume.gain.linearRampToValueAtTime(0.044, start + 0.1)
           volume.gain.exponentialRampToValueAtTime(0.0002, start + 0.89)
           pipe.connect(volume).connect(this.out)
+          this.trackEffect(pipe)
+          this.trackEffect(pipe)
           pipe.start(start)
           pipe.stop(start + 0.9)
         }
@@ -990,6 +1150,9 @@ export class Score {
     if (this.cue === 'burst' || this.cue === 'white' || this.cue === 'stunned' || this.cue === 'vision')
       return
     if (run) {
+      // The same arrangement breathes on the ride up and at the bench.
+      if (this.fieldSources)
+        this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(run.blue.speed, 0.6, 7), t, 0.38)
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
       const touch = run.tension + run.brace * 0.95
@@ -1035,7 +1198,8 @@ export class Score {
           170 * Math.sin(age * 6.27) +
           860 * fast +
           640 * ice +
-          470 * run.carveLoad + (tier >= 2 ? 720 : 0) -
+          470 * run.carveLoad +
+          (tier >= 2 ? 720 : 0) -
           326 * run.powder,
         t,
         0.058
@@ -1051,7 +1215,8 @@ export class Score {
           0.078 * air -
           0.117 * run.flightHold +
           0.038 * run.dive +
-          0.04 * run.nearMiss + (tier === 3 ? 0.04 : 0),
+          0.04 * run.nearMiss +
+          (tier === 3 ? 0.04 : 0),
         t,
         rush ? 0.055 : 0.127
       )
@@ -1065,7 +1230,8 @@ export class Score {
           251 * rush +
           796 * air -
           724 * run.flightHold +
-          149 * run.dive - (tier === 3 ? 173 : 0),
+          149 * run.dive -
+          (tier === 3 ? 173 : 0),
         t,
         0.11
       )

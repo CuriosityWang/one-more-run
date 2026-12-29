@@ -1,0 +1,1018 @@
+import { clamp, damp, mix, smooth } from './course.ts'
+import { Run, type Change } from './race.ts'
+import { StarlightDirector } from './starlightDirector.ts'
+import { FieldSkier } from './fieldSkier.ts'
+import {
+  actAt,
+  buildScenicLamps,
+  breakaway,
+  bridgeTile,
+  bridgeHalf,
+  buildRollers,
+  baseHeight,
+  skyways,
+  skyHeight,
+  skyOffset,
+  ramps,
+  finishLine,
+  groundY,
+  lakeIceAt,
+  scenicJumps,
+  starGates,
+  trackCenter,
+  trackHalf,
+  trackSlopeX,
+  trainCrossing,
+  type ScenicLamp
+} from './starlightCourse.ts'
+
+export type MeadowCue =
+  | Change
+  | 'bell_ring'
+  | 'ice_chime'
+  | 'high_five'
+  | 'zone_lit'
+  | 'festival'
+  | 'snowball_throw'
+  | 'snowball_hit'
+  | 'train'
+  | 'aurora_burst'
+  | 'slingshot_launch'
+  | 'ice_bump'
+  | 'rope_rescue'
+  | 'snowball_save'
+  | 'snowball_push'
+  | 'wrap'
+  | 'break_free'
+  | 'tile_crack'
+  | 'charge'
+  | 'sky_ring'
+
+export type MeadowAction = (event: MeadowCue, body: Run, pan?: number, weight?: number) => void
+
+export interface PlayerInput {
+  steer: number
+  tuck: boolean
+  pressed?: boolean
+  released?: boolean
+  action?: boolean
+}
+
+export interface DualInput {
+  blue: PlayerInput
+  orange: PlayerInput
+}
+
+export interface LampState extends ScenicLamp {
+  lit: boolean
+  litAt: number
+  byRibbon: boolean
+}
+
+export interface Pelt {
+  owner: 1 | -1
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  at: number
+  burstAt: number
+  hit: boolean
+}
+
+export interface HighFiveBurst {
+  at: number
+  x: number
+  y: number
+  z: number
+}
+
+function distPointToSegment2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax,
+    dz = bz - az
+  const lenSq = dx * dx + dz * dz
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az)
+  const u = clamp(((px - ax) * dx + (pz - az) * dz) / lenSq, 0, 1)
+  return Math.hypot(px - (ax + dx * u), pz - (az + dz * u))
+}
+
+interface Pulse {
+  press: boolean
+  jump: boolean
+  action: boolean
+}
+function latch(pulse: Pulse, input: PlayerInput) {
+  pulse.press ||= !!input.pressed
+  pulse.jump ||= !!input.released
+  pulse.action ||= !!input.action
+}
+const gravity = 9.81
+const ribbonReach = 15
+const tOfFlight = (vy: number, rise: number) => (vy + Math.sqrt(vy * vy + 2 * gravity * rise)) / gravity
+
+export class MeadowPlay {
+  readonly run = new Run(1)
+  readonly chuan = new FieldSkier(1, this.run.blue, -3.25)
+  readonly xiao = new FieldSkier(-1, this.run.orange, 3.25)
+  readonly pair = [this.chuan, this.xiao]
+  readonly lamps: LampState[] = buildScenicLamps().map((l) => ({
+    ...l,
+    lit: false,
+    litAt: -100,
+    byRibbon: false
+  }))
+  readonly gatesLit = starGates.map(() => false)
+  readonly pelts: Pelt[] = []
+  readonly rollers = buildRollers()
+  readonly crackedAt = new Float64Array(breakaway.count)
+  readonly upperLights = skyways.map((way) => way.nodes.map(() => -100))
+  readonly golden = skyways.flatMap((way) =>
+    way.nodes.map(() => ({ s: -100, offset: 0, side: 0, at: -100, wide: false }))
+  )
+  readonly director = new StarlightDirector()
+  readonly action: MeadowAction
+  readonly highFive: HighFiveBurst = { at: -100, x: 0, y: 0, z: 0 }
+  soloAssist = false
+  litCount = 0
+  syncedJumps = 0
+  snowballHits = 0
+  ribbonActive = true
+  ribbonSpan = 6.5
+  ribbonStrength = 1
+  charge = 0
+  tension = 0
+  banner = ''
+  bannerUntil = -100
+  finishedAt = -100
+  trainAt = -100
+  private currentActName = ''
+  private remainder = 0
+  private readonly pendingBlue = { press: false, jump: false, action: false }
+  private readonly pendingOrange = { press: false, jump: false, action: false }
+  private noteIndex = 0
+  private nextRail = 0
+  private closeAt = -10
+  private straightenAt = -1
+  private loaded = 0
+  private lastSyncedAt = -10
+  private lastLaunchBlue = -10
+  private lastLaunchOrange = -10
+  private lastCrack = -1
+  private lastSling = -100
+  private lastIce = -100
+  private shownTurn = false
+  private shownSling = false
+
+  constructor(action: MeadowAction) {
+    this.action = action
+    this.restart()
+  }
+
+  restart() {
+    this.run.time = this.litCount = this.syncedJumps = this.snowballHits = this.noteIndex = 0
+    this.pelts.length = 0
+    this.gatesLit.fill(false)
+    this.lamps.forEach((l) => {
+      l.lit = l.byRibbon = false
+      l.litAt = -100
+    })
+    this.rollers.forEach((ball) => {
+      ball.s = ball.origin
+      ball.active = ball.consumed = false
+      ball.angle = 0
+    })
+    this.crackedAt.fill(Infinity)
+    this.upperLights.forEach((row) => row.fill(-100))
+    this.golden.forEach((g) => {
+      g.s = g.at = -100
+    })
+    this.nextRail = 0
+    this.finishedAt = this.highFive.at = this.trainAt = this.lastSling = this.lastIce = -100
+    this.lastCrack = -1
+    this.lastLaunchBlue = this.lastLaunchOrange = this.lastSyncedAt = -10
+    this.currentActName = actAt(8).name
+    this.shownTurn = this.shownSling = false
+    Object.assign(this.director, new StarlightDirector())
+    this.remainder = 0
+    this.bannerUntil = -1
+    this.resetControls()
+    this.place(this.chuan, 8, -3.25)
+    this.place(this.xiao, 8, 3.25)
+    this.ribbonStrength = 1
+    this.ribbon(0)
+  }
+
+  private place(f: FieldSkier, s: number, offset: number) {
+    Object.assign(f, new FieldSkier(f.side, f.pose, offset))
+    f.s = f.pose.s = s
+    f.x = trackCenter(s) + offset
+    f.z = -s
+    f.y = f.ground = groundY(s, f.x)
+    Object.assign(f.pose, {
+      x: offset,
+      speed: 19.5,
+      lean: 0,
+      lateral: 0,
+      tuck: 0,
+      landing: 0,
+      stomp: 0,
+      airTime: 0,
+      airDuration: 0,
+      launchS: 0,
+      lift: 0,
+      spin: 0,
+      trick: 0,
+      pitch: 0,
+      pop: false
+    })
+  }
+
+  get progressS() {
+    return (this.chuan.s + this.xiao.s) / 2
+  }
+  get totalLamps() {
+    return this.lamps.length
+  }
+  get finished() {
+    return this.finishedAt >= 0
+  }
+  get rescued() {
+    return this.run.time - this.director.ropeAt < 1.12
+  }
+  get mergedView() {
+    return this.finished || this.rescued
+  }
+  get nearby() {
+    return actAt(this.progressS).name + '　·　' + (this.soloAssist ? '小满陪滑' : '双人同滑')
+  }
+  get wonder() {
+    return this.director.wonder
+  }
+  get pushedPartnerBall() {
+    return this.director.pushes
+  }
+  get engineS() {
+    const s = this.progressS
+    // The train joins without snapping back to the player on the whistle.
+    const start = this.director.trainS
+    const ride = start < 0 ? 0 : clamp(s - start, 0, 120)
+    return s + 21 + clamp((s - ride - 780) * 0.14, -8, 18)
+  }
+  private announce(text: string, seconds = 1.65) {
+    this.banner = text
+    this.bannerUntil = this.run.time + seconds
+  }
+
+  toggleSoloAssist() {
+    this.soloAssist = !this.soloAssist
+    this.resetControls()
+    this.announce(this.soloAssist ? '小满，跟上！' : '一起滑！')
+    return this.soloAssist
+  }
+  jumpToAct(i: number) {
+    this.restart()
+    const s = [8, 295, 650, 1030, 1415][i]
+    this.place(this.chuan, s, -3.25)
+    this.place(this.xiao, s, 3.25)
+    this.currentActName = actAt(s).name
+    this.announce(this.currentActName)
+  }
+
+  resetControls() {
+    this.chuan.charge = this.xiao.charge = this.charge = this.tension = this.loaded = 0
+    this.closeAt = -100
+    this.straightenAt = -1
+    this.clearPulses()
+  }
+
+  private clearPulses() {
+    const a = this.pendingBlue,
+      b = this.pendingOrange
+    a.press = a.jump = a.action = b.press = b.jump = b.action = false
+  }
+
+  private accompany(input: PlayerInput, guest: PlayerInput): PlayerInput {
+    if (!this.soloAssist || guest.steer || guest.tuck || guest.released || guest.action) return guest
+    const { chuan: a, xiao: b } = this
+    const gap = a.s - b.s
+    const side = b.offset > a.offset ? 1 : -1
+    let aim = clamp(a.offset + side * 5.7, -13, 13)
+    let steer = clamp((aim - b.offset) * 0.38, -1, 1)
+    let tuck = input.tuck
+    if (a.state === 'snowball') {
+      steer = clamp((a.offset - b.offset - b.vx * 0.12) * 0.51, -1, 1)
+      tuck = gap > 0
+    } else if (b.state === 'snowball') {
+      steer = Math.cos(this.run.time * 12) > 0 ? 1 : -1
+    } else if (Math.abs(input.steer) > 0.4 && this.ribbonActive) {
+      // Match a held carve, or stay inside and give the faster outside ski an anchor.
+      const outside = input.steer * side < -0.55 && input.tuck
+      steer = outside ? side : input.steer
+      if (outside) tuck = false
+    } else if (this.charge > 0.4 || this.straightenAt >= 0) {
+      steer = 0
+    } else if ((b.s > 408 && b.s < 455) || (b.s > 715 && b.s < 762)) {
+      steer = clamp((8 - b.offset) * 0.3, -1, 1)
+    }
+    if (gap > 5) tuck = true
+    return {
+      steer,
+      tuck,
+      pressed: input.pressed,
+      released: input.released && Math.abs(gap) < 8 && this.tension < 0.75
+    }
+  }
+
+  tick(dt: number, input: DualInput) {
+    const b = input.blue,
+      o = this.accompany(b, input.orange)
+    latch(this.pendingBlue, b)
+    latch(this.pendingOrange, o)
+    this.remainder += dt
+    const step = 1 / 120
+    while (this.remainder + 1e-9 >= step) {
+      this.advance(step, b, o)
+      this.clearPulses()
+      this.remainder -= step
+    }
+  }
+
+  private ribbon(dt: number) {
+    const { chuan: a, xiao: b } = this
+    this.ribbonSpan = Math.hypot(a.x - b.x, a.s - b.s, a.y - b.y)
+    this.ribbonActive = !this.finished && this.ribbonSpan <= ribbonReach
+    const tight = a.state === 'rescue' || b.state === 'rescue'
+    const intensity = tight ? 1 : this.ribbonActive ? 1 - 0.51 * smooth(this.ribbonSpan, 13, 15) : 0
+    this.ribbonStrength = damp(this.ribbonStrength, intensity, 10, dt)
+  }
+
+  private teamwork(dt: number, first: PlayerInput, second: PlayerInput) {
+    const { chuan: a, xiao: b } = this,
+      t = this.run.time
+    if (!this.ribbonActive || !a.skiing || !b.skiing || this.progressS > 1495) {
+      this.loaded = this.charge = this.tension = 0
+      this.straightenAt = -1
+      this.closeAt = -100
+      return
+    }
+    const aa = Math.abs(a.pose.lean),
+      bb = Math.abs(b.pose.lean)
+    if (a.pose.lean * b.pose.lean > 0.36 && this.straightenAt < 0) {
+      const wasReady = this.loaded >= 0.55
+      this.loaded += dt
+      if (!wasReady && this.loaded >= 0.55) this.action('charge', this.run)
+    } else if (this.loaded >= 0.55) {
+      if (this.straightenAt < 0 && Math.min(aa, bb) < 0.25) this.straightenAt = t
+      if ((this.straightenAt >= 0 && t - this.straightenAt > 0.28) || a.pose.lean * b.pose.lean < -0.1)
+        this.loaded = 0
+      else if (Math.max(aa, bb) < 0.25) {
+        this.aurora()
+        this.loaded = 0
+      }
+    } else this.loaded = 0
+    if (this.loaded === 0) this.straightenAt = -1
+    this.charge = Math.min(1, this.loaded / 0.55)
+    if (this.ribbonSpan < 8) this.closeAt = t
+    this.tension = t - this.closeAt <= 0.4 ? smooth(this.ribbonSpan, 7.9, 11.5) : 0
+    if (this.tension < 1 || this.ribbonSpan > 14.8 || t - this.lastSling < 1.6) return
+    this.trySling(a, b, first, second, this.pendingBlue)
+    if (this.lastSling !== t) this.trySling(b, a, second, first, this.pendingOrange)
+  }
+
+  private aurora() {
+    const { director: d, chuan: a, xiao: b } = this
+    const t = this.run.time
+    for (const skier of this.pair) skier.pose.speed += 7.2
+    d.burst(t, this.progressS, (a.x + b.x) * 0.5)
+    for (const l of this.lamps)
+      if (!l.lit && Math.hypot(l.s - d.burstS, l.x - d.burstX) <= 18) this.lightLamp(l, t, true)
+    this.action('aurora_burst', this.run)
+  }
+
+  private trySling(f: FieldSkier, anchor: FieldSkier, input: PlayerInput, other: PlayerInput, pulse: Pulse) {
+    const release = pulse.jump && f.charge > 0.12
+    const ramp =
+      input.tuck &&
+      scenicJumps.some(
+        (j) =>
+          f.s < j.s &&
+          f.s + f.pose.speed / 120 >= j.s &&
+          f.offset >= j.minOff &&
+          f.offset <= j.maxOff &&
+          (j.boostOnly === undefined || this.gatesLit[j.boostOnly])
+      )
+    if (!(release || ramp) || f.vx * (f.offset - anchor.offset) <= 0) return
+    if (!((Math.abs(anchor.pose.lean) > 0.5 && !other.tuck) || f.pose.speed - anchor.pose.speed >= 2.5))
+      return
+    this.sling(f, anchor)
+  }
+
+  private sling(f: FieldSkier, anchor: FieldSkier) {
+    const t = (this.lastSling = this.run.time)
+    f.slung = true
+    f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
+    this.launch(f, 7.36 + 8.8, true)
+    f.pose.speed += 5.5
+    anchor.kick(3, t + 1.1)
+    anchor.pose.speed += 3
+    anchor.vx *= 0.2
+    anchor.lending = true
+    anchor.reaching = Math.sign(f.offset - anchor.offset)
+    this.director.soar(t, f.s)
+    this.action('slingshot_launch', this.run, f.side > 0 ? -0.42 : 0.42)
+  }
+
+  private advance(dt: number, inBlue: PlayerInput, inOrange: PlayerInput) {
+    const { chuan: a, xiao: b, run, director: d } = this
+    const t = (run.time += dt)
+    this.ribbon(dt)
+    this.teamwork(dt, inBlue, inOrange)
+    this.stepSkier(a, b, dt, inBlue, this.pendingBlue)
+    this.stepSkier(b, a, dt, inOrange, this.pendingOrange)
+    this.contact()
+    this.powderBalls(dt)
+    this.thinIce()
+    if (this.pendingBlue.action && !this.finished) this.throwSnowball(a, b, t)
+    if (this.pendingOrange.action && !this.finished) this.throwSnowball(b, a, t)
+    this.stepPelts(dt, t)
+    this.ribbon(0)
+
+    for (const lamp of this.lamps) {
+      if (lamp.lit || Math.min(Math.abs(lamp.s - a.s), Math.abs(lamp.s - b.s)) > 17) continue
+      const swept = this.ribbonActive && distPointToSegment2D(lamp.x, lamp.z, a.x, a.z, b.x, b.z) < 2.9
+      if (
+        swept ||
+        Math.hypot(lamp.x - a.x, lamp.z - a.z) < 3.4 ||
+        Math.hypot(lamp.x - b.x, lamp.z - b.z) < 3.4
+      )
+        this.lightLamp(lamp, t, swept)
+    }
+    for (const g of starGates) {
+      if (this.gatesLit[g.id]) continue
+      const rider = g.side > 0 ? a : b
+      if (Math.abs(rider.s - g.s) < 3.8 && Math.abs(rider.offset - g.offset) <= g.half) {
+        this.gatesLit[g.id] = true
+        const partner = g.side > 0 ? b : a
+        partner.boost = Math.max(partner.boost, 3.6)
+        d.gateAt = t
+        d.add(0.051)
+        this.action('zone_lit', run, g.side > 0 ? -0.35 : 0.35, 0.85)
+        if (t > this.bannerUntil) this.announce(g.label)
+      }
+    }
+
+    if (this.trainAt < 0 && this.progressS < 955 && Math.max(a.s, b.s) >= trainCrossing.s - 105) {
+      this.trainAt = t
+      this.action('train', run)
+    }
+    if (a.airborne && b.airborne && this.ribbonSpan < 15) {
+      d.highestPair = Math.max(d.highestPair, Math.min(a.pose.lift, b.pose.lift))
+      if (t - this.highFive.at > 2 && this.ribbonSpan < 4.5 && Math.min(a.pose.lift, b.pose.lift) > 1.2)
+        this.five()
+    }
+
+    if (!this.shownTurn && t >= 3.6 && this.progressS < 106) {
+      this.shownTurn = true
+      this.announce('一起压弯，变金就回正！', 1.97)
+    } else if (
+      !this.shownSling &&
+      this.progressS > 126 &&
+      this.progressS < 198 &&
+      this.ribbonActive &&
+      !d.throws &&
+      a.skiing &&
+      b.skiing
+    ) {
+      this.shownSling = true
+      this.announce('俯身拉开丝带，松手！', 2.03)
+    }
+    const act = actAt(this.progressS)
+    if (this.currentActName !== act.name) {
+      this.currentActName = act.name
+      if (!this.finished && t > this.bannerUntil) this.announce(act.name)
+    }
+    if (d.trainLitAt >= 0 && t - d.trainLitAt < 0.7 && !this.finished) {
+      const lower = a.upper < 0 ? a : b
+      if (lower.s < 944) lower.powder = Math.max(lower.powder, 0.15)
+    }
+    if (!this.finished && a.s >= finishLine && b.s >= finishLine) {
+      this.finishedAt = t
+      this.bannerUntil = -1
+      this.action('festival', run)
+    }
+    run.ice = Math.max(a.ice, b.ice)
+    const waving = t - this.highFive.at < 1.3 ? 1 : 0
+    run.salute.blue.side = b.offset >= a.offset ? 1 : -1
+    run.salute.orange.side = -run.salute.blue.side
+    run.salute.blue.pose(waving ? t - this.highFive.at : -1, 0, waving)
+    run.salute.orange.pose(waving ? t - this.highFive.at : -1, 0, waving)
+  }
+
+  private five() {
+    const { chuan: a, xiao: b, run } = this
+    Object.assign(this.highFive, {
+      at: run.time,
+      x: (a.x + b.x) * 0.5,
+      y: Math.max(a.y, b.y) + 1.9,
+      z: (a.z + b.z) * 0.5
+    })
+    this.action('high_five', run)
+  }
+
+  private lightLamp(lamp: LampState, t: number, byRibbon: boolean) {
+    lamp.lit = true
+    lamp.litAt = t
+    lamp.byRibbon = byRibbon
+    this.litCount++
+    this.director.add(0.012)
+    this.action('ice_chime', this.run, clamp(lamp.offset / 16, -0.7, 0.7), this.noteIndex++ % 6)
+  }
+
+  private launch(f: FieldSkier, vy: number, pop: boolean) {
+    const t = this.run.time,
+      a = f.pose
+    f.vy = vy
+    f.charge = 0
+    a.pop = pop
+    a.airTime = 0
+    a.airDuration = tOfFlight(vy, Math.max(0, f.y - baseHeight(f.s)))
+    a.launchS = f.s
+    a.stomp = 0
+    this.action('launch', this.run, f.side > 0 ? -0.32 : 0.32)
+    if (f.side > 0) this.lastLaunchBlue = t
+    else this.lastLaunchOrange = t
+    const otherAt = f.side > 0 ? this.lastLaunchOrange : this.lastLaunchBlue
+    if (t - otherAt <= 0.85 && t - this.lastSyncedAt > 1.5 && Math.abs(this.chuan.s - this.xiao.s) < 22) {
+      this.lastSyncedAt = t
+      this.syncedJumps++
+      this.director.add(0.036)
+      this.director.train(this.progressS)
+      this.five()
+    }
+  }
+
+  private stepSkier(f: FieldSkier, mate: FieldSkier, dt: number, input: PlayerInput, pulse: Pulse) {
+    const a = f.pose,
+      t = this.run.time,
+      d = this.director
+    const oldS = f.s,
+      axis = input.steer
+    const brake = smooth(f.s, 1495, finishLine)
+    a.landing = Math.max(0, a.landing - 3 * dt)
+    a.stomp = Math.max(0, a.stomp - dt)
+    f.boost = Math.max(0, f.boost - dt)
+    f.powder = Math.max(0, f.powder - dt * 1.15)
+    f.recovery = Math.max(0, f.recovery - dt)
+    f.pushing = Math.max(0, f.pushing - 1.7 * dt)
+    f.point = damp(f.point, 0, 6, dt)
+    f.reaching = damp(f.reaching, 0, 3, dt)
+    f.tap = (f.side > 0 ? 1 : -1) * Math.sin(Math.PI * clamp((t - f.thrownAt) / 0.48, 0, 1))
+    f.ice = lakeIceAt(f.s, f.offset)
+    if (f.state === 'rescue') {
+      this.pull(f, mate)
+      return
+    }
+    if (f.wrapped) {
+      const dir = Math.abs(axis) > 0.52 ? Math.sign(axis) : 0
+      if (dir && dir !== f.lastAxis) {
+        f.shakes++
+        f.lastAxis = dir
+      }
+      if (f.state === 'snowball' ? t - f.stateAt >= 3.2 || f.shakes >= 3 : t - f.stateAt >= 1.2 || input.tuck)
+        this.free(f, false)
+    }
+    if (f.wrapped) {
+      a.speed = 16 + (f.state === 'snowball' ? 12 * (1 - smooth(t - f.lastPush, 0.74, 1.23)) : 0)
+      f.vx = damp(f.vx, 2.4 * axis, 4, dt)
+      f.offset += f.vx * dt
+      f.s += a.speed * dt
+    } else if (oldS >= finishLine) {
+      // Cover the final 25 metres with a smooth braking arc. Both tracks
+      // converge on the fire even if one player has stopped steering.
+      const u = clamp((t - f.ended) / 2.3, 0, 1)
+      f.s = finishLine + 25 * u * (2 - u)
+      a.speed = (50 / 2.3) * (1 - u)
+      f.rest = u >= 1
+      f.vx = 0
+      f.offset = damp(f.offset, -1.24 * f.side, 3.5, dt)
+      a.tuck = damp(a.tuck, 0, 3, dt)
+      a.lean = damp(a.lean, 0.46 * f.side * (1 - u), 6, dt)
+    } else {
+      const tuck = input.tuck
+      const charge = f.charge
+      f.charge = tuck && !f.airborne ? f.charge + dt : 0
+      a.tuck = damp(a.tuck, +tuck, f.airborne ? 6 : 9, dt)
+      a.lean = damp(a.lean, axis * (f.airborne ? 0.5 : 1) * (1 - brake), 9, dt)
+      const behind = mate.s - f.s
+      // The wake keeps pulling until they can see each other. An
+      // instantaneous proportional spring settles at an unplayable 33 m.
+      if (behind > 24) f.towing = true
+      if (behind < 7) f.towing = false
+      const tow = f.towing ? 6.5 * smooth(behind, 7, 15) : 0
+      const paired = this.ribbonActive ? 1.15 : 0
+      const carveSpeed = 12.4 - 2.2 * a.tuck + 1.8 * f.ice
+      const pad =
+        f.skiing &&
+        this.golden.some(
+          (g) =>
+            g.side === f.side &&
+            f.s >= g.s &&
+            f.s < g.s + 29 &&
+            Math.abs(f.offset - g.offset) < (g.wide ? 7 : 3.6)
+        )
+      const gate = starGates.some(
+        (g) =>
+          this.gatesLit[g.id] &&
+          g.boostSide === f.side &&
+          f.s >= g.boostStart &&
+          f.s <= g.boostEnd &&
+          Math.abs(f.offset + 9.2 * f.side) < 3.8
+      )
+      const gold = pad ? 5.5 : gate || f.boost > 0 ? 4.8 : 0
+      const impulse = t < f.impulseUntil ? f.impulse : 0
+      const burst = t - d.burstAt <= 1.8 ? 7.2 : 0
+      const base = 19.9 + 5.5 * a.tuck + paired + 1.7 * f.ice + 2.1 * smooth(a.stomp, 0.31, 1.21)
+      // Keep the slower skier in control: the tow adds speed, never position.
+      const letThrough = mate.towing || mate.wrapped ? 3.5 * smooth(-behind, 12, 34) : 0
+      const target = base + tow + gold + Math.max(impulse, burst) - letThrough
+      if (!f.airborne) {
+        a.speed = damp(a.speed, mix(target, 21.74, brake), 3.8, dt)
+        if (this.soloAssist && f === this.xiao) a.speed += clamp(behind, -7, 7) * dt * 2.75
+        const slide = 1 - smooth(t - f.lastBump, 0.43, 1.05)
+        const traction = 8.5 * (1 - 0.62 * f.ice) * (1 - 0.91 * slide)
+        f.vx = damp(f.vx, axis * carveSpeed * (1 - brake), traction, dt)
+        if (f.upper >= 0) {
+          const lane = skyOffset(f.upper, f.s)
+          const bend = skyOffset(f.upper, f.s + a.speed * dt) - lane
+          f.offset += bend
+          f.vx += clamp((lane - f.offset) * 13, -20, 20) * dt
+        }
+        if (pulse.jump && charge >= 0.18 && brake === 0 && f.upper < 0) this.launch(f, 6.8, true)
+      } else {
+        const aim = f.flyingTo < 0 ? 0 : clamp((skyOffset(f.flyingTo, f.s + 8) - f.offset) * 2.38, -13, 13)
+        f.vx = damp(f.vx, aim + axis * 3.6, 6, dt)
+        if (pulse.press || Math.abs(axis) > 0.4) a.trick = damp(a.trick, 1, 7, dt)
+        a.spin += axis * 4.7 * dt
+      }
+      let limit =
+        f.upper >= 0 || (f.flyingTo >= 0 && a.lift > 6) ? Math.max(21, trackHalf(f.s)) : trackHalf(f.s) - 1.1
+      if (oldS >= 665 && oldS < 765 && (!f.airborne || d.rescues) && (behind < 4.5 || d.rescues))
+        limit = Math.min(limit, bridgeHalf(f.s) - 0.76)
+      f.offset += f.vx * dt
+      if (brake) f.offset = damp(f.offset, -1.95 * f.side, brake * 3.4, dt)
+      if (Math.abs(f.offset) > limit) {
+        f.offset = Math.sign(f.offset) * limit
+        f.vx *= -0.1
+      }
+      f.s += a.speed * dt
+      if (f.s >= finishLine) {
+        f.ended = t - (f.s - finishLine) / a.speed
+        f.s = finishLine
+      }
+    }
+
+    f.x = trackCenter(f.s) + f.offset
+    f.z = -f.s
+    a.x = f.offset
+    a.s = f.s
+    a.lateral = f.vx
+    f.heading = damp(
+      f.heading,
+      clamp(Math.atan(trackSlopeX(f.s) + f.vx / Math.max(8, a.speed)), -0.76, 0.76),
+      10,
+      dt
+    )
+    if (f.skiing) {
+      if (oldS < 940 && f.s >= 940 && Math.abs(f.offset) < 8 && d.trainLitAt < 0) this.launch(f, 5.3, false)
+      for (const j of scenicJumps) {
+        if (oldS >= j.s || f.s < j.s || f.offset < j.minOff || f.offset > j.maxOff) continue
+        if (j.boostOnly !== undefined && !this.gatesLit[j.boostOnly]) continue
+        this.launch(f, 7.25 + j.height * 0.7 + (input.tuck ? 0.8 : 0), true)
+        break
+      }
+      if (t - f.lastBump < 2.2) {
+        for (const ramp of ramps) {
+          if (oldS < ramp.s && f.s >= ramp.s && Math.abs(f.offset - ramp.offset) <= 3.3) {
+            this.launch(f, 13.6, true)
+            d.starAt = t
+            d.deerS = f.s
+            d.add(0.07)
+            this.action('sky_ring', this.run)
+          }
+        }
+        if (Math.abs(f.offset) > trackHalf(f.s) - 2 && !f.airborne) this.wrap(f, 'snowman')
+      }
+    }
+    const gy = groundY(f.s, f.x)
+    if (f.upper >= 0) {
+      const way = skyways[f.upper]
+      if (f.s > way.end || Math.abs(f.offset - skyOffset(f.upper, f.s)) > 3.42) {
+        f.upper = -1
+        this.launch(f, 2.85, false)
+      }
+    }
+    if (f.airborne) {
+      // Gravity in the fall-line frame. Base height excludes the short
+      // kickers: their drop never inflates a jump or clips the ski tails.
+      const prevY = f.y
+      const baseDelta = baseHeight(f.s) - baseHeight(oldS)
+      f.y += baseDelta + dt * (f.vy - 0.5 * gravity * dt)
+      f.vy -= gravity * dt
+      a.airTime += dt
+      a.pitch = Math.atan2(f.vy + baseDelta / dt, Math.max(a.speed, 6))
+      f.ground = gy
+      if (f.flyingTo >= 0) {
+        const i = f.flyingTo,
+          way = skyways[i]
+        if (f.s >= way.start && f.s <= way.end && Math.abs(f.offset - skyOffset(i, f.s)) <= 3.42) {
+          const deck = skyHeight(i, f.s)
+          if (f.vy <= 0 && prevY >= skyHeight(i, oldS) - 0.1 && f.y <= deck) {
+            f.upper = i
+            f.ground = deck
+            if (i === 1) d.train(this.progressS)
+          }
+        }
+      }
+      a.lift = Math.max(0, f.y - gy)
+      if (f.y <= f.ground && f.vy <= 0) {
+        f.slung = false
+        f.flyingTo = -1
+        f.y = f.ground
+        f.vy = 0
+        a.landing = 1
+        a.airDuration = a.airTime = a.trick = a.spin = a.pitch = 0
+        if (input.tuck) {
+          a.stomp = 1.4
+          this.action('stomp', this.run, f.side > 0 ? -0.32 : 0.32)
+        }
+        this.action('land', this.run, f.side > 0 ? -0.32 : 0.32)
+      }
+    }
+    if (!f.airborne) {
+      f.y = f.ground = f.upper >= 0 ? skyHeight(f.upper, f.s) : gy
+      a.lift = f.y - gy
+      a.pitch = 0
+    }
+    if (f.upper >= 0 || f.flyingTo >= 0) this.sweepSky(f, mate, oldS)
+  }
+
+  private sweepSky(f: FieldSkier, partner: FieldSkier, oldS: number) {
+    const i = f.upper >= 0 ? f.upper : f.flyingTo
+    const way = skyways[i],
+      t = this.run.time,
+      d = this.director
+    if (Math.abs(f.offset - skyOffset(i, f.s)) > 3.7 || f.y < skyHeight(i, f.s) - 0.4) return
+    for (let n = 0; n < way.nodes.length; n++) {
+      const s = way.nodes[n]
+      if (oldS >= s || f.s < s || this.upperLights[i][n] >= 0) continue
+      this.upperLights[i][n] = t
+      d.add(0.037)
+      const strip = this.golden[this.nextRail++]
+      Object.assign(strip, {
+        s: partner.s + 12,
+        offset: partner.offset,
+        wide: i === 2,
+        side: partner.side,
+        at: t
+      })
+      if (i === 1) {
+        d.train(this.progressS)
+        if (this.upperLights[i].every((v) => v >= 0)) {
+          d.trainLitAt = t
+          this.action('train', this.run)
+          partner.kick(5.5, t + 1.2)
+        }
+      } else if (i === 2) d.deerS = f.s
+      this.action(i === 0 ? 'bell_ring' : 'sky_ring', this.run, -0.4 * f.side, 1)
+    }
+  }
+
+  private contact() {
+    const { chuan: a, xiao: b, director: d } = this,
+      t = this.run.time
+    if (a.state === 'rescue' || b.state === 'rescue' || Math.abs(a.y - b.y) > 2) return
+    const dx = b.x - a.x,
+      dz = b.s - a.s
+    const dist = Math.hypot(dx, dz)
+    if (dist < 2.65 && a.wrapped !== b.wrapped) {
+      const f = a.wrapped ? a : b,
+        mate = f === a ? b : a
+      if (f.state === 'snowball' && mate.skiing && t - f.stateAt > 0.17 && t - f.lastPush > 0.72) {
+        if (mate.s < f.s - 1.1 && Math.abs(dx) < 1.4 && f.lastPush < f.stateAt) {
+          d.pushes++
+          d.mishapAt = f.lastPush = t
+          mate.pushing = 1
+          this.action('snowball_push', this.run)
+        } else {
+          this.free(f, true)
+          mate.kick(5, t + 1.2)
+          mate.pose.speed += 5
+        }
+      }
+      return
+    }
+    if (dist >= 1.38 || a.wrapped || b.wrapped || a.airborne || b.airborne) return
+    const sign = dx === 0 ? 1 : Math.sign(dx)
+    if (a.ice > 0.55 && b.ice > 0.55 && (a.vx - b.vx) * sign >= 4 && t - this.lastIce > 0.45) {
+      const v = a.vx
+      a.vx = b.vx
+      b.vx = v
+      a.lastBump = b.lastBump = this.lastIce = d.iceAt = t
+      d.bumps++
+      d.add(0.064)
+      this.action('ice_bump', this.run, sign * 0.4)
+    }
+    const separation = Math.sqrt(1.38 ** 2 - dz * dz) - Math.abs(dx)
+    a.offset -= sign * separation * 0.5
+    b.offset += sign * separation * 0.5
+    a.x = trackCenter(a.s) + a.offset
+    b.x = trackCenter(b.s) + b.offset
+    a.pose.x = a.offset
+    b.pose.x = b.offset
+  }
+
+  private powderBalls(dt: number) {
+    const lead = Math.max(this.chuan.s, this.xiao.s)
+    for (const ball of this.rollers) {
+      if (ball.consumed || lead < ball.start - 24) continue
+      ball.active = true
+      ball.s += dt * ball.speed
+      ball.angle += (dt * ball.speed) / 1.6
+      if (ball.s > ball.start + 95) {
+        ball.consumed = true
+        continue
+      }
+      for (const f of this.pair) {
+        if (!f.skiing || this.run.time - f.freeAt < 1.1 || Math.abs(ball.s - f.s) > 2.1) continue
+        if (Math.hypot(ball.s - f.s, ball.offset - f.offset) < 2.02) {
+          ball.consumed = true
+          this.wrap(f, 'snowball')
+          break
+        }
+      }
+    }
+  }
+
+  private wrap(f: FieldSkier, type: 'snowball' | 'snowman') {
+    const t = this.run.time
+    f.state = type
+    f.stateAt = this.director.mishapAt = t
+    f.shakes = f.lastAxis = f.charge = f.vx = 0
+    f.buriedAt = t
+    f.pose.speed = 16
+    this.director.tumbles++
+    this.action('wrap', this.run, -0.5 * f.side)
+  }
+  private free(f: FieldSkier, help: boolean) {
+    const t = this.run.time
+    f.state = 'ski'
+    f.freeAt = t
+    f.lastBump = -100
+    f.powder = 1
+    f.pose.speed = 21 + (help ? 5 : 4)
+    f.kick(help ? 5 : 4, t + 1.25)
+    if (help) {
+      this.director.saves++
+      this.director.add(0.08)
+    }
+    this.action(help ? 'snowball_save' : 'break_free', this.run, -0.5 * f.side)
+  }
+
+  private thinIce() {
+    const { chuan: a, xiao: b } = this,
+      t = this.run.time
+    const lead = a.s > b.s ? a : b,
+      behind = lead === a ? b : a
+    const first = bridgeTile(lead.s)
+    if (first < 0 || behind.s > breakaway.end + 28) return
+    for (let j = 0; j <= Math.min(first, breakaway.count - 1); j++) {
+      if (this.crackedAt[j] === Infinity) this.crackedAt[j] = t + 1.4
+      if (t >= this.crackedAt[j] && this.lastCrack < j) {
+        this.lastCrack = j
+        this.action('tile_crack', this.run, 0, (j % 4) / 3)
+      }
+    }
+    const slot = bridgeTile(behind.s)
+    if (slot < 0 || slot >= breakaway.count || !behind.skiing || this.director.rescues) return
+    const missed = lead.s - behind.s >= 4.5 && Math.abs(behind.offset) > bridgeHalf(behind.s)
+    if (!missed && t < this.crackedAt[slot]) return
+    const f = behind
+    f.state = 'rescue'
+    f.stateAt = this.director.ropeAt = t
+    f.rescueS = f.s
+    f.rescueX = f.offset
+    this.director.caught = f.side
+    this.director.ropeSide = f.offset < lead.offset ? -1 : 1
+    this.director.rescues++
+    this.director.add(0.1)
+    this.action('rope_rescue', this.run, -f.side * 0.5)
+  }
+
+  private pull(f: FieldSkier, mate: FieldSkier) {
+    const u = clamp((this.run.time - f.stateAt) / 0.69, 0, 1)
+    const arc = smooth(u, 0.16, 1)
+    const to = mate.offset + (f.rescueX < mate.offset ? -2.4 : 2.4)
+    f.s = mix(f.rescueS + u * 11, mate.s - 0.9, arc)
+    const safe = bridgeHalf(mate.s) - 0.8
+    f.offset = mix(f.rescueX, clamp(to, -safe, safe), arc)
+    f.z = -f.s
+    f.x = trackCenter(f.s) + f.offset
+    f.ground = groundY(f.s, f.x)
+    const fall = -4.2 * smooth(u, 0, 0.32) * (1 - smooth(u, 0.32, 0.61))
+    const lift = 5.8 * Math.sin(Math.PI * smooth(u, 0.38, 1))
+    f.y = f.ground + fall + lift
+    f.pose.lift = lift
+    f.pose.s = f.s
+    f.pose.x = f.offset
+    f.reaching = -this.director.ropeSide
+    f.lending = false
+    mate.reaching = -f.reaching
+    mate.lending = true
+    if (u === 1) {
+      f.state = 'ski'
+      f.pose.speed = mate.pose.speed
+      f.pose.landing = 1
+      f.pose.lift = 0
+      this.action('land', this.run, -0.28 * f.side)
+    }
+  }
+  private throwSnowball(from: FieldSkier, partner: FieldSkier, t: number) {
+    const last = from.thrownAt
+    if (t - last < 0.42 || from.state !== 'ski') return
+    from.thrownAt = t
+
+    // The snowball carries the thrower's downhill momentum. Lead the
+    // other skier once at release; a later change of edge really dodges it.
+    const dx = partner.x - from.x,
+      dz = partner.z - from.z
+    const d = Math.hypot(dx, dz)
+    const flight = clamp(d / 26, 0.14, 1.32)
+    const goal = partner.s + partner.pose.speed * flight
+    const aimX = trackCenter(goal) + partner.offset + partner.vx * flight * 0.64
+    const aimY = groundY(goal, aimX) + Math.max(0, partner.pose.lift)
+    const targeted = d < 36
+    this.pelts.push({
+      owner: from.side,
+      x: from.x,
+      y: from.y + 1.45,
+      z: from.z,
+      vx: targeted ? (aimX - from.x) / flight : Math.sin(from.heading) * 24,
+      vy: targeted ? (aimY - from.y - 0.15) / flight + 6.75 * flight : 3.7,
+      vz: targeted ? (-goal - from.z) / flight : -from.pose.speed - 24,
+      at: t,
+      burstAt: -100,
+      hit: false
+    })
+    if (this.pelts.length > 16) this.pelts.shift()
+    this.action('snowball_throw', this.run, from.side > 0 ? -0.35 : 0.35, 1)
+  }
+
+  private stepPelts(dt: number, t: number) {
+    for (const p of this.pelts) {
+      if (p.hit) continue
+      if (t - p.at > 2.0) {
+        p.hit = true
+        p.burstAt = t
+        continue
+      }
+      p.x += p.vx * dt
+      p.y += p.vy * dt
+      p.z += p.vz * dt
+      p.vy -= 13.5 * dt
+
+      const target = p.owner > 0 ? this.xiao : this.chuan
+      if (Math.hypot(p.x - target.x, p.z - target.z) < 1.55 && p.y >= target.y && p.y <= target.y + 2.3) {
+        p.hit = true
+        p.burstAt = t
+        if (target.state === 'snowball') this.free(target, true)
+        target.powder = 1
+        target.buriedAt = t
+        this.snowballHits++
+        this.action('snowball_hit', this.run, target.side > 0 ? -0.45 : 0.45, 1)
+        continue
+      }
+
+      // Remote snowball can also light a scenic lamp!
+      let litOne = false
+      for (const lamp of this.lamps) {
+        if (!lamp.lit && Math.hypot(p.x - lamp.x, p.z - lamp.z) < 2.2) {
+          this.lightLamp(lamp, t, false)
+          p.hit = true
+          p.burstAt = t
+          litOne = true
+          break
+        }
+      }
+      if (litOne) continue
+
+      const gy = groundY(-p.z, p.x)
+      if (p.y <= gy + 0.12) {
+        p.hit = true
+        p.burstAt = t
+      }
+    }
+    while (this.pelts.length && this.pelts[0].hit && t - this.pelts[0].burstAt > 0.65) this.pelts.shift()
+  }
+}

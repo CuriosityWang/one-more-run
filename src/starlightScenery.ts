@@ -1,0 +1,603 @@
+import * as T from 'three'
+import { clamp, mix, smooth } from './course'
+import { noise, Paint, tau, type XYZ } from './paint'
+import { starlightSet } from './starlightSet'
+import { steamTrain } from './railway'
+import type { MeadowPlay } from './meadowPlay'
+import {
+  baseHeight,
+  buildSceneryLayout,
+  railHeight,
+  courseLength,
+  finishLine,
+  groundY,
+  lakeIceAt,
+  trackCenter,
+  trackHalf,
+  trainCrossing
+} from './starlightCourse'
+
+const white = 0xfffafa,
+  cream = 0xffedbc,
+  amber = 0xffcb52,
+  trim = 0x633c32,
+  wood = 0x6b3e2e,
+  oak = 0x9e583e,
+  stone = 0x947b70
+
+function windowPane(p: Paint, x: number, y: number, z: number, w: number, h: number) {
+  p.box([x, y, z], [w + 0.26, h + 0.26, 0.12], trim)
+  p.box([x, y, z + 0.08], [w, h, 0.09], amber)
+  p.box([x, y, z + 0.15], [0.075, h, 0.08], trim)
+  p.box([x, y + 0.1, z + 0.15], [w, 0.08, 0.08], trim)
+}
+
+function lodgeMesh(w: number, d: number, h: number, color: number, mat: T.Material) {
+  const p = new Paint()
+  p.box([0, h / 2 - 0.4, 0], [w, h + 1, d], color)
+  p.box([0, 0.3, 0], [w + 0.24, 1.5, d + 0.2], 0x766660)
+  for (const sign of [-1, 1]) {
+    const rise = Math.atan(0.65) * -sign
+    p.box([w * 0.25 * sign, h + w * 0.155, 0], [w * 0.62 + 0.78, 0.35, d + 1.25], 0x4b3640, [0, 0, rise])
+    p.box([w * 0.25 * sign, h + w * 0.155 + 0.34, 0], [w * 0.62 + 0.94, 0.45, d + 1.45], white, [0, 0, rise])
+    windowPane(p, sign * w * 0.28, h * 0.58, d / 2 + 0.08, w * 0.19, h * 0.28)
+    for (const z of [-0.25, 0.25]) {
+      p.box([sign * w * 0.51, h * 0.56, z * d], [0.13, h * 0.3, d * 0.19], amber)
+    }
+  }
+  p.box([w * 0.24, h + w * 0.26, 0], [0.8, 2.4, 1], 0x774f47)
+  p.box([w * 0.24, h + w * 0.26 + 1.22, 0], [1.02, 0.26, 1.22], white)
+  return p.draw(mat)
+}
+
+export function snowmanMesh(mat: T.Material) {
+  const p = new Paint()
+  p.oval([0, 0.52, 0], [0.68, 0.68, 0.68], 0xf7faff)
+  p.oval([0, 1.35, 0], [0.5, 0.52, 0.5], 0xfaf9f1)
+  p.oval([0, 1.98, 0], [0.39, 0.39, 0.39], 0xfff9ee)
+  for (const side of [-1, 1]) {
+    p.oval([0.16 * side, 2.05, 0.35], [0.05, 0.06, 0.04], 0x342b25)
+    p.pole([0.38 * side, 1.42, 0], [0.96 * side, 1.7, 0], 0.046, 0x745345, 0.025)
+  }
+  p.pole([0, 1.96, 0.35], [0.06, 1.93, 0.74], 0.07, 0xff821e, 0.012)
+  p.oval([0, 1.7, 0], [0.43, 0.11, 0.43], 0xd4341f)
+  p.pole([0, 2.24, 0], [0, 2.75, 0], 0.31, 0x223244, 0.36, 14)
+  p.pole([0, 2.28, 0], [0, 2.41, 0], 0.34, 0xffcd62, 0.35, 14)
+  return p.draw(mat)
+}
+
+function clockMesh(mat: T.Material) {
+  const p = new Paint()
+  p.box([0, 5.2, 0], [5.8, 12, 5.8], 0x8b4540)
+  p.box([0, 1.3, 0], [6.2, 3.4, 6.2], 0xa59884)
+  for (const lv of [3.2, 10.6, 13.8]) {
+    p.box([0, lv, 0], [6.6, 0.48, 6.6], trim)
+    p.box([0, lv + 0.32, 0], [6.9, 0.24, 6.9], white)
+  }
+  for (const s of [-1, 1]) {
+    p.pole([0, 7.3, 2.9 * s], [0, 7.3, 3.12 * s], 2.1, trim, 2.1, 24)
+    p.pole([0, 7.3, 3.12 * s], [0, 7.3, 3.2 * s], 1.85, cream, 1.85, 24)
+    p.pole([0, 7.3, 3.24 * s], [1.1 * s, 8.0, 3.24 * s], 0.09, 0x393740)
+    p.pole([0, 7.3, 3.24 * s], [-0.7 * s, 8.05, 3.24 * s], 0.1, 0x393740)
+  }
+  p.add(new T.ConeGeometry(5.2, 7.4, 4).rotateY(Math.PI / 4).translate(0, 17.8, 0), 0x483735)
+  p.add(new T.ConeGeometry(5.1, 7.2, 4).rotateY(Math.PI / 4).translate(0, 18.1, 0), white)
+  return p.draw(mat)
+}
+
+function balloonMesh(color: number, mat: T.Material) {
+  const p = new Paint()
+  for (let i = 0; i < 12; i++) {
+    const g = new T.SphereGeometry(1, 5, 14, (i * tau) / 12, tau / 12, 0, 2.94)
+    const pos = g.getAttribute('position')
+    for (let j = 0; j < pos.count; j++) {
+      const r = (1 + 0.28 * pos.getY(j)) * (1 + 0.04 * Math.sin(Math.PI * g.getAttribute('uv').getX(j)))
+      pos.setXYZ(j, pos.getX(j) * r, pos.getY(j) * 1.25, pos.getZ(j) * r)
+    }
+    g.computeVertexNormals()
+    p.add(g, i % 2 ? color : 0xffefbe)
+  }
+  p.pole([0, -1.65, 0], [0, -1.44, 0], 0.12, 0x67432b, 0.15)
+  p.oval([0, -1.3, 0], [0.06, 0.11, 0.07], 0xffcd4c)
+  return p.draw(mat)
+}
+
+function buildSlopeFloor(scene: T.Scene) {
+  const mat = new T.ShaderMaterial({
+    uniforms: { time: { value: 0 } },
+    vertexShader: `
+      attribute float ice, offset;
+      varying float lane;
+      attribute float aurora;
+      varying vec3 v, N;
+      varying float vIce, vAurora;
+      void main(){
+        lane=offset; v = position; N = normal; vIce = ice; vAurora = aurora;
+        gl_Position = projectionMatrix * viewMatrix * vec4(v, 1.);
+      }`,
+    fragmentShader: `
+      varying vec3 v, N;
+      varying float vIce, vAurora;
+      uniform float time; varying float lane;
+      ${noise}
+      void main(){
+        if(v.z< -665. && v.z> -765. && abs(lane)<15.44)discard;
+        vec2 p = v.xz;
+        float grain = brush(p * vec2(22., 22.));
+        float clouds = brush(p * .045 + .14 * brush(p * .28));
+        float ripple = brush(p * vec2(.26, .88) + .2 * clouds);
+        float sun = dot(normalize(N), normalize(vec3(-.72, .65, -.38)));
+        vec3 snow = mix(vec3(1., .988, .96), vec3(.55, .72, .95), clamp(.42 * clouds + .18 * ripple + .45 - .54 * sun, 0., 1.));
+        snow += .052 * (grain - .46) + smoothstep(.915, .992, grain) * vec3(.45, .42, .36);
+        if (vIce > .01) {
+          float streak = brush(p * vec2(1.7, 10.) + .8 * ripple);
+          vec3 iceC = mix(vec3(.13, .46, .72), vec3(.58, .86, 1.), .45 * clouds + .22 * streak + .2 * ripple);
+          float shine = pow(1. - max(.02, dot(normalize(cameraPosition - v), vec3(0., 1., 0.))), 3.5);
+          iceC += shine * vec3(.22, .15, .08) + .18 * smoothstep(.78, .98, streak);
+          // The far bank and a scattering of stars stretch across the ice.
+          vec3 viewDir=normalize(cameraPosition-v);
+          vec2 mirror=reflect(-viewDir,vec3(0.,1.,0.)).xy*vec2(62.,46.);
+          float glitter=hash(floor(mirror));
+          float star=smoothstep(.93,.995,glitter)*(1.-smoothstep(.024,.19,length(fract(mirror)-.5)));
+          vec2 crystal=p*vec2(.34,.22)+.4*clouds;
+          float seam=abs(fract(crystal.x+.21*sin(crystal.y*3.)+.3*brush(crystal))-.5);
+          iceC+=vec3(.28,.65,.89)*(.26*(1.-smoothstep(.0,.017,seam))+star);
+          snow = mix(snow, iceC, vIce);
+        }
+        if (vAurora > .01) {
+          float shimmer = .5 + .5 * sin(p.y * .06 + time * 1.1 + p.x * .08);
+          snow += vAurora * mix(vec3(.02, .14, .11), vec3(.08, .05, .14), shimmer) * .55;
+        }
+        gl_FragColor = vec4(haze(snow, v), 1.);
+      }`
+  })
+
+  // Build modular 100m chunks from s = -40 to s = 1660 so geometry stays crisp & fast.
+  const xs = [-115, -72, -46, -34, ...Array.from({ length: 57 }, (_, i) => (i - 28) * 1.15), 34, 46, 72, 115]
+  const cols = xs.length
+  const stepS = 2.5
+  const chunkRows = 40 // 100m per chunk
+  for (let startS = -40; startS < courseLength + 40; startS += chunkRows * stepS) {
+    const g = new T.PlaneGeometry(1, 1, cols - 1, chunkRows)
+    const pos = g.getAttribute('position')
+    const offset = new T.BufferAttribute(new Float32Array(pos.count), 1)
+    const ice = new T.BufferAttribute(new Float32Array(pos.count), 1)
+    const aurora = new T.BufferAttribute(new Float32Array(pos.count), 1)
+    for (let r = 0; r <= chunkRows; r++) {
+      const s = startS + r * stepS
+      const cx = trackCenter(s)
+      const au = smooth(s, 1020, 1100) * (1 - smooth(s, 1460, 1560))
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c
+        const off = xs[c]
+        const x = cx + off
+        const hill =
+          Math.abs(off) > 34 ? 6.5 * Math.sin(x * 0.04 + s * 0.03) + 0.16 * (Math.abs(off) - 34) : 0
+        pos.setXYZ(idx, x, groundY(s, x) + hill, -s)
+        offset.setX(idx, off)
+        ice.setX(idx, lakeIceAt(s, off))
+        aurora.setX(idx, au * (1 - smooth(Math.abs(off), 16, 26)))
+      }
+    }
+    const indices = g.getIndex()!
+    for (let i = 0; i < indices.count; i += 3) {
+      const t = indices.getX(i)
+      indices.setX(i, indices.getX(i + 1))
+      indices.setX(i + 1, t)
+    }
+    g.setAttribute('offset', offset)
+    g.setAttribute('ice', ice)
+    g.setAttribute('aurora', aurora)
+    g.computeVertexNormals()
+    scene.add(new T.Mesh(g, mat))
+  }
+  return (t: number) => {
+    mat.uniforms.time.value = t
+  }
+}
+
+function buildSkyDome(scene: T.Scene) {
+  const sky = new T.Mesh(
+    new T.SphereGeometry(870, 40, 22),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        time: { value: 0 },
+        night: { value: 0 },
+        veil: { value: 0 },
+        wonder: { value: 0 },
+        meteor: { value: -1 }
+      },
+      vertexShader: `varying vec3 dir; void main(){ dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `
+        varying vec3 dir; uniform float time, night, veil, meteor,wonder;
+        ${noise}
+        void main(){
+          vec3 d = normalize(dir); float h = d.y;
+          float a = atan(d.x, -d.z);
+          float horizon = smoothstep(-.07, .12, h);
+          vec2 uv = vec2(a, h);
+          float w = brush(uv * vec2(3., 11.) + time * .022);
+          vec3 dark = mix(vec3(.26, .4, .66), vec3(.025, .055, .21), smoothstep(-.1, .32, h));
+          vec2 field = uv * 72.;
+          float dim = hash(floor(field));
+          vec2 star = fract(field) - .18 - .62 * vec2(dim, hash(floor(field) + 7.));
+          dark += smoothstep(.91, 1., dim) * (1. - smoothstep(.012, .11, length(star))) * vec3(.9, 1., 1.);
+          float line = h - .14 - .06 * sin(5. * a + time * .28) - .10 * sin(2. * a - time * .18) - .1 * w;
+          float arc = exp(-abs(line) * 9.5) * smoothstep(-.05, .03, line);
+          float beams = (.35 + .65 * brush(vec2(115. * a + time * .8 + h * 7., h * .8))) * (.15 + .85 * veil);
+          dark += vec3(.09,1.3,.82)*arc*beams*(.22+.78*smoothstep(.03,.39,wonder));
+          float twin = line - .17 + .07 * sin(a * 4. + time * .2);
+          dark += vec3(.52,.36,1.15)*exp(-abs(twin)*11.)*beams*smoothstep(-.014,.034,twin)*smoothstep(.18,.67,wonder);
+          float rose=line-.32+.08*sin(a*5.+time*.3+.71);
+          dark+=mix(vec3(1.,.3,.54),vec3(1.,.74,.24),w)*exp(-abs(rose)*9.)*beams*smoothstep(.52,1.,wonder);
+          if (meteor > 0. && meteor < 1.) {
+            float u = a - .85 + meteor * 1.15;
+            float path = h - .42 + meteor * .24 - u * .2;
+            float tail = exp(-abs(path) * 460.) * smoothstep(-.01, .001, u) * (1. - smoothstep(0., .35, u));
+            dark += vec3(.86, 1., 1.) * tail;
+          }
+          gl_FragColor = vec4(dark, horizon * night * .94);
+        }`
+    })
+  )
+  sky.renderOrder = -9
+  scene.add(sky)
+  return sky
+}
+
+function buildDeerHerd(scene: T.Scene, mat: T.Material) {
+  const fur = 0x80cbed,
+    creamW = 0xffefd6,
+    dark = 0x382d31
+  const body = new Paint()
+  body.oval([0, 1, 0], [0.86, 0.38, 0.37], fur)
+  body.oval([0, 0.84, 0], [0.71, 0.26, 0.34], creamW)
+  body.oval([-0.73, 1.2, 0], [0.2, 0.1, 0.1], creamW, [0, 0, -0.7])
+  const head = new Paint()
+  head.pole([0, 0, 0], [0.33, 0.61, 0], 0.25, fur, 0.14)
+  head.oval([0.48, 0.67, 0], [0.27, 0.18, 0.19], fur, [0, 0, -0.18])
+  head.oval([0.84, 0.61, 0], [0.07, 0.07, 0.09], dark)
+  for (const side of [-1, 1])
+    head.oval([0.32, 0.9, 0.18 * side], [0.1, 0.22, 0.07], fur, [side * 0.8, 0, 0.58])
+  const limb = new Paint()
+  limb.pole([0, 0, 0], [0, -0.94, 0], 0.09, fur, 0.05)
+  const parts = [body.draw(mat), head.draw(mat), limb.draw(mat)]
+  for (const side of [-1, 1]) {
+    head.pole([0.36, 0.87, side * 0.09], [0.27, 1.37, side * 0.29], 0.04, 0xffdc75, 0.02)
+    head.pole([0.3, 1.12, side * 0.18], [0.55, 1.32, side * 0.33], 0.03, 0xffedbb, 0.02)
+  }
+  const herd = Array.from({ length: 4 }, (_, i) => {
+    const fig = parts[0].clone(),
+      gaze = parts[1].clone()
+    gaze.position.set(0.52, 1.09, 0)
+    fig.add(gaze)
+    const legs = [-1, 1, -1, 1].map((side, j) => {
+      const leg = parts[2].clone()
+      leg.position.set(j < 2 ? -0.49 : 0.5, 0.95, side * 0.2)
+      fig.add(leg)
+      return leg
+    })
+    fig.scale.setScalar(i === 0 ? 1.45 : 1.05)
+    scene.add(fig)
+    return { fig, legs }
+  })
+  return (m: MeadowPlay) => {
+    const sMid = m.progressS,
+      t = m.run.time
+    const d = sMid - m.director.deerS
+    const active = d >= 0 && d < 80
+    const show = (sMid > 240 && sMid < 650) || active
+    for (let i = 0; i < herd.length; i++) {
+      const { fig, legs } = herd[i]
+      fig.visible = show
+      if (!show) continue
+      // Trot briskly along the eastern lake bank alongside the skiers!
+      const ds = active ? sMid + 7 + i * 3.9 : clamp(sMid + 14 + i * 5.2, 320, 585)
+      const x =
+        trackCenter(ds) + trackHalf(ds) - 3.2 + i * 2.2 - (active ? 12 * Math.sin((Math.PI * d) / 80) : 0)
+      const z = -ds
+      const phase = t * 9.5 + i * 1.4
+      fig.position.set(x, groundY(ds, x) + 0.08 + (active ? 1.62 : 0.08) * Math.abs(Math.sin(phase)), z)
+      fig.rotation.y = Math.PI * 0.5
+      legs.forEach((leg, j) => {
+        leg.rotation.z = (j < 2 ? 1 : -1) * (j % 2 ? 1 : -1) * 0.5 * Math.sin(phase)
+      })
+    }
+  }
+}
+
+function buildCanyonCrossing(scene: T.Scene, mat: T.Material) {
+  // A straight viaduct along the hillside. The elevated trail swings over
+  // the red engine; the piste stays clear under the outside of the deck.
+  const { x } = trainCrossing
+  const track = new Paint()
+  for (let s = 768; s < 994; s += 6) {
+    const y = railHeight(s)
+    track.box([x, y - 0.44, -s], [4.08, 0.58, 6.19], stone, [-Math.atan(0.162), 0, 0])
+    track.box([x, y - 0.074, -s], [4.12, 0.16, 6.17], white, [-Math.atan(0.162), 0, 0])
+    for (const side of [-1, 1])
+      track.box([x + side * 0.82, y + 0.066, -s], [0.12, 0.14, 6.17], oak, [-Math.atan(0.162), 0, 0])
+    if (s % 12 === 0) {
+      track.pole([x + 0.92, y - 12, -s], [x + 0.92, y - 0.3, -s], 0.91, stone, 0.75)
+      track.pole([x + 0.93, y - 3, -s], [x - 1.7, y - 0.4, -s], 0.22, oak)
+    }
+  }
+  scene.add(track.draw(mat))
+  const rolling = steamTrain(mat)
+  const road = new T.Group()
+  road.add(rolling.group)
+  scene.add(road)
+  road.rotation.set(0, Math.PI / 2, -Math.atan(0.162), 'YXZ')
+  const windows = Array.from({ length: 3 }, (_, i) => {
+    const p = new Paint()
+    for (const side of [-1, 1])
+      for (let j = 0; j < 6; j++)
+        p.box([-10.61 - 8.82 * i + j, 2.24, side * 1.226], [0.6, 0.62, 0.036], 0xffda66)
+    const lights = p.draw(mat)
+    rolling.group.add(lights)
+    return lights
+  })
+  return (m: MeadowPlay) => {
+    const s = m.engineS
+    road.visible = s > 776 && s < 1018
+    if (!road.visible) return
+    road.position.set(x, railHeight(s), -s)
+    rolling.move(m.run.time, 0, 821, m.director.trainLitAt >= 0, false, s)
+    const lit = m.director.trainLitAt
+    windows.forEach((lights, i) => (lights.visible = lit >= 0 && m.run.time >= lit + i * 0.21))
+  }
+}
+
+function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
+  // Overhead bunting strings (Act 1 & Act 3) + Warm hanging lantern wires across Aurora Corridor (Act 4) + Finish Arch (Act 5)
+  const p = new Paint()
+  const lampCoords: XYZ[] = []
+
+  // Leave the high launch lanes clear of overhead strings.
+  const colors = [0xe54635, 0xffc255, 0x397ea5, 0xfff2d3]
+  for (const s of [55, 313]) {
+    const cx = trackCenter(s),
+      hw = trackHalf(s) + 1.5
+    const yL = groundY(s, cx - hw) + 7.2,
+      yR = groundY(s, cx + hw) + 7.2
+    p.pole([cx - hw, yL - 7.5, -s], [cx - hw, yL, -s], 0.14, wood)
+    p.pole([cx + hw, yR - 7.5, -s], [cx + hw, yR, -s], 0.14, wood)
+    for (let i = 0; i < 16; i++) {
+      const u0 = i / 16,
+        u1 = (i + 1) / 16,
+        um = (i + 0.5) / 16
+      const pt = (u: number): XYZ => [mix(cx - hw, cx + hw, u), mix(yL, yR, u) - 2.4 * u * (1 - u), -s]
+      p.pole(pt(u0), pt(u1), 0.032, trim)
+      const c = pt(um)
+      p.box([c[0], c[1] - 0.52, c[2]], [0.82, 0.92, 0.06], colors[i % 4])
+    }
+  }
+
+  // Overhead warm lantern strings across Act 4 Aurora Corridor (`s = 1055..1385`)
+  for (let s = 1055; s <= 1385; s += 46) {
+    const ceiling = s > 1080 && s < 1340 ? 19.6 : 8.5
+    const cx = trackCenter(s),
+      hw = trackHalf(s) + 1
+    const yL = groundY(s, cx - hw) + ceiling,
+      yR = groundY(s, cx + hw) + ceiling
+    p.pole([cx - hw, yL - ceiling - 0.3, -s], [cx - hw, yL, -s], 0.16, wood)
+    p.pole([cx + hw, yR - ceiling - 0.3, -s], [cx + hw, yR, -s], 0.16, wood)
+    for (let i = 0; i < 9; i++) {
+      const u0 = i / 9,
+        u1 = (i + 1) / 9,
+        um = (i + 0.5) / 9
+      const pt = (u: number): XYZ => [mix(cx - hw, cx + hw, u), mix(yL, yR, u) - 2.8 * u * (1 - u), -s]
+      p.pole(pt(u0), pt(u1), 0.03, trim)
+      const c = pt(um)
+      p.oval([c[0], c[1] - 0.34, c[2]], [0.22, 0.28, 0.22], amber, [0, 0, 0], 8)
+      lampCoords.push([c[0], c[1] - 0.34, c[2]])
+    }
+  }
+
+  // A last double star gate makes a quiet run into a two-shot too.
+  for (const side of [-1, 1]) {
+    const x = trackCenter(1194) + side * 5.2,
+      y = baseHeight(1194)
+    p.add(new T.TorusGeometry(5.24, 0.085, 6, 48).translate(x, y + 2.22, -1194), side < 0 ? 0x70e6ff : amber)
+    for (let j = 0; j < 11; j++) {
+      const a = j * Math.PI * 0.1
+      lampCoords.push([x + Math.cos(a) * 5.24, y + 2.22 + Math.sin(a) * 5.24, -1194])
+    }
+  }
+  // Grand Finish Starlight Arch at `finishLine`
+  const fx = trackCenter(finishLine),
+    fw = 13.5
+  const fyL = groundY(finishLine, fx - fw),
+    fyR = groundY(finishLine, fx + fw)
+  const fyTop = Math.max(fyL, fyR) + 9.2
+  p.pole([fx - fw, fyL - 0.5, -finishLine], [fx - fw, fyTop, -finishLine], 0.34, wood)
+  p.pole([fx + fw, fyR - 0.5, -finishLine], [fx + fw, fyTop, -finishLine], 0.34, wood)
+  p.curved(
+    [
+      [fx - fw, fyTop, -finishLine],
+      [fx, fyTop + 3.2, -finishLine],
+      [fx + fw, fyTop, -finishLine]
+    ],
+    0.26,
+    0xffca4b
+  )
+  for (let i = 0; i <= 10; i++) {
+    const u = i / 10
+    const lx = mix(fx - fw, fx + fw, u)
+    const ly = fyTop + 3.2 * 4 * u * (1 - u)
+    lampCoords.push([lx, ly, -finishLine])
+  }
+
+  scene.add(p.draw(mat))
+  return lampCoords
+}
+
+function buildForest(
+  scene: T.Scene,
+  trees: { x: number; z: number; y: number; size: number }[],
+  atlas: T.Texture
+) {
+  const mat = new T.ShaderMaterial({
+    uniforms: { atlas: { value: atlas }, eye: { value: new T.Vector3() } },
+    vertexShader: `
+      uniform vec3 eye;
+      varying vec2 tex;
+      varying vec3 v;
+      varying float fade;
+      void main(){
+        vec3 root = instanceMatrix[3].xyz;
+        float size = instanceMatrix[0].x;
+        vec3 right = vec3(viewMatrix[0][0], 0., viewMatrix[2][0]);
+        v = root + size * (position.x * right + vec3(0., position.y, 0.));
+        tex = uv;
+        vec2 ray = eye.xz - cameraPosition.xz;
+        float f = clamp(dot(root.xz - cameraPosition.xz, ray) / max(.01, dot(ray, ray)), 0., 1.);
+        float radius = mix(1.4 + size * .32, .92 + size * .17, f);
+        float clear = distance(root.xz, cameraPosition.xz + f * ray);
+        fade = step(radius, clear + step(.999, f) * radius);
+        fade *= 1. - smoothstep(130., 195., distance(root.xz, eye.xz));
+        gl_Position = projectionMatrix * viewMatrix * vec4(v, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 tex; varying vec3 v; varying float fade;
+      uniform sampler2D atlas;
+      ${noise}
+      void main(){
+        vec4 col = texture2D(atlas, tex);
+        if (col.a < .36 || fade < .03) discard;
+        col.rgb = mix(vec3(.88, .89, .96), col.rgb, smoothstep(.03, .92, fade));
+        gl_FragColor = vec4(haze(col.rgb * vec3(1., .986, 1.07) * (.87 + .17 * tex.y), v), 1.);
+      }`
+  })
+  const slices = [
+    [0, 588, 287],
+    [596, 952, 774],
+    [955, 1536, 1096]
+  ]
+  const groups = slices.map(([left, right, mid], index) => {
+    const g = new T.PlaneGeometry(1, 1, 1, 6)
+    const pos = g.getAttribute('position'),
+      uv = g.getAttribute('uv')
+    for (let i = 0; i < pos.count; i++) {
+      const pix = mix(left, right, uv.getX(i))
+      pos.setXY(i, (pix - mid) / 930, uv.getY(i) - 0.055)
+      uv.setX(i, pix / 1536)
+    }
+    const list = trees.filter((_, j) => j % 3 === index)
+    const mesh = new T.InstancedMesh(g, mat, list.length)
+    mesh.frustumCulled = false
+    scene.add(mesh)
+    return { list, mesh }
+  })
+  const m4 = new T.Matrix4()
+  return {
+    gather(az: number, bz: number) {
+      for (const { list, mesh } of groups) {
+        let j = 0
+        for (const t of list) {
+          if (Math.abs(t.z - az) > 195 && Math.abs(t.z - bz) > 195) continue
+          m4.makeTranslation(t.x, t.y, t.z)
+          m4.elements[0] = t.size
+          mesh.setMatrixAt(j++, m4)
+        }
+        mesh.count = j
+        mesh.instanceMatrix.needsUpdate = true
+      }
+    },
+    focus(x: number, z: number) {
+      mat.uniforms.eye.value.set(x, 0, z)
+    }
+  }
+}
+
+export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: T.Texture) {
+  const layout = buildSceneryLayout()
+  const tickFloor = buildSlopeFloor(scene)
+  const skyDome = buildSkyDome(scene)
+  const tickDeer = buildDeerHerd(scene, mat)
+  const tickTrain = buildCanyonCrossing(scene, mat)
+  const tickSet = starlightSet(scene, mat)
+  const overheadLamps = buildLanternCorridor(scene, mat)
+  const grove = buildForest(scene, layout.trees, treeAtlas)
+
+  // Place cabins, snowmen, clocktower & floating hot-air balloons.
+  for (const h of layout.cabins) {
+    const m = lodgeMesh(h.w, h.d, h.h, h.color, mat)
+    m.position.set(h.x, h.y, h.z)
+    m.rotation.y = h.yaw
+    scene.add(m)
+  }
+  const snowTpl = snowmanMesh(mat)
+  for (const sm of layout.snowmen) {
+    const m = snowTpl.clone()
+    m.position.set(sm.x, sm.y, sm.z)
+    m.rotation.y = sm.yaw
+    scene.add(m)
+  }
+  const clock = clockMesh(mat)
+  clock.position.set(layout.clockSpot.x, layout.clockSpot.y, layout.clockSpot.z)
+  scene.add(clock)
+
+  const balloonSpots = [
+    { s: 170, off: -42, rise: 36, col: 0xda3820, sc: 4.8 },
+    { s: 440, off: 52, rise: 42, col: 0x1089a9, sc: 5.6 },
+    { s: 790, off: -48, rise: 44, col: 0xffa120, sc: 5.2 },
+    { s: 1220, off: 46, rise: 40, col: 0xda3820, sc: 5.0 },
+    { s: 1510, off: -28, rise: 34, col: 0xffa120, sc: 5.8 }
+  ]
+  const balloons = balloonSpots.map((b) => {
+    const m = balloonMesh(b.col, mat)
+    m.scale.setScalar(b.sc)
+    scene.add(m)
+    return { m, ...b }
+  })
+
+  return {
+    overheadLamps,
+    grove,
+    updateShared(model: MeadowPlay, low = false) {
+      const t = model.run.time
+      tickFloor(t)
+      tickDeer(model)
+      skyDome.material.uniforms.wonder.value = model.wonder
+      tickSet(model, low)
+      tickTrain(model)
+      grove.gather(model.chuan.z, model.xiao.z)
+      for (let i = 0; i < balloons.length; i++) {
+        const b = balloons[i]
+        const x = trackCenter(b.s) + b.off + Math.sin(t * 0.25 + i) * 6
+        const y = baseHeight(b.s) + b.rise + Math.sin(t * 0.55 + i * 2) * 2.5
+        b.m.position.set(x, y, -b.s)
+        b.m.rotation.z = 0.04 * Math.sin(t * 0.6 + i)
+      }
+    },
+    applyAtmosphere(
+      view: T.Camera,
+      sHere: number,
+      t: number,
+      low: boolean,
+      post: ReturnType<typeof import('./paint').vignette>
+    ) {
+      // Seamless lighting arc across the 5 scenic acts:
+      // 0..640 warm golden afternoon/sunset → 640..1020 rosy sunset → 1020..1580 starry emerald aurora night!
+      const dusk = smooth(sHere, 560, 880)
+      const night = smooth(sHere, 974, 1130) + 0.51 * smooth(sHere, 283, 355) * (1 - smooth(sHere, 547, 635))
+      skyDome.visible = night > 0.01
+      skyDome.position.copy(view.position)
+      const u = skyDome.material.uniforms
+      u.time.value = low ? 0 : t
+      u.night.value = night
+      u.veil.value = 0.39 + 0.61 * smooth(sHere, 1020, 1180)
+      u.meteor.value = low || night < 0.4 ? -1 : ((t % 6.2) - 1.5) / 1.35
+
+      post.u.era.value = night > 0.5 ? 2 : 1
+      post.u.cold.value = 0.06 * (1 - dusk)
+      post.u.sunset.value = mix(0.32 + 0.34 * dusk, 0.08, night)
+      post.u.memory.value = mix(0.36, 0.16, night)
+      post.u.night.value = 0.64 * night
+    }
+  }
+}

@@ -365,6 +365,7 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
     el('post-race').textContent = isResult ? '再比一次' : '出发'
     el('post-years').hidden = !saved.length
     chapters.forEach((b, j) => b.setAttribute('aria-pressed', String(!guest && i === j)))
+    el('post-plain').hidden = !saved.length
     el('post-file').hidden = !row && !result
     el('post-link').hidden = (!row && !result) || !/^https?:$/.test(location.protocol)
     el('post-copy').hidden = true
