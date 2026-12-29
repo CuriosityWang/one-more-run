@@ -680,11 +680,17 @@ export class Score {
         this.scrape([2020, 590], 0.32, 0.17, 0.14, -side, this.out)
         break
       }
+      case 'train_mist':
       case 'relay_flight': {
         // A passing steam whistle ahead of the existing midair shout.
         const ac = this.ac!
         const start = ac.currentTime
-        for (const tone of [352, 444, 527]) {
+        const through = event === 'train_mist'
+        if (through) {
+          this.note(69, 0.21, 0.01, 'bow', 0.36, 0.71)
+          this.note(57, 0.16, 0, 'horn', -0.15, 0.8)
+        }
+        for (const tone of through ? [440, 659] : [352, 444, 527]) {
           const pipe = ac.createOscillator(),
             volume = ac.createGain()
           pipe.frequency.setValueAtTime(tone, start)
@@ -731,6 +737,11 @@ export class Score {
           this.sound('snow_fan', 0.29 * weight, 1.35, 0, 0, undefined, 0.5 * side)
         break
       }
+      case 'water_sync':
+        this.scrape([980, 3900], 0.36, 0.14, 0, -0.56)
+        this.scrape([1440, 4700], 0.39, 0.14, 0.07, 0.56)
+        this.sound('laugh_warm', 0.33, 0.97, 0.13, 0, 0.94)
+        break
       case 'chuckle':
         if (run.index < 2) {
           this.duckBacking(0.36, 0.62)
@@ -982,7 +993,8 @@ export class Score {
       const force = clamp(run.blue.speed / 25, 0, 1.23),
         lean = Math.abs(run.blue.lean)
       const touch = run.tension + run.brace * 0.95
-      const air = smooth(run.blue.lift, 0.04, 0.6)
+      const tier = run.flow.tier
+      const air = run.blue.elevated ? 0 : smooth(run.blue.lift, 0.04, 0.6)
       const airborne = run.blue.airDuration > 0
       const surface = airborne ? 0 : run.ice
       const ice = run.index === 2 ? 0 : surface
@@ -1023,7 +1035,7 @@ export class Score {
           170 * Math.sin(age * 6.27) +
           860 * fast +
           640 * ice +
-          470 * run.carveLoad -
+          470 * run.carveLoad + (tier >= 2 ? 720 : 0) -
           326 * run.powder,
         t,
         0.058
@@ -1039,7 +1051,7 @@ export class Score {
           0.078 * air -
           0.117 * run.flightHold +
           0.038 * run.dive +
-          0.04 * run.nearMiss,
+          0.04 * run.nearMiss + (tier === 3 ? 0.04 : 0),
         t,
         rush ? 0.055 : 0.127
       )
@@ -1053,7 +1065,7 @@ export class Score {
           251 * rush +
           796 * air -
           724 * run.flightHold +
-          149 * run.dive,
+          149 * run.dive - (tier === 3 ? 173 : 0),
         t,
         0.11
       )
@@ -1087,19 +1099,30 @@ export class Score {
         step = this.flight(delay, run)
         break
       default:
-        step = this.challenge(delay)
+        step = this.challenge(delay, run?.flow.tier)
     }
     this.beat++
     this.next = Math.max(this.next, t - 0.055) + step
   }
 
-  private challenge(delay: number) {
+  private gliding(tier: number, delay: number, pulse: number, third: number, fifth: number, beat: number) {
+    if (tier && (pulse === 1 || pulse === 4))
+      this.note((pulse === 1 ? fifth : third) + 24, 0.16, delay, 'pluck', pulse === 1 ? 0.5 : -0.5)
+    if (tier >= 2 && !pulse) this.note(third + 24, 0.22, delay, 'bow', 0.34, beat * 5.9)
+    if (tier === 3 && pulse === 3) {
+      this.note(fifth, 0.17, delay, 'horn', -0.28, beat * 3.1)
+      this.note(fifth + 12, 0.11, delay, 'bow', 0.24, beat * 3)
+    }
+  }
+
+  private challenge(delay: number, tier = 0) {
     const race = this.cue === 'slope'
     const age = race ? this.age : 0
     const pulse = this.beat % 6
     const [bass, fifth, third, a, b, c, d] = theme[Math.floor(this.beat / 6) % theme.length]
     const melody = [a, -1, b, c, -1, d][pulse]
     const interval = race ? [0.251, 0.212, 0.281][age] : this.cue === 'victory' ? 0.383 : 0.327
+    if (race) this.gliding(tier, delay, pulse, third, fifth, interval)
     if (pulse === 0) {
       this.note(bass, 0.23, delay, 'piano', -0.26)
       if (race)
@@ -1183,6 +1206,7 @@ export class Score {
     const [root, fifth, third, a, b, c] = flightChords[Math.floor(this.beat / 8) % flightChords.length]
     const interval = 0.252 - 0.036 * progress - 0.014 * near
     const swell = 0.62 + 0.24 * near + 0.31 * progress
+    this.gliding(run?.flow.tier ?? 0, delay, i, third, fifth, interval)
     if (i === 0) {
       this.note(root, 0.19, delay, 'piano', -0.22)
       this.note(root - 12, 0.139 * swell, delay, 'bass', -0.09, interval * 8.8)

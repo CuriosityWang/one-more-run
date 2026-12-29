@@ -191,6 +191,8 @@ export function vignette() {
     era: { value: -1 },
     speed: { value: 0 },
     rush: { value: 0 },
+    gliding: { value: 0 },
+    steam: { value: 0 },
     powder: { value: 0 },
     glow: { value: 0 },
     travel: { value: 0 },
@@ -206,7 +208,7 @@ export function vignette() {
       varying vec2 p;
       uniform sampler2D image;
       uniform vec2 pixel;
-      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel,glow,powder;
+      uniform float sunset,cold,night,memory,speed,fog,era,rush,travel,glow,powder,gliding,steam;
       uniform vec2 flow;
       ${noise}
       float sprayGrain(vec2 at, float scale){
@@ -260,15 +262,21 @@ export function vignette() {
           float edgeMask=smoothstep(.28,.51,max(abs(p.x-.5),abs(p.y-.5)));
           float bearing=atan(axis.y,axis.x)*102.;
           float seed=hash(vec2(floor(bearing),.74));
-          float run=fract(length(axis)*1.32+seed*17.-travel*(.071+seed*.065));
+          float gold=smoothstep(2.,3.,gliding);
+          float run=fract(length(axis)*(1.32-.52*gold)+seed*17.-travel*(.071+seed*.065));
           float tail=smoothstep(.0,.19,run)*(1.-smoothstep(.19,.27,run));
           float width=max(.13,.67*fwidth(bearing));
           float brushTip=(.13/width)*(1.-smoothstep(.0,width,abs(fract(bearing)-.5)));
-          c+=rush*edgeMask*tail*brushTip*smoothstep(.36,1.,seed)*.67;
+          c+=mix(vec3(1.),vec3(1.4,1.1,.42),gold)*rush*edgeMask*tail*brushTip*smoothstep(.36-.045*gliding,1.,seed)*.67;
         }
         if(speed>.01){
           float streak=pow(hash(vec2(floor(atan(p.y-.5,p.x-.5)*230.))),12.);
           c+=speed*(.231-.152*rush)*smoothstep(.24,.59,radius)*streak;
+        }
+        if(abs(steam)>.001){
+          float glowBand=smoothstep(.21,.68,radius);
+          float lit=steam<0.?glowBand*.29:.25+.21*glowBand+.19*brush(p*4.+travel*.12);
+          c=mix(c,vec3(1.,.86,.53)+sunlight*.16,abs(steam)*lit);
         }
         if(abs(powder)>.001 && p.y<.33){
           vec2 gust=vec2(p.x+.042*travel*sign(powder),p.y-.013*travel);

@@ -14,7 +14,7 @@
   --deep: #102d45;
   --cream: #fff8e9;
   --orange: #dd5022;
-  --serif: Pines, 'Songti SC', STSong, 'Noto Serif CJK SC', serif;
+  --serif: Pines, 'Songti SC', 'PingFang SC', STSong, 'Noto Serif CJK SC', serif;
   --type: 'Avenir Next', 'Trebuchet MS', Arial, sans-serif;
   --pad: clamp(19px, 3.5vw, 65px);
   background-color: var(--cream);
@@ -614,6 +614,10 @@ h1 {
 }
 #callout.blue:before {
   background: #3ab7ff;
+}
+#app #hud #callout.above {
+  top: 13%;
+  bottom: auto;
 }
 #app[data-touch] #hint,
 #app[data-touch] #callout {
@@ -1377,6 +1381,35 @@ h2 {
   border: 2px solid;
   padding: 0.12em 0.44em;
   transform: rotate(-6deg);
+}
+#mementos {
+  display: flex;
+  gap: 3px;
+  padding-top: 6px;
+}
+#mementos button {
+  display: grid;
+  place-items: center;
+  color: #a3482d;
+  width: clamp(30px, 3vw, 39px);
+  aspect-ratio: 1;
+  padding: 4px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  transform: rotate(5deg);
+}
+#mementos button:is(:hover, :focus) {
+  color: #fff9e8;
+  background: #a3482d;
+}
+#mementos svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 #post-invite {
   min-width: 0;

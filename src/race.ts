@@ -1,5 +1,7 @@
 import {
   banks,
+  canopyBridge,
+  canopyHeight,
   bendSurface,
   centre,
   cliffs,
@@ -12,6 +14,7 @@ import {
   forkPines,
   halfWidth,
   iceLine,
+  inRailMist,
   island,
   jumps,
   lipWeight,
@@ -29,6 +32,7 @@ import {
   surface,
   timber
 } from './course.ts'
+import { FlowState } from './flow.ts'
 import { gripFrames as g, gripShot } from './grip.ts'
 import { PoleSalute, SnowPrank } from './friendship.ts'
 import { Wake } from './wake.ts'
@@ -81,6 +85,8 @@ export type Change =
   | 'relay_blue'
   | 'relay_orange'
   | 'relay_flight'
+  | 'train_mist'
+  | 'water_sync'
   | 'salute_blue'
   | 'salute_orange'
   | 'chuckle'
@@ -122,8 +128,24 @@ export class Skier {
   spin = 0
   trick = 0
   stomp = 0
+  private tail = 0
+  get stompPulse() {
+    // Stretch the trailing wash, not the peak impact. The first split
+    // second, camera compression and the speed carried to a linked lip
+    // remain in phase with the ordinary landing.
+    const decay = this.pop || this.tail >= 0.4 ? 0.76 : 0.38
+    return this.stomp > decay + this.tail
+      ? this.stomp - this.tail
+      : (this.stomp * decay) / (decay + this.tail)
+  }
+  extendStomp(seconds: number) {
+    this.tail += seconds
+    this.stomp += seconds
+  }
   private flightCap = 0
   linked = false
+  elevated: '' | 'canopy' = ''
+  private overpass = false
   private takeoffY = 0
   private takeoffSpeed = 0
   private verticalSpeed = 0
@@ -175,6 +197,26 @@ export class Skier {
     const drop = this.takeoffY - surface(this.launchS + this.takeoffSpeed * t, this.x, index)
     this.verticalSpeed = 4.905 * t - drop / t
   }
+  // A spring off the left bank must clear the leading edge of the logs.
+  // Only change vertical impulse. Gravity still decides where the skis land.
+  reachCanopy() {
+    const t = (294 - this.launchS) / this.takeoffSpeed
+    this.overpass = true
+    this.verticalSpeed = (canopyHeight(294) + 0.07 - this.takeoffY) / t + 4.905 * t
+    this.airDuration = this.verticalSpeed / 4.905 - t
+  }
+  private leaveBridge(edge: number) {
+    this.elevated = ''
+    this.overpass = false
+    this.launchS = edge
+    this.takeoffY = canopyHeight(edge)
+    this.takeoffSpeed = this.speed
+    this.verticalSpeed = (canopyHeight(edge) - canopyHeight(edge - 0.01)) * 100 * this.speed
+    this.airDuration = edge === 382 ? 1.16 : 0.7
+    this.pop = this.linked = false
+    this.styleAt = -1
+    this.stomp = 0
+  }
   release(index: number) {
     if (this.pop || !this.airDuration || this.airTime > 0.105) return false
     // A release straddling the lip still gets the spring impulse, once.
@@ -190,16 +232,24 @@ export class Skier {
   }
   advance(dt: number, elapsed: number, index: number, pop: boolean, tucked: boolean) {
     const before = this.s
-    this.boost(this.thrust * smooth(this.stomp, 0, 1.53))
+    this.boost(this.thrust * smooth(this.stompPulse, 0, 1.53))
     if (this.airDuration && (this.flightCap || this.linked)) {
       this.speed = this.takeoffSpeed
       this.extra = 0
     }
     this.s += this.speed * dt
+    let tookOff = false
+    if (this.elevated) {
+      if (this.s <= 382 && this.x <= -3.4 && this.x >= -8.8) {
+        this.lift = canopyHeight(this.s) - surface(this.s, this.x, index)
+        return false
+      }
+      this.leaveBridge(this.s > 382 ? 382 : before)
+      tookOff = true
+    }
     const length = runs[index].length
     if (!this.finishTime && this.s >= length) this.finishTime = elapsed - (this.s - length) / this.speed
-    let airDt = dt
-    let tookOff = false
+    let airDt = tookOff ? (this.s - this.launchS) / this.speed : dt
     for (const lip of jumps(index)) {
       if (before >= lip.s || this.s < lip.s) continue
       const hit = lipWeight(lip, this.x)
@@ -220,10 +270,22 @@ export class Skier {
       this.trick = u === 1 ? 0 : Math.sin(Math.PI * u)
       this.spin = u === 1 ? 0 : 2 * Math.PI * u * this.direction
     }
-    if (this.lift === 0 && t > this.airDuration * 0.5) {
+    const deck = this.overpass ? canopyBridge(this.s, this.x) : undefined
+    const onDeck =
+      deck !== undefined &&
+      y <= deck &&
+      this.verticalSpeed - 9.81 * t < 0 &&
+      this.lift > deck - surface(this.s, this.x, index) - 0.4
+    if (onDeck || (this.lift === 0 && t > this.airDuration * 0.5)) {
+      if (onDeck) {
+        this.elevated = 'canopy'
+        this.lift = deck - surface(this.s, this.x, index)
+      }
+      this.overpass = false
       if (tucked && this.airDuration >= 0.56) {
         this.thrust = this.speed * (this.styleAt >= 0 ? 0.4 : 0.32)
         this.stomp = 1.6
+        this.tail = 0
         this.boost(this.thrust)
       }
       this.linked = false
@@ -237,6 +299,40 @@ export class Skier {
 export class Run {
   readonly index: number
   readonly retries: number
+  readonly flow = new FlowState()
+  private alongsideAtFork = 0
+  private forestPasses = 0
+  private mistJump = false
+  private canopyJump = false
+  private trickLip = 0
+  copiedLip = 0
+  canopyAt = -10
+  mistAt = -10
+  waterAt = -10
+  forestAt = -10
+  forestS = -100
+  forestSide = 0
+  get remember() {
+    return !this.memories.skipHabits && !this.mirror && !this.retries
+  }
+  get mistReady() {
+    return this.index === 1 && !this.retries && (this.mistJump || this.flow.tier >= 2 || this.relay.linked)
+  }
+  get waterGlow() {
+    const t = this.time - this.waterAt
+    return smooth(t, 0, 0.09) * (1 - smooth(t, 0.57, 0.99))
+  }
+  get canopyLook() {
+    if (!this.remember || !this.memories.canopy11) return 0
+    if (this.last) return smooth(this.blue.s, 295, 310) * (1 - smooth(this.blue.s, 337, 357))
+    if (this.index !== 0) return 0
+    const t = this.time - this.canopyAt
+    return smooth(t, 0, 0.22) * (1 - smooth(t, 1.22, 1.63))
+  }
+  get oldWave() {
+    if (!this.last || !this.remember || !this.memories.airTrick11) return 0
+    return smooth(this.orange.s, 349, 359) * (1 - smooth(this.orange.s, 372, 382))
+  }
   rivalSide = 0
   playerSide = 0
   glance = 0
@@ -697,14 +793,23 @@ export class Run {
     if ((input.released || (this.held && !input.tuck)) && me.tuck > 0.5) {
       this.releasedAt = this.time
       if (me.release(this.index)) {
+        if (this.canopyJump) me.reachCanopy()
+        if (this.index === 1 && me.launchS === cliffs[1][1].s) this.mistJump = true
+        if (!this.retries) this.flow.hit('pop')
         this.learn('jump')
         emit('pop')
       }
     }
     if ((input.pressed || (!this.held && input.tuck)) && me.airDuration) this.trickUntil = this.time + 0.32
     this.held = input.tuck
-    if ((Math.abs(steer) > 0.25 || this.time < this.trickUntil) && me.style(steer, this.winter === 24))
+    if ((Math.abs(steer) > 0.25 || this.time < this.trickUntil) && me.style(steer, this.winter === 24)) {
+      if (!this.retries) this.flow.hit('trick')
+      if (this.index === 0 && this.remember) {
+        this.memories.airTrick11 = true
+        this.trickLip = me.launchS
+      }
       emit('trick')
+    }
     const showOff = this.last
       ? pal.airTime > 0.26
       : me.trick > 0.08 || (this.winter === 24 && pal.airTime > 0.32)
@@ -722,20 +827,30 @@ export class Run {
       if (this.carveLoad > 1 - 1e-9) this.carveLoad = 1
     } else if (edge < 0.24) {
       if (this.carveLoad >= 1) {
-        this.carveBoost = 0.9
+        if (!this.retries) this.flow.hit('carve')
+        this.carveBoost = this.flow.tier === 3 ? 1.08 : 0.9
         if (++this.watchedCarves >= 2) this.learn('carve')
         emit('carve')
       }
       this.carveLoad = 0
     } else if (this.carveLoad < 1) this.carveLoad = 0
-    if (me.speed <= 22 || me.airDuration || this.time - this.nearAt < 1.5) return
+    if (me.speed <= 22 || me.airDuration || me.elevated || this.time - this.nearAt < 1.5) return
 
     const passes = (s: number) => me.s < s && me.s + me.speed * dt >= s
-    const skim = (offset: number, min: number, max: number) => {
+    const skim = (offset: number, min: number, max: number, forest = false) => {
       if (Math.abs(offset) < min || Math.abs(offset) > max) return
       this.nearSide = Math.sign(offset)
       this.nearMiss = 0.85
       this.nearAt = this.time
+      if (!this.retries) {
+        this.flow.hit('near')
+        if (forest) {
+          this.forestAt = this.time
+          this.forestS = me.s
+          this.forestSide = this.nearSide
+          this.forestPasses++
+        }
+      }
       emit('near')
     }
     if (this.index === 1) {
@@ -743,9 +858,9 @@ export class Run {
       if (passes(314)) skim(-me.x, 2.65, 4.18)
       for (const pine of forkPines) if (passes(pine.s)) skim(pine.x - me.x, 1.19, 1.87)
     } else if (this.index === 2) {
-      for (const post of nightPosts) if (passes(post)) skim(Math.sign(me.x) * 4.04 - me.x, 0.42, 1.2)
+      for (const post of nightPosts) if (passes(post)) skim(Math.sign(me.x) * 4.04 - me.x, 0.42, 1.2, true)
       for (const log of timber)
-        if (passes(log.s - 1.1) && (me.x - log.tip) * log.side <= -0.4) skim(log.tip - me.x, 0.4, 1.4)
+        if (passes(log.s - 1.1) && (me.x - log.tip) * log.side <= -0.4) skim(log.tip - me.x, 0.4, 1.4, true)
     }
     if (this.last && Math.abs(this.gap) > 2.4) this.alongside = false
     if (!this.nearMiss && !this.alongside && Math.abs(this.gap) < 0.54 && !pal.airDuration) {
@@ -868,6 +983,8 @@ export class Run {
       line = mix(line, me.x + (pal.x >= me.x ? 1.94 : -1.94), meet)
       const entry = mix(-2.95, 3.8, smooth(p, 650, 681))
       line = mix(line, mix(entry, 0.34, smooth(p, 697, 741)), smooth(p, 578, 609))
+      if (this.remember && this.memories.sameFork24)
+        line -= 1.4 * smooth(p, 630, 645) * (1 - smooth(p, 658, 675))
       // The last curve still belongs to Xiaoman. The way he enters it is Chuan's.
       if (this.memories.signature === 'carve') {
         line -= 2.6 * smooth(p, 628, 646) * (1 - smooth(p, 656, 675))
@@ -909,7 +1026,7 @@ export class Run {
       pal.speed = damp(pal.speed, racePace, 2.85, dt)
       let drive = pace * (0.84 + 0.16 * me.tuck) + fall - 0.21 * slant - 0.75 * edgeLoss
       if (i === 0) {
-        const { ice, powder } = bendSurface(s, me.x)
+        const { ice, powder } = me.elevated ? { ice: 0, powder: 0 } : bendSurface(s, me.x)
         this.ice = ice
         this.powder = powder
         drive += ice * (1.86 + 0.87 * me.tuck) - powder * 1.38
@@ -926,6 +1043,11 @@ export class Run {
         if (!this.rivalSide && pal.s >= 268) this.rivalSide = me.x > 0 ? -1 : 1
         const fork = smooth(pal.s, 268, 319) * (1 - smooth(pal.s, 438, 490))
         line = mix(line, this.rivalSide * 8, fork)
+        if (this.remember && this.playerSide === this.rivalSide && s >= 295 && s < 450) {
+          this.alongsideAtFork = Math.abs(gap) < 5 ? this.alongsideAtFork + dt : 0
+          if (this.alongsideAtFork >= 1.5) this.memories.sameFork24 = true
+          if (this.memories.sameFork24) line += this.rivalSide * 1.2 * fork
+        }
         const checked =
           (this.mirror ? 0 : cutting) *
           smooth(gap, 0.1, 1.85) *
@@ -940,6 +1062,10 @@ export class Run {
         drive += packed * this.ice - 0.33 - 3.18 * checked - 1.12 * this.powder
       } else {
         line = nightLine(pal.s + 5)
+        if (this.remember && Math.abs(gap) < 5 && Math.abs(me.x) < 2.2) {
+          const water = smooth(pal.s, 518, 534) * (1 - smooth(pal.s, 554, 576))
+          line = mix(line, me.x < -0.65 ? 1.32 : -1.32, water)
+        }
         if (this.draft > 0.33) this.reserveUntil = this.time + 1.25
         const relaxing = this.time < this.reserveUntil && this.momentum > this.draft * me.tuck
         if (!relaxing)
@@ -965,6 +1091,7 @@ export class Run {
             me.speed *= 0.91
             me.lateral = -log.side * 3.4
             this.impact = 1
+            this.flow.hit('brush')
             emit('brush')
           }
         }
@@ -980,10 +1107,21 @@ export class Run {
       }
       me.speed = damp(me.speed, drive, 2.33, dt)
     }
+    if (!this.retries) {
+      const onSnow = !me.airDuration && !me.elevated
+      this.flow.tick(dt, onSnow ? this.ice : 0, onSnow ? this.powder : 0, edgeLoss, this.blocked)
+      if (i === 2 && this.forestPasses >= 2 && this.branchHit < 0 && s < 340 && s + me.speed * dt >= 340)
+        this.flow.hit('forest')
+    }
     if (!this.mirror) this.steerRival(dt, line)
-    if (i === 1 && !this.mirror) this.relay.tick(this, dt, emit)
+    if (i === 1 && !this.mirror)
+      this.relay.tick(this, dt, (event) => {
+        if (event !== 'relay_orange') this.flow.hit(event)
+        emit(event)
+      })
     const start = pal.s
     me.boost(2 * smooth(this.nearMiss, 0, 0.24) + 2.65 * smooth(this.carveBoost, 0, 0.34))
+    if (me.elevated) me.boost(2.4)
     if (this.recording) {
       // The recorded time never changes. The challenger can stay in the
       // groove, then slingshot past, but has to earn each lift from scratch.
@@ -994,23 +1132,41 @@ export class Run {
         if (this.shadowCharge >= 0.36) {
           this.shadowAt = this.time
           this.shadowCharge = 0
+          this.flow.hit('relay_blue')
           emit('relay_blue')
         }
       } else this.shadowCharge = Math.max(0, this.shadowCharge - 2 * dt)
       me.boost(8.2 * this.slingshot)
       this.echo = followTape(this.recording, pal, t)
-    } else
-      pal.advance(
+    } else {
+      const jumped = pal.advance(
         dt,
         t,
         i,
         this.last && this.memories.signature === 'jump' && pal.s >= memoryJumps[2].s - 2,
         i !== 2
       )
+      if (jumped && this.remember && this.trickLip && pal.launchS > this.trickLip) {
+        this.copiedLip = pal.launchS
+        this.trickLip = 0
+      }
+    }
     if (!this.mirror && i === 2 && pal.landing === 1 && pal.launchS === nightJump.s)
       this.slippedAt = this.time
     this.wake.record(start, pal.x - pal.lateral * dt, pal.s, pal.x)
     if (me.advance(dt, t, i, this.time - this.releasedAt <= 0.21, this.held)) {
+      if (!this.retries) {
+        if (me.linked) this.flow.hit('linked')
+        if (me.pop) this.flow.hit('pop')
+        this.canopyJump =
+          i === 0 &&
+          me.launchS === jumps(0)[2].s &&
+          me.x <= -2.2 &&
+          me.x + (Math.min(0, me.lateral) * 9) / me.speed <= -3.6
+        if (this.canopyJump && (me.linked || me.pop || this.flow.tier >= 2)) me.reachCanopy()
+        this.mistJump =
+          i === 1 && me.launchS === cliffs[1][1].s && (this.flow.tier >= 2 || this.relay.flight || me.pop)
+      }
       emit('launch')
       if (me.pop) {
         this.learn('jump')
@@ -1022,7 +1178,34 @@ export class Run {
         if (me.launchS === memoryJumps[1].s) emit('paired')
       }
     }
+    if (this.mistJump && this.mistAt < 0 && inRailMist(me.s, me.x, me.lift)) {
+      this.mistAt = this.time
+      if (this.remember) this.memories.trainMist24 = true
+      emit('train_mist')
+    }
+    if (
+      i === 2 &&
+      this.remember &&
+      this.waterAt < 0 &&
+      Math.abs(this.gap) < 3.8 &&
+      nightWater(me.s, me.x) > 0 &&
+      nightWater(pal.s, pal.x) > 0
+    ) {
+      this.waterAt = this.time
+      this.memories.waterSync61 = true
+      emit('water_sync')
+    }
     if (me.landing === 1) {
+      if (me.elevated) {
+        this.canopyAt = this.time
+        if (this.remember) this.memories.canopy11 = true
+      }
+      if (me.stomp > 0 && !this.retries) {
+        this.flow.hit('stomp')
+        if (this.flow.tier === 3) me.extendStomp(0.15)
+        if (this.mistJump && this.mistAt >= 0) me.extendStomp(0.4)
+      }
+      this.mistJump = this.canopyJump = false
       this.pairSide = 0
       emit('land')
       if (me.stomp > 0) emit('stomp')
@@ -1073,6 +1256,7 @@ export class Run {
     const old = pal.x
     if (this.index === 0) {
       line = mix(line, me.x + side * 1.83, smooth(me.s, 54, 96) * (1 - smooth(gap, 2.5, 7)))
+      if (me.elevated) line = mix(line, 0.62, smooth(me.lift, 2, 6))
       const flank = smooth(pal.s, 122, 145) * (1 - smooth(pal.s, 217, 242))
       line = mix(line, me.x + side * 2.7 + me.lateral * 0.17, flank)
     }

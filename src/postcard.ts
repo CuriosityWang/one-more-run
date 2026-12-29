@@ -105,6 +105,8 @@ export function developPrint(
   u.night.value = index === 2 ? 0.81 : 0
   u.era.value = index
   u.cold.value =
+    u.steam.value =
+    u.gliding.value =
     u.fog.value =
     u.memory.value =
     u.glow.value =

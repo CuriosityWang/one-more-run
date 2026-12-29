@@ -6,6 +6,8 @@ import type { Run } from './race'
 import { meets } from './timeline'
 import {
   downhill,
+  canopyHeight,
+  surface,
   gorge,
   cliffs,
   nightPosts,
@@ -413,12 +415,14 @@ function lanternLight(places: XYZ[]) {
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
-    uniforms: { shared: { value: 0 } },
-    vertexShader: `varying float amount;uniform float shared;
+    uniforms: { shared: { value: 0 }, wave: { value: -1000 }, rider: { value: 0 } },
+    vertexShader: `varying float amount;uniform float shared,wave,rider;
     void main(){
       vec4 v=modelViewMatrix*vec4(position,1.);
       amount=smoothstep(.5,3.,-v.z)*(1.-smoothstep(42.,151.,-v.z));
-      gl_PointSize=clamp((1296.+shared*1640.)/-v.z,3.,340.);
+      float crest=(1.-smoothstep(2.,17.,abs(-position.z-wave)))*(1.-smoothstep(34.,45.,abs(-position.z-rider)));
+      gl_PointSize=clamp((1296.+shared*1640.)*(1.+.8*crest)/-v.z,3.,340.);
+      amount*=1.+.8*crest;
       v.z+=.16;gl_Position=projectionMatrix*v;
     }`,
     fragmentShader: `varying float amount;
@@ -731,6 +735,111 @@ function oldPine() {
   return b.geometry()
 }
 
+// The snow deck and its curved log fascia sample the same height as the skis.
+// The uprights are outside both skiable lanes, clear of the downhill camera.
+function birchCrown(echo: boolean) {
+  const b = new Paint()
+  const i = echo ? 4 : 0
+  const at = (s: number, x: number, dy: number): XYZ => [
+    centre(s, i) + x,
+    (echo ? height(s, i) + 5.8 : canopyHeight(s)) + dy,
+    -s
+  ]
+  if (!echo) {
+    const cap = new T.PlaneGeometry(1, 1, 6, 88)
+    const vertices = cap.getAttribute('position')
+    for (let row = 0; row <= 88; row++)
+      for (let j = 0; j <= 6; j++)
+        vertices.setXYZ(row * 7 + j, ...at(382 - row, -6.2 + (j - 3) * 0.9, j && j !== 6 ? 0 : -0.07))
+    cap.computeVertexNormals()
+    b.add(cap, 0xf5fbff)
+    for (const offset of [-8.6, -7.8, -7, -6.2, -5.4, -4.6, -3.8]) {
+      const path = Array.from({ length: 45 }, (_, j) => at(294 + j * 2, offset, -0.64))
+      b.curved(path, 0.426, 0xb38d6c, 9, 88)
+      b.pole(at(294, offset, -0.64), at(293.94, offset, -0.64), 0.41, 0x956045, 0.41, 10)
+      b.pole(at(294, offset, -0.64), at(293.93, offset, -0.64), 0.29, 0xdda970, 0.29, 10)
+    }
+    for (let j = 0; j < 6; j++) {
+      const s = 265 + j * 3.9
+      const x = centre(s, 0) - 7.52
+      const h = surface(s, -7.52, 0)
+      b.pole([x, h, -s], [x, h + 1.35, -s], 0.04, bark)
+      b.box([x + 0.26, h + 1.19, -s], [0.54, 0.31, 0.045], j % 2 ? navy : vermilion, [0, -0.35, 0])
+    }
+    for (const edge of [-8.82, -3.58]) {
+      const path = Array.from({ length: 45 }, (_, j) => at(294 + j * 2, edge, -0.14))
+      b.curved(path, 0.22, 0xe3f3ff, 6, 88)
+    }
+    for (let s = 298; s <= 379; s += 11) {
+      const base: XYZ = [centre(s, 0) - 10.1, surface(s, -10.1, 0) - 1.4, -s]
+      const crook = at(s, -9.65, -1.9)
+      b.pole(base, crook, 0.49, 0xe5d8bb, 0.35)
+      b.pole(crook, at(s, -5.1, -0.65), 0.34, bark, 0.22)
+      b.pole(crook, at(s, -10.9, 2.1), 0.35, 0xfff4d5, 0.17)
+      b.pole(at(s, -10.52, 0.74), at(s + 1.9, -12.3, 2.16), 0.13, wood, 0.04)
+      for (let j = 1; j < crook[1] - base[1]; j += 1.29) {
+        const u = j / (crook[1] - base[1])
+        b.box([base[0] + 0.45 * u, base[1] + j, -s + 0.39 - 0.12 * u], [0.48, 0.12, 0.11], bark)
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    if (!echo && side === 1) continue
+    const x = side < 0 ? -9.02 : -3.38
+    for (let j = 0; j <= 7; j++) {
+      const s = 294 + 11 * j,
+        a = at(s, x, -0.45),
+        top = at(s, x, 2.18)
+      b.pole(a, top, 0.06, echo ? amber : wood, 0.039)
+      b.oval(top, [0.114, 0.095, 0.114], amber, undefined, 6)
+      b.box(
+        at(s + 0.49, x + side * 0.19, 1.72),
+        [0.046, 0.64, 1.14],
+        echo ? 0xeb6231 : j % 2 === Number(side > 0) ? vermilion : navy,
+        [-0.15, -0.39 * side, 0]
+      )
+      if (j === 7 || echo) continue
+      b.curved([at(s, x, 1.22), at(s + 5.5, x, 0.71), at(s + 11, x, 1.22)], 0.027, wood)
+    }
+  }
+  return b.geometry()
+}
+
+// One batch of light pools, with each ring timed from the same crest as its bulb.
+function snowReflections(glow: XYZ[]) {
+  const points = new T.BufferGeometry()
+  const places: number[] = []
+  for (const [x, , z] of glow) {
+    const offset = x - centre(-z, 2)
+    if (Math.abs(offset) < 3 || Math.abs(offset) > 8) continue
+    const px = Math.sign(offset) * 3.25
+    places.push(centre(-z, 2) + px, surface(-z, px, 2) + 0.12, z)
+  }
+  points.setAttribute('position', new T.Float32BufferAttribute(places, 3))
+  return new T.Points(
+    points,
+    new T.ShaderMaterial({
+      transparent: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      uniforms: { wave: { value: -1000 } },
+      vertexShader: `uniform float wave; varying float age;
+      void main(){
+        age=(wave+position.z+7.)/29.;
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*v;
+        gl_PointSize=clamp(3200./-v.z,1.,460.);
+      }`,
+      fragmentShader: `varying float age; void main(){
+      float r=length((gl_PointCoord-.5)*vec2(1.,3.4));
+      float a=smoothstep(0.,.18,age)*(1.-smoothstep(.32,1.,age));
+      float ring=1.-smoothstep(.012,.06,abs(r-age*.46));
+      gl_FragColor=vec4(1.,.61,.18,a*(.29*ring+.32*(1.-smoothstep(.03,.46,r))));
+    }`
+    })
+  )
+}
+
 export function courseBuilder(paint: T.Material, map: T.Texture) {
   const trees = [spruce(0), spruce(1), spruce(2)],
     needles = woodlands(map)
@@ -795,6 +904,15 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
     }
     const train = i === 1 ? railway(paint) : null
     if (train) stage.add(train.group)
+    const crownLight = { value: 1 }
+    const canopy =
+      i === 0 || (run.last && run.memories.canopy11)
+        ? new T.Mesh(birchCrown(run.last), enamel(false, crownLight))
+        : null
+    if (canopy) {
+      stage.add(canopy)
+      own.push(canopy.geometry)
+    }
     const inFlight = (s: number) => cliffs[i].some((lip) => s >= lip.s - 5 && s <= lip.s + lip.span + 6)
     const lamps = i === 2 ? nightJump.s : run.last ? memoryJumps[0].s : undefined
     const throughLights = (s: number) => lamps !== undefined && s > lamps - 32 && s < lamps + 46
@@ -1166,6 +1284,11 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       stage.add(group)
     }
     const bulbs = glow.length ? lanternLight(glow) : null
+    const reflections = i === 2 ? snowReflections(glow) : null
+    if (reflections) {
+      stage.add(reflections)
+      own.push(reflections.geometry)
+    }
     if (bulbs) {
       stage.add(bulbs)
       own.push(bulbs.geometry)
@@ -1242,9 +1365,29 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
         const t = run.time
         drifts?.update()
         if (bulbs) bulbs.material.uniforms.shared.value = run.lanterns
-        train?.update(t, run.blue.s, run.relay.flight)
+        if (bulbs && reflections) {
+          const wave = run.forestS + (t - run.forestAt) * 69
+          bulbs.material.uniforms.rider.value = run.blue.s
+          bulbs.material.uniforms.wave.value = reflections.material.uniforms.wave.value = wave
+          reflections.visible = t - run.forestAt < 1.28
+        }
+        if (canopy) {
+          const s = run.blue.s
+          crownLight.value = run.last
+            ? run.remember
+              ? 0.67 * smooth(s, 271, 295) * (1 - smooth(s, 357, 380))
+              : 0
+            : smooth(s, 136, 181) * (1 - smooth(s, 400, 433))
+          canopy.visible = crownLight.value > 0
+        }
+        train?.update(t, run.blue.s, run.relay.flight, run.mistReady)
         for (const { mesh, s } of surfaces) {
           mesh.material.uniforms.time.value = t
+          if (run.last) {
+            const u = mesh.material.uniforms
+            if (u.sunset) u.sunset.value = Number(run.remember && !!run.memories.trainMist24)
+            if (u.duet) u.duet.value = Number(run.remember && !!run.memories.waterSync61)
+          }
           mesh.visible = Math.abs(run.blue.s - s) < 145
         }
         for (const { s, side, limb } of branches) {
@@ -1292,6 +1435,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       dispose() {
         drifts?.dispose()
         train?.dispose()
+        reflections?.material.dispose()
+        canopy?.material.dispose()
         for (const { mesh } of surfaces) mesh.material.dispose()
         bulbs?.material.dispose()
         banner?.material.map!.dispose()

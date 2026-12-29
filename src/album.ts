@@ -3,7 +3,24 @@ import type { Exposure } from './postcard'
 import { runs, type Run } from './race'
 import { meets } from './timeline'
 
-type Print = { code: string; photo: string; note: string }
+const stamps = [
+  ['canopy11', 0, '“那年树梢上的风，比雪道还快。”', 'M12 4 5 13h3l-4 5h16l-4-5h3z M12 18v3'],
+  ['airTrick11', 0, '“这招空中转体，你学了一辈子。”', 'M18 6a8 8 0 1 0 2 9 M18 2v5h-5 M6 13l12-3'],
+  ['sameFork24', 1, '“分岔口，咱俩还是选了同一边。”', 'M5 4c0 9 7 5 7 12v5 M19 4c0 9-7 5-7 12'],
+  [
+    'trainMist24',
+    1,
+    '“趁火车鸣笛，一起钻进了金雾里。”',
+    'M4 16h16v-5H9V6H4z M15 11V7h3v4 M7 16a2 2 0 1 0 .1 0 M16 16a2 2 0 1 0 .1 0 M16 4Q14 1 11 3'
+  ],
+  [
+    'waterSync61',
+    2,
+    '“六十一岁了，照样踩水溅一身。”',
+    'M4 13q4-4 8 0t8 0M4 18q4-4 8 0t8 0M12 8V3 M7 7 5 5 M17 7l2-2'
+  ]
+] as const
+type Print = { code: string; photo: string; note: string; marks?: string[] }
 const lengths = runs.map((r) => r.length)
 const key = 'one-more-run/prints'
 const el = (id: string) => document.getElementById(id)!
@@ -116,6 +133,12 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
             decodeTape(item.code, lengths)?.stage === i &&
             typeof item.photo === 'string' &&
             item.photo.startsWith('data:image/jpeg;base64,') &&
+            (item.marks === undefined ||
+              (Array.isArray(item.marks) &&
+                item.marks.length <= 2 &&
+                item.marks.every((key: unknown) =>
+                  stamps.some(([name, stage]) => name === key && stage === i)
+                ))) &&
             typeof item.note === 'string'
         )
       )
@@ -227,7 +250,10 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
           : run.index === 0 && run.memories.childhood === 'dodge'
             ? '你一回头，我就知道。'
             : notes[run.index]
-    const print = { code: encodeTape(tape), photo, note }
+    const marks = run.memories.skipHabits
+      ? []
+      : stamps.filter(([name, stage]) => stage === run.index && run.memories[name]).map(([name]) => name)
+    const print = { code: encodeTape(tape), photo, note, marks }
     if (run.mirror) result = tape
     else reel[tape.stage] = print
   }
@@ -245,10 +271,37 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
     }
   }
 
+  const seals = el('mementos')
+  function showStamps(localPrint: boolean) {
+    seals.replaceChildren()
+    if (localPrint && (el('habits') as HTMLInputElement).checked) {
+      for (const [name, stage, note, path] of stamps) {
+        if (!saved[stage].marks?.includes(name)) continue
+        const button = document.createElement('button')
+        button.setAttribute('aria-label', note)
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>'
+        const reveal = () => {
+          el('post-note').textContent = note
+        }
+        const restore = () => {
+          el('post-note').textContent = prints[face].note
+        }
+        button.onpointerenter = button.onfocus = button.onclick = reveal
+        button.onpointerleave = (e) => {
+          if (e.pointerType === 'mouse') restore()
+        }
+        button.onblur = restore
+        seals.append(button)
+      }
+    }
+    seals.hidden = !seals.childElementCount
+  }
+
   function display(tape: GhostTape, delta?: number, answer?: Run['answer']) {
     selected = tape
     const i = tape.stage
     const row = result || guest === tape ? undefined : saved[i]
+    showStamps(!!row)
     const isResult = delta !== undefined
     const exact = isResult && Math.abs(delta) < 0.005
     el('post-name').textContent = runs[i].name

@@ -1,8 +1,7 @@
 import * as T from 'three'
-import { centre, cliffs, gorge, height, random, smooth } from './course'
+import { centre, gorge, height, random, smooth, railStation as station } from './course'
 import { Paint, noise } from './paint'
 
-const station = cliffs[1][1].s + 31
 const mid = centre(station, 1)
 const deck = height(station, 1) + gorge(station, 0, 1) + 10.8
 export { station as railStation, deck as railDeck }
@@ -190,7 +189,7 @@ function train() {
 }
 
 function plume() {
-  const count = 20
+  const count = 40
   const geometry = new T.PlaneGeometry(1, 1)
   const material = new T.ShaderMaterial({
     transparent: true,
@@ -202,10 +201,10 @@ function plume() {
         age=fract(seconds*.66+float(gl_InstanceID)/${count}.);
         float phase=float(gl_InstanceID)*2.39;
         vec3 jet=vec3(-11.7*age+.54*cos(phase)*age, 6.*age+1.24*age*sin(phase), 2.1*cos(phase)*age);
-        jet.y+=whistle*17.*age;
+        jet.y+=whistle*19.*age;
         jet.z+=whistle*2.7*age*cos(phase);
         vec4 c=modelViewMatrix*vec4(jet,1.);
-        c.xy+=position.xy*(1.14+5.7*age+.47*sin(phase));
+        c.xy+=position.xy*(1.14+(5.7+4.6*whistle)*age+.47*sin(phase));
         gl_Position=projectionMatrix*c;
         v=uv;
       }`,
@@ -214,9 +213,10 @@ function plume() {
       void main(){
         float clouds=brush(v*4.+vec2(2.*age,seconds*.33+4.1*age));
         float radius=length(v-.5)+.17*(clouds-.55);
-        float alpha=(1.-smoothstep(.18,.48,radius))*smoothstep(0.,.09,age)*pow(1.-age,1.14);
+        float alpha=(1.-smoothstep(.18,.48,radius))*smoothstep(0.,.09,age)*pow(1.-age,1.14-.5*whistle);
         vec3 colour=mix(vec3(.44,.45,.54),vec3(1.,.989,.963),smoothstep(.24,.76,clouds+.47*(v.y-.46)));
-        gl_FragColor=vec4(mix(colour,vec3(1.,.924,.79),whistle*.55),alpha*.94);
+        vec3 amber=mix(vec3(1.,.54,.11),vec3(1.,.93,.65),clouds);
+        gl_FragColor=vec4(mix(colour,amber,whistle*.87),alpha*(.48+.48*whistle));
       }`
   })
   const m = new T.InstancedMesh(geometry, material, count)
@@ -288,7 +288,7 @@ export function steamTrain(paint: T.Material) {
   rolling.add(body, wheels, rods, steam, crowd.riders, crowd.arms)
   return {
     group: rolling,
-    move(t: number, x: number, s = station, relay = false) {
+    move(t: number, x: number, s = station, relay = false, gold = relay) {
       rolling.position.x = x
       crowd.wave(t, s, relay)
       steam.visible = Math.abs(x + stackX) < 24.2
@@ -300,8 +300,8 @@ export function steamTrain(paint: T.Material) {
       steam.material.uniforms.seconds.value = t
       // The whistle opens as the pair clears the lip. The wind bends the
       // sunlit jet back across the jump, then the train rolls out from it.
-      steam.material.uniforms.whistle.value = relay
-        ? smooth(s, station - 38, station - 4) * (1 - smooth(s, station + 5, station + 35))
+      steam.material.uniforms.whistle.value = gold
+        ? smooth(s, station - 62, station - 21) * (1 - smooth(s, station + 5, station + 35))
         : 0
     },
     dispose() {
@@ -320,14 +320,41 @@ export function railway(paint: T.Material) {
   const bridge = viaduct().draw(paint),
     rolling = steamTrain(paint)
   group.add(bridge, rolling.group)
+  const beam = new T.Mesh(
+    new T.PlaneGeometry(21, 24),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      blending: T.AdditiveBlending,
+      uniforms: { light: { value: 0 } },
+      vertexShader: `varying vec2 p; void main(){
+      p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+      fragmentShader: `varying vec2 p; uniform float light; void main(){
+      float d=(p.x-.69+.52*p.y)/(.07+.37*p.y);
+      float rays=exp(-3.*d*d)*(.83+.17*sin(47.*d));
+      float alpha=rays*smoothstep(0.,.12,p.y)*(1.-smoothstep(.55,1.,p.y));
+      gl_FragColor=vec4(1.,.66,.17,alpha*light);
+    }`
+    })
+  )
+  group.add(beam)
   return {
     group,
-    update(t: number, s: number, relay: boolean) {
+    update(t: number, s: number, relay: boolean, gold: boolean) {
       group.visible = Math.abs(s - station) < 140
-      if (group.visible) rolling.move(t, 6.2 + 0.395 * (s - station), s, relay)
+      if (group.visible) {
+        const x = 6.2 + 0.395 * (s - station)
+        rolling.move(t, x, s, relay, gold)
+        beam.position.set(x + stackX - 4, 12 + stackY, -0.44)
+        beam.material.uniforms.light.value = gold ? 0.33 * smooth(s, station - 66, station - 32) : 0
+      }
     },
     dispose() {
       bridge.geometry.dispose()
+      beam.geometry.dispose()
+      beam.material.dispose()
       rolling.dispose()
     }
   }

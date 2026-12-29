@@ -11,6 +11,7 @@ import { Run, type Skier } from './race'
 import { developPrint, posePrint, type Exposure } from './postcard'
 import {
   clamp,
+  canopyHeight,
   centre,
   cliffs,
   damp,
@@ -84,7 +85,7 @@ function tracks(stage: T.Object3D) {
     if (s - last > 0.24) {
       past.copyWithin(stride, 0)
       past[0] = centre(s, run.index) + x
-      past[1] = surface(s, x, run.index) + 0.041
+      past[1] = (f.elevated ? canopyHeight(s) : surface(s, x, run.index)) + 0.041
       past[2] = -s
       past[3] = ice
       past[4] = push
@@ -182,7 +183,13 @@ function effects(stage: T.Object3D, rnd: () => number) {
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { braking: { value: 0 }, racing: { value: 0 }, scale: { value: 1 } },
+      uniforms: {
+        braking: { value: 0 },
+        racing: { value: 0 },
+        scale: { value: 1 },
+        gliding: { value: 0 },
+        splash: { value: 0 }
+      },
       vertexShader: `
     attribute float radius,fan;varying float alpha,mist,icy;uniform float braking,racing,scale;
     void main(){
@@ -193,7 +200,7 @@ function effects(stage: T.Object3D, rnd: () => number) {
       gl_PointSize=scale*clamp(radius*(660.+470.*mist)/-p.z,.2,30.+braking*62.+mist*48.);
       gl_Position=projectionMatrix*p;
     }`,
-      fragmentShader: `varying float alpha,mist,icy;uniform float braking;
+      fragmentShader: `varying float alpha,mist,icy;uniform float braking,gliding,splash;
     void main(){
       vec2 uv=gl_PointCoord-.5;
       uv.y+=(uv.y*.57-uv.x*.24)*braking;
@@ -201,7 +208,14 @@ function effects(stage: T.Object3D, rnd: () => number) {
       vec3 powder=mix(vec3(1.),vec3(.66,.82,.96),smoothstep(.03,.45,d));
       powder=mix(powder,vec3(.74,.85,.97)+vec3(.17)*uv.y,mist);
       vec3 crest=mix(vec3(1.,.995,.977),vec3(.46,.70,.89),smoothstep(.09,.45,d+uv.y*.25));
-      gl_FragColor=vec4(mix(powder,crest,icy),alpha*(1.-(.82-.51*icy)*mist)*(1.-smoothstep(.04,.49,d)));
+      vec3 spray=mix(powder,crest,max(icy,0.));
+      vec3 tint=mix(vec3(1.,.87,.54),vec3(.35,.79,1.),smoothstep(.08,.43,d)*smoothstep(2.,3.,gliding));
+      spray=mix(spray,tint,.68*smoothstep(1.,2.,gliding));
+      spray+=vec3(.21,.16,.27)*sin(vec3(1.,3.,6.)+uv.y*9.)*max(icy,0.)*smoothstep(2.,3.,gliding);
+      spray=mix(spray,splash>0.?vec3(.18,.91,1.27):vec3(1.27,.69,.19),abs(splash)*.89);
+      spray+=vec3(.64,.77,.82)*(1.-smoothstep(.06,.32,d))*abs(splash);
+      if(icy<0.)spray=mix(vec3(.51,.78,1.),vec3(1.),smoothstep(.12,.37,d));
+      gl_FragColor=vec4(spray,alpha*(1.-(.82-.51*max(icy,0.))*mist)*(1.-smoothstep(.04,.49,d)));
     }`
     })
   )
@@ -228,6 +242,7 @@ function effects(stage: T.Object3D, rnd: () => number) {
   stage.add(broad)
   let current = 0,
     bucket = 0,
+    lastForest = -10,
     previousStomp = 0,
     oldRun: Run
   const leftTail = new T.Vector3(),
@@ -235,25 +250,33 @@ function effects(stage: T.Object3D, rnd: () => number) {
   return function update(run: Run, f: Skier, dt: number, pixels: number, body: T.Group, skis: T.Mesh) {
     if (oldRun !== run) {
       oldRun = run
+      lastForest = -10
       bucket = previousStomp = 0
       particles.forEach((p) => (p.age = 1))
     }
-    const flight = f.lift
+    const flight = f.elevated ? 0 : f.lift
     const player = f === run.blue
     const play = run.prank.shot
     const contact = player && !run.chase && !run.retry ? 1 - play : 0
-    const ice = contact * smooth(run.ice, 0.18, 0.88)
+    const tier = player ? run.flow.tier : 0
+    const ice = contact * Math.max(tier === 3 ? 0.92 : 0, smooth(run.ice, 0.18, 0.88))
     // The outside edge catches the light first. Two bright scratches mark
     // the actual release or powered landing, even with motion effects off.
     const load = contact * smooth(run.carveLoad, 0.62, 1)
     const push =
-      contact * Math.max(run.slingshot, smooth(run.carveBoost, 0.3, 0.83), smooth(f.stomp, 0.9, 1.45))
+      contact *
+      Math.max(
+        tier >= 2 ? 0.52 : 0,
+        run.slingshot,
+        smooth(run.carveBoost, 0.3, 0.83),
+        smooth(f.stompPulse, 0.9, 1.45)
+      )
     left(run, f, -1, ice, f.lean > 0 ? Math.max(load, push) : push)
     right(run, f, 1, ice, f.lean < 0 ? Math.max(load, push) : push)
     const spray = player ? run.impact + run.powder * 0.63 + run.splash * (1 - play) + run.blocked * 0.57 : 0
     const carving = contact * Math.abs(f.lean) * (0.33 + 0.75 * run.carveLoad)
     const gentle = run.index === 2 || (run.last && f.launchS === memoryJumps[0].s)
-    const stomp = smooth(f.stomp, 1.22, 1.53) * (gentle ? 0.36 : 1)
+    const stomp = smooth(f.stompPulse, 1.22, 1.53) * (gentle ? 0.36 : 1)
     const touchdown = f.stomp > previousStomp
     previousStomp = f.stomp
     if (touchdown) bucket += gentle ? 32 : 64
@@ -266,6 +289,8 @@ function effects(stage: T.Object3D, rnd: () => number) {
     const braking = player && (run.shot === 'skis' || run.shot === 'wedge')
     snow.material.uniforms.braking.value = Number(braking)
     snow.material.uniforms.racing.value = Number(!run.chase)
+    snow.material.uniforms.gliding.value = tier
+    snow.material.uniforms.splash.value = (player ? 1 : -1) * run.waterGlow
     snow.material.uniforms.scale.value = run.chase ? 1 : clamp(pixels / 720, 0.5, 1.7)
     const crash = player && run.shot === 'fork' && run.forkTime < 0.39
     const burst =
@@ -283,8 +308,10 @@ function effects(stage: T.Object3D, rnd: () => number) {
       bucket +=
         dt *
         (1 - 0.8 * play) *
+        (tier ? 1.25 : 1) *
         Math.min(1, f.speed * 0.09) *
         (138 +
+          730 * run.waterGlow +
           burst * 630 +
           1050 * stomp +
           570 * carving +
@@ -315,6 +342,13 @@ function effects(stage: T.Object3D, rnd: () => number) {
         p.dy = 0.12 + rnd() * (0.92 + run.brace * 2.8)
         p.dz = -f.speed * (0.43 + 0.36 * rnd())
         p.r = 0.034 + rnd() ** 3 * 0.241
+      } else if (run.waterGlow > 0) {
+        const spray = run.waterGlow * rnd()
+        const rush = 0.35 + rnd() * 0.28
+        p.dx = sideSpeed * rush + side * (1.7 + 6.2 * spray)
+        p.dy = fall * rush + 1 + 5.7 * spray
+        p.dz = -f.speed * rush
+        p.r = 0.054 + (0.05 + 0.22 * rnd() ** 2) * spray
       } else if (stomp > 0.01 || carving > 0.1) {
         // Snow inherits some downhill velocity. The inside of the turn stays
         // readable while a sheet rolls off the outer edge of the loaded ski.
@@ -374,6 +408,28 @@ function effects(stage: T.Object3D, rnd: () => number) {
         p.dy = (height(s, run.index) + peak - edge.y) / life + 12 * life
         p.dz = (-s - edge.z) / life
         p.r = rnd() < 0.55 ? 0.26 + 0.56 * rnd() : 0.064 + 0.115 * rnd()
+        p.age = 0
+      }
+    }
+    // Use the same fixed pool for dislodged snow and needles. A pass can
+    // happen on a substep between rendered frames, so consume the timestamp.
+    if (player && (lastForest !== run.forestAt || f.elevated)) {
+      const grove = lastForest !== run.forestAt
+      lastForest = run.forestAt
+      const count = grove ? 160 : Math.round(dt * 150)
+      for (let j = 0; j < count; j++) {
+        const idx = current++ % n
+        const p = particles[idx]
+        const s = (grove ? run.forestS : f.s) + 2 + rnd() * 11
+        const side = grove ? run.forestSide : -1
+        fan.setX(idx, -0.01)
+        p.x = centre(s, run.index) + side * (grove ? 3.8 + rnd() * 1.7 : 8.1)
+        p.y = (grove ? height(s, 2) : canopyHeight(s)) + 0.9 + rnd() * 3.6
+        p.z = -s
+        p.dx = -side * (0.7 + rnd() * 5.9)
+        p.dy = -rnd() * 5
+        p.dz = rnd() * 3
+        p.r = 0.042 + rnd() ** 3 * 0.31
         p.age = 0
       }
     }
@@ -474,7 +530,7 @@ export async function slope(canvas: HTMLCanvasElement) {
   function memorial(time: number) {
     post.u.sunset.value = post.u.night.value = post.u.memory.value = 0
     post.u.era.value = -1
-    post.u.glow.value = post.u.powder.value = 0
+    post.u.glow.value = post.u.powder.value = post.u.gliding.value = post.u.steam.value = 0
     post.u.cold.value = post.u.fog.value = post.u.speed.value = post.u.rush.value = 0
     renderer.setRenderTarget(post.target)
     convoy(time, camera.aspect, low)
@@ -497,8 +553,11 @@ export async function slope(canvas: HTMLCanvasElement) {
   let printRun: Run | undefined
   let fit = pairFraming()
   const target = new T.Vector3(),
+    bridgeView = new T.Vector3(),
     across = new T.Vector3(1, 0, 0)
   let wing = 0,
+    canopyShot = 0,
+    gliding = 0,
     pressure = 0,
     iceGlide = 0,
     glanceShot = 0,
@@ -531,7 +590,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       scene.remove(track.stage)
       track.dispose()
     }
-    wing = pressure = iceGlide = glanceShot = overhead = peek = 0
+    wing = gliding = canopyShot = pressure = iceGlide = glanceShot = overhead = peek = 0
     fit = pairFraming()
     track = course(run)
     scene.add(track.stage)
@@ -571,7 +630,9 @@ export async function slope(canvas: HTMLCanvasElement) {
       const span = nearLip ? nearLip.s - s : 0.62
       const pitch = f.airDuration
         ? f.pitch
-        : Math.atan((surface(s + span, f.x, i) - surface(s - 0.62, f.x, i)) / (span + 0.62))
+        : f.elevated
+          ? Math.atan((canopyHeight(s + 0.4) - canopyHeight(s - 0.4)) / 0.8)
+          : Math.atan((surface(s + span, f.x, i) - surface(s - 0.62, f.x, i)) / (span + 0.62))
       root.position.set(centre(s, i) + f.x, surface(s, f.x, i) + 0.023 + f.lift, -s)
       root.rotation.set(
         pitch,
@@ -611,6 +672,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     const jumpSide = i === 1 && blue.launchS > 172 && !divided ? -1 : 1
     player.root.rotation.y += launch * (side ? -0.39 * side : -0.38 * jumpSide) + (low ? 0 : blue.spin)
     companion.rotation.y += palLaunch * (side ? 0.61 * side : 0.29)
+    if (!low && run.remember && run.copiedLip && run.copiedLip === orange.launchS && orange.airDuration)
+      companion.rotation.y += Math.PI * 2 * smooth(orange.airTime, 0.035, orange.airDuration - 0.14)
     if (!low && run.last && run.memories.signature === 'jump' && orange.launchS === memoryJumps[2].s)
       companion.rotation.y +=
         Math.PI * 2 * smooth(orange.airTime, 0.08, orange.airDuration - 0.25) * Number(!!orange.airDuration)
@@ -699,7 +762,7 @@ export async function slope(canvas: HTMLCanvasElement) {
       (1 - lantern * 0.61) *
       Math.min(1, 0.82 * zoom + 0.62 * run.dive + 0.62 * run.draft + 0.3 * iceGlide + 0.55 * run.carveLoad)
     pressure = damp(pressure, low || run.chase || run.retry ? 0 : force, 6.7, dt)
-    const touch = 1.6 - blue.stomp
+    const touch = 1.6 - blue.stompPulse
     const slam = low ? 0 : (1 - lantern) * smooth(touch, 0.065, 0.24) * (1 - smooth(touch, 0.24, 1.1))
     const impact = low ? 0 : (1 - lantern) * smooth(touch, 0, 0.07) * (1 - smooth(touch, 0.07, 0.31))
     const miss = low ? 0 : smooth(run.nearMiss, 0.43, 0.85)
@@ -1045,6 +1108,35 @@ export async function slope(canvas: HTMLCanvasElement) {
         )
       }
     }
+    gliding = damp(gliding, run.retry ? 0 : run.flow.tier, 3, dt)
+    if (!low) camera.fov += 1.5 * gliding
+    if (i === 0 && s >= 282 && s < 420) {
+      // Look into the open side of the bridge. Fitting the two bounding
+      // boxes from directly behind would bury the eye under the deck.
+      const upper =
+        blue.elevated ||
+        (s < 320 && blue.x < -3.4 && blue.lift > 2.8) ||
+        (run.canopyAt > 0 && s < 382 && blue.lift > 3)
+      canopyShot = damp(canopyShot, +!!upper, upper ? 14 : 6, dt)
+      const high = canopyShot * (1 - smooth(s, 387, 414))
+      const dx = (low ? 3.7 : 6.4) * smooth(blue.lift, 2, 9)
+      const rear = s - 6.7 - narrow * 2.9
+      const top = canopyHeight(clamp(rear, 294, 382))
+      const eye = Math.max(player.root.position.y + 3.4, top + 2.6)
+      camera.position.lerp(bridgeView.set(centre(rear, 0) - 4.1 + dx, eye, -rear), high)
+      const drop = clamp(player.root.position.y - companion.position.y, 0, 14)
+      target.lerp(
+        bridgeView.set(
+          player.root.position.x + 0.34 * dx,
+          player.root.position.y + 0.78 - drop * 0.36,
+          -s - 1.9
+        ),
+        high
+      )
+      const below = (1 - high) * smooth(s, 290, 311) * (1 - smooth(s, 386, 407))
+      const floor = centre(-camera.position.z, i) - 2.25
+      if (camera.position.x < floor) camera.position.x = mix(camera.position.x, floor, below)
+    }
     if ((run.racing || run.last) && !run.retry && !showWinner && camera.aspect < 1) {
       // Frame the pair when space permits. At the fork keep the rider in the middle third.
       const { x, z } = camera.position
@@ -1097,7 +1189,11 @@ export async function slope(canvas: HTMLCanvasElement) {
         )
       if (run.shot === 'skis') camera.rotateZ(-0.068)
     }
-    const shared = run.last ? 1 : run.racing && !run.retry ? nearby * (1 - divided) : 0
+    const shared = run.last
+      ? 1
+      : run.racing && !run.retry
+        ? nearby * (1 - divided) * (1 - canopyShot * 0.36)
+        : 0
     // Once the camera starts moving past Xiaoman, fitting him would pull it back down.
     const solo = (distant === 1 && !showWinner) || (run.racing && run.gap < 0 && nearby < 1)
     fit(camera, showWinner ? pal : player, solo ? player : pal, dt, shared)
@@ -1125,6 +1221,10 @@ export async function slope(canvas: HTMLCanvasElement) {
       memoryHold,
       low ? 0 : Math.max(0.5 * creekView, (railway ? 1 : 0.45) * run.flightHold)
     )
+    post.u.gliding.value = gliding
+    const mistTime = run.time - run.mistAt
+    post.u.steam.value = (low ? -1 : 1) * smooth(mistTime, 0, 0.09) * (1 - smooth(mistTime, 0.12, 0.45))
+    if (gliding > 1) post.u.glow.value += 0.39 * (gliding - 1) * launch
     post.u.era.value = run.racing ? i : -1
     post.u.cold.value = cold
     post.u.memory.value = run.last ? (0.19 + 0.63 * near) * (0.48 + smooth(p, 0.47, 0.82) * 0.63) : 0
@@ -1143,7 +1243,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     post.u.rush.value =
       low || run.retry || run.chase
         ? 0
-        : Math.min(1, pressure * 0.37 + slam * 0.84 + miss * 0.57 + spring * 0.56) * (1 - 0.93 * launch)
+        : Math.min(1, pressure * 0.37 + gliding * 0.12 + slam * 0.84 + miss * 0.57 + spring * 0.56) *
+          (1 - 0.93 * launch)
     post.u.travel.value = s
     post.u.flow.value.set(0.5 - blue.lean * 0.08, 0.535 - run.dive * 0.05)
     if (!run.chase) post.u.speed.value *= 1 - 0.86 * launch

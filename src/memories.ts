@@ -9,6 +9,11 @@ export interface RunMemories {
   waited: boolean
   prankCount: number
   signature: 'carve' | 'jump' | 'draft' | undefined
+  canopy11?: boolean
+  airTrick11?: boolean
+  sameFork24?: boolean
+  trainMist24?: boolean
+  waterSync61?: boolean
 }
 export const newMemories = (): RunMemories => ({ prankCount: 0, waited: false, signature: undefined })
 
@@ -181,9 +186,13 @@ export class Recorder {
 
   finish(run: Run): GhostTape {
     const finish = this.offset + run.blue.finishTime
-    // A substep can fall just short of the next sample when the tip touches the line.
-    while (this.frames.length / stride < Math.ceil(finish * hz))
-      push(this.frames, run.stage.length, run.blue.x, run.blue, 0)
+    // A low-refresh step can cross both the last sample and the line. Do
+    // not put the skis at the line a whole sample early in the replay.
+    while (this.frames.length / stride < Math.ceil(finish * hz)) {
+      const remaining = finish - this.frames.length / (stride * hz)
+      const s = run.stage.length - remaining * run.blue.speed
+      push(this.frames, s, this.lastX, run.blue, 0)
+    }
     push(this.frames, run.stage.length, run.blue.x, run.blue, 0)
     return { stage: run.index, finish, frames: this.frames }
   }

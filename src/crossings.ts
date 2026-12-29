@@ -53,7 +53,7 @@ export function stream(creek: { s: number; x: number; y: number }) {
     geometry,
     new T.ShaderMaterial({
       side: T.DoubleSide,
-      uniforms: { time: { value: 0 } },
+      uniforms: { time: { value: 0 }, duet: { value: 0 } },
       vertexShader: `
       varying vec2 v;
       void main(){
@@ -62,7 +62,7 @@ export function stream(creek: { s: number; x: number; y: number }) {
       }`,
       fragmentShader: `
       varying vec2 v;
-      uniform float time;
+      uniform float time,duet;
       ${noise}
       void main(){
         vec2 p=vec2(v.x*80., v.y*7.);
@@ -70,6 +70,8 @@ export function stream(creek: { s: number; x: number; y: number }) {
         float ripple=brush(p*vec2(1.8,15.)+vec2(-time*3.,wave));
         float bank=abs(v.y-.5)+.04*wave;
         vec3 pool=mix(vec3(.07,.28,.42),vec3(.25,.78,.84),wave*.65+ripple*.15+bank*.4);
+        vec2 gleam=vec2(exp(-abs(p.x-38.)*.66),exp(-abs(p.x-42.)*.66));
+        pool+=duet*(.68+ripple)*(vec3(.07,.41,1.)*gleam.x+vec3(1.,.48,.10)*gleam.y);
         pool=mix(pool,vec3(.95,.99,1.),smoothstep(.38,.51,bank)+.9*smoothstep(.73,.94,ripple));
         gl_FragColor=vec4(pool,1.);
       }`
@@ -88,7 +90,12 @@ export function cloudSea(lip: number) {
     forceSinglePass: true,
     transparent: true,
     depthWrite: false,
-    uniforms: { time: { value: 0 }, lip: { value: lip }, center: { value: centre(lip + 21, 4) } },
+    uniforms: {
+      time: { value: 0 },
+      sunset: { value: 0 },
+      lip: { value: lip },
+      center: { value: centre(lip + 21, 4) }
+    },
     vertexShader: `
       uniform float time;
       uniform float lip;
@@ -111,7 +118,7 @@ export function cloudSea(lip: number) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(at,1.);
       }`,
     fragmentShader: `
-      uniform float time;
+      uniform float time,sunset;
       varying vec3 world;
       varying vec2 path;
       varying float sunlight;
@@ -123,6 +130,7 @@ export function cloudSea(lip: number) {
         float glaze=smoothstep(.04,.94,sunlight+.47*(billow-.5)+.16*(fibre-.5));
         vec3 tone=mix(vec3(.57,.62,.79),vec3(1.,.84,.54),glaze);
         tone=mix(tone,vec3(1.,.991,.882),smoothstep(.64,1.,glaze+.11*billow));
+        tone=mix(tone,vec3(1.,.57+.31*glaze,.21+.34*glaze),sunset*.78);
         float across=abs(path.x);
         float runout=smoothstep(21.,58.,path.y);
         float feather=smoothstep(-12.,9.,path.y)*(1.-smoothstep(57.,93.,path.y))*(1.-smoothstep(75.,102.,across));

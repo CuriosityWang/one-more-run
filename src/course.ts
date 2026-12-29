@@ -272,3 +272,33 @@ export function bankHeight(s: number, x: number, i: number) {
 export function surface(s: number, x: number, i: number) {
   return height(s, i) + gorge(s, x, i) + shoulder(s, x, i) * 0.76 + bankHeight(s, x, i) + kicker(s, x, i)
 }
+
+// The overpass is a second contact surface. The ordinary piste (including
+// old .snow recordings) remains continuous underneath the snow-covered logs.
+export function canopyBridge(s: number, x: number) {
+  if (s < 294 || s > 382 || x < -8.8 || x > -3.6) return
+  return canopyHeight(s)
+}
+const crownStart = surface(294, -5.8, 0) + 4.3
+const crownEnd = surface(382, -5.4, 0) + 1.4
+export function canopyHeight(s: number) {
+  // A nearly level crown receives the jump before the bowed trunk dives.
+  const u = clamp((s - 319) / 63, 0, 1)
+  const drop = u * u * (2.46 - 1.46 * u)
+  const runout = 1.55 * smooth(s, 349, 370) * (1 - smooth(s, 376, 382))
+  return (
+    crownStart -
+    0.008 * (s - 294) +
+    (crownEnd - crownStart + 0.008 * 88) * drop +
+    runout +
+    1.1 * clamp((s - 374) / 8, 0, 1) ** 2
+  )
+}
+
+export const railStation = cliffs[1][1].s + 31
+// Wind carries the steam back from the stack as it climbs into the racing line.
+export function inRailMist(s: number, x: number, lift: number) {
+  if (s < 814 || s > 832 || lift <= 3.5) return false
+  const cross = centre(s, 1) + x - centre(railStation, 1) - 0.395 * (s - railStation)
+  return (cross / 2.65) ** 2 + ((s - railStation) / 3.65) ** 2 < 1
+}

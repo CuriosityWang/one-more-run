@@ -146,6 +146,7 @@ export class SnowPrank {
     const { blue, orange, index } = run
     if (
       blue.airDuration ||
+      blue.elevated ||
       orange.airDuration ||
       Math.abs(run.gap) > 5.2 ||
       Math.abs(blue.x - orange.x) > 3.8

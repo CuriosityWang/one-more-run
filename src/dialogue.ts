@@ -71,6 +71,7 @@ function at(lines: Cue[], age: number) {
 // Use the skiers' clock so pauses and slow motion also hold the conversation.
 export class RaceDialogue {
   private exchangeAt?: number
+  private canopyCall?: number
   private passedAt?: number
   private calledAt?: number
   private retortAt?: number
@@ -110,11 +111,16 @@ export class RaceDialogue {
       // Save the call for the first actual pass after the prank. No text
       // should compete with the snow, the raised glove or the laugh.
       if (!run.prank.storyResult) return
-      if (run.overtaken) this.passedAt ??= t
+      if (run.canopyLook && !run.calling && this.passedAt === undefined) this.canopyCall ??= t
+      if (this.canopyCall !== undefined && t - this.canopyCall < 1.56)
+        return { text: '喂！你从哪上去的？！', blue: false, voice: undefined }
+      if (run.overtaken && this.canopyCall === undefined) this.passedAt ??= t
       if (this.passedAt !== undefined) {
         const start = this.passedAt + 0.18
         if (t < start + 1.64) return t >= start ? orange('喂！等等我！', 'xm11_wait') : undefined
       }
+      if (run.canopyLook && !run.calling)
+        return { text: '喂！你从哪上去的？！', blue: false, voice: undefined }
     } else if (run.index === 1) {
       if (t < 3.14) return orange('十三年了，这回该我赢了吧！', 'xm24_start')
       const rail = cliffs[1][1].s

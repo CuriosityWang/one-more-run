@@ -286,7 +286,7 @@ function begin(index: number, retries = 0, prepared?: Run) {
   if (!run.mirror) slides.prepare(chapters[index])
   if (index === 0) {
     music.preload('ski_air', 'ski_landing', 'snow_edge', 'snow_fan', 'snow_glove')
-    music.preload('en_youth', 'cello', 'laugh_warm')
+    music.preload('en_youth', 'cello', 'bow', 'horn', 'laugh_warm')
   }
   if (index === 1) music.preload('en_older', 'bass', 'bow', 'breath')
   if (index === 2) music.preload('en_final', 'trem', 'crowd_gasp', 'hitch_jolt', 'hitch_pin')
@@ -602,6 +602,7 @@ function updateHUD() {
   message('callout', call)
   message('hint', call || run.cutin ? '' : hint)
   el('callout').classList.toggle('blue', line?.blue ?? false)
+  el('callout').classList.toggle('above', run.index === 0 && run.time - run.canopyAt < 2.1)
   tuck.hidden = !touch || run.done || (run.chase && run.chasePhase !== 'approach')
   tuck.classList.toggle('held', keyHeld())
   grip.hidden = !grab

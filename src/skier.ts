@@ -521,7 +521,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const followLook = look * (1 - peek)
     const side = counter || prank.throwing ? -prank.fanSide : prank.side
     const sign = activeBlue ? -side : run.salute.watch ? run.salute.orange.side : side
-    const wavePole = activeBlue ? 0 : run.wave
+    const wavePole = activeBlue ? 0 : Math.max(run.wave, run.oldWave)
     const watching = activeBlue ? run.waitLook : wavePole
     const carve = activeBlue ? 0 : run.finalCarve
     const sweep = cut * (feature ? 0.932 : 0.64) + stumble * 0.59 + carve * 0.25
@@ -700,7 +700,24 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       upper.rotation.x = mix(upper.rotation.x, -0.36, amount)
       head.rotation.y = mix(head.rotation.y, -Math.sign(recall) * 1.21, amount)
     }
-    const grin = glance * (0.66 + 0.34 * flick)
+    let smileBack = 0
+    if (!activeBlue && run.remember) {
+      const lookUp = run.canopyLook
+      const fork = run.index === 1 && run.memories.sameFork24
+        ? smooth(rider.s, 338, 352) * (1 - smooth(rider.s, 388, 413)) : 0
+      smileBack = Math.max(lookUp, fork, run.oldWave)
+      if (smileBack) {
+        const side = lookUp ? 1 : (rider.x >= run.blue.x ? 1 : -1)
+        head.rotation.x += lookUp * 0.68
+        head.rotation.y = mix(head.rotation.y, side * 1.31, smileBack)
+        upper.rotation.y += side * 0.35 * smileBack
+      }
+      if (run.copiedLip !== 0 && run.copiedLip === rider.launchS) {
+        upper.rotation.z += 0.32 * airborne + 0.26 * landing * Math.sin(landing * 8)
+        skis.rotation.z -= 0.23 * airborne
+      }
+    }
+    const grin = Math.max(smileBack, glance * (0.66 + 0.34 * flick))
     eyes.scale.y = 1 - 0.76 * laugh + 0.22 * startled - 0.46 * grin
     eyes.position.y = 0.025 * (eyes.scale.y - 1)
     smile.visible = laugh + startled + grin > 0
@@ -845,7 +862,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
               : 0.03 + 0.2 * smooth(stroke, 0.64, 1)
         posePole(arm, stick, s, gesture, tipHeight, block ? 0.98 : 0.34, plant ? 0.28 + 0.89 * stroke : 0.72)
       }
-      if (wavePole > 0 && s === -Math.sign(look)) {
+      if (wavePole > 0 && s === (run.oldWave ? 1 : -Math.sign(look))) {
         // Place the near hand and pole independently in the skier's frame.
         // A swinging forearm must not send the basket through his goggles.
         local.copy(upper.quaternion).invert()
