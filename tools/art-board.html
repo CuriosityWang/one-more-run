@@ -45,9 +45,12 @@
   const prev=document.querySelector('#prev')
   const next=document.querySelector('#next')
   const [left,right]=document.querySelectorAll('figure')
-  const routes={morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏',duet:'同机双人',land:'横屏伴滑',small:'小屏双人'}
+  const routes={hop:'主动起跳',tallHop:'竖屏起跳',cross:'错开起跳',morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏',duet:'同机双人',land:'横屏伴滑',small:'小屏双人'}
   const steps={dawn:'山脚',trail:'雪道',lift:'缆车',down:'下坡'}
   const topics=[
+    ['hop-trail-58','白桦林松手'],['hop-trail-75','腾空'],['tallHop-trail-90','竖屏落地'],
+    ['hop-down-15','山巅起跳'],['hop-down-22','峰顶对照'],['hop-down-41','陡坡'],
+    ['cross-down-54','错开起跳'],['hop-down-115','提前飞越云海'],
     ['morning-dawn-0.5','破晓前'],['morning-dawn-5','第一束光'],['morning-dawn-10','日照金山'],
     ['morning-dawn-12.5','举杖指山'],['phone-dawn-35','竖屏晨山'],['morning-trail-67','林间雪谷'],['morning-lift-13.4','山巅远眺'],
     ['morning-down-15','雪巅出发'],['split-down-43','双人分屏'],['morning-down-92','第一跃'],
@@ -82,7 +85,7 @@
     const id=location.hash.slice(1)
     const i=entries.indexOf(id)
     if(i<0){
-      const start=['morning-down-15','duet-down-1599','fast-trail-362'].find(key=>data.frames[key])
+      const start=['hop-down-22','morning-down-15','duet-down-1599','fast-trail-362'].find(key=>data.frames[key])
       location.replace('#'+(start||entries[0]))
       return
     }

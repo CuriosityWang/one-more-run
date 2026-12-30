@@ -1,5 +1,22 @@
 import * as T from 'three'
+import { mix, smooth } from './course.ts'
 import type { FieldSkier } from './fieldSkier'
+
+// The fraction carried by the camera grows with jump height. The rider
+// can rise by up to 'room' metres in frame, without a hard stop at the apex.
+export function followLift(rise: number, room: number) {
+  return (rise * rise) / (rise + room)
+}
+
+export const tipTime = 0.18
+
+// A velocity change is immediate. A skier takes a moment to tip the skis.
+// Snapping to the flight tangent also jerks the other skier in the pair fit.
+export function flightPitch(pose: FieldSkier['pose'], snow: number, flight: number) {
+  const lift = smooth(pose.airTime, 0, tipTime)
+  const settle = smooth(pose.airDuration - pose.airTime, 0, 0.22)
+  return mix(snow, flight, lift * settle)
+}
 
 export function shadowDisk(scene: T.Scene, height: (s: number, x: number) => number) {
   const disk = new T.Mesh(

@@ -3,7 +3,7 @@ import { clamp, damp, mix, smooth } from './course'
 import { enamel } from './paint'
 import { crestCamera, summitView } from './sunrise'
 import { skier } from './skier'
-import { shadowDisk, disposeViews } from './fieldView'
+import { shadowDisk, disposeViews, flightPitch, tipTime } from './fieldView'
 import { pairFraming } from './framing'
 import { landscape } from './valley'
 import type { GhostTape } from './memories'
@@ -90,10 +90,14 @@ export function meadow(
         ? Math.sin(Math.PI * clamp((run.time - at.stateAt) / 0.69, 0, 1))
         : Math.max(0, Math.sin((Math.PI * r.airTime) / (r.airDuration || 1)))
     const side = blue ? 1 : -1
-    const yFront = at.upper >= 0 ? skyHeight(at.upper, at.s + 1) : groundY(at.s + 1, at.x),
-      yBack = at.upper >= 0 ? skyHeight(at.upper, at.s - 1) : groundY(at.s - 1, at.x)
+    // During takeoff sample the slope we just left, not the cliff wall.
+    const s = at.cliff && r.airTime < tipTime ? Math.min(at.s - r.airTime * r.speed, at.cliff.s - 1) : at.s
+    const yFront = at.upper >= 0 ? skyHeight(at.upper, s + 1) : groundY(s + 1, at.x),
+      yBack = at.upper >= 0 ? skyHeight(at.upper, s - 1) : groundY(s - 1, at.x)
     const pitch = Math.atan((yFront - yBack) / 2)
-    const airPitch = at.cliff ? clamp(r.pitch * 0.48, -0.51, 0.38) : pitch * (1 - air) + r.pitch * air * 0.45
+    const airPitch = at.cliff
+      ? flightPitch(r, pitch, clamp(r.pitch * 0.48, -0.51, 0.38))
+      : pitch * (1 - air) + r.pitch * air * 0.45
     person.root.visible = !at.wrapped
     if (at.wrapped) return
     person.root.position.set(at.x, at.y + 0.02, at.z)
@@ -196,9 +200,10 @@ export function meadow(
     cam.aspect = aspect
     const middle = duet * (model.fullView ? 0.48 : 0.34 * smooth(aspect, 0.33, 0.85))
     const dx = (partner.x - me.x) * middle
-    const base = me.y + 3.18 + 3.05 * descent + 0.45 * speed + skyway * 2.6 + Math.max(0, dist - 8) * 0.14
+    const anchor = me.cliff || me.upper >= 0 ? me.y : Math.max(me.ground, me.y - 2.45)
+    const base = anchor + 3.18 + 3.05 * descent + 0.45 * speed + skyway * 2.6 + Math.max(0, dist - 8) * 0.14
     cam.position.set(me.x - leadX * 0.63 + dx, base, me.z + dist)
-    const aimY = me.y + (aheadY - me.y) * (0.5 - 0.16 * descent) + 1.15 - 1.7 * descent
+    const aimY = anchor + (aheadY - anchor) * (0.5 - 0.16 * descent) + 1.15 - 1.7 * descent
     look.set(me.x * 0.55 + aheadX * 0.45, aimY, me.z - 15)
     cam.position.y = Math.max(cam.position.y, groundY(-cam.position.z, cam.position.x) + 1.4)
     look.x += dx
@@ -233,32 +238,35 @@ export function meadow(
       cam.position.lerp(proj.set(focusX - leadX * 0.61 + cross, eye, -front + back), weight)
       look.lerp(proj.set(focusX + leadX * 0.5, focusY + 0.7 - 0.7 * descent - 4.5 * arc, -front - 7 + 5.8 * arc), weight)
     }
-    // At the rounded lip, keep the valley above the two shoulders. As
-    // the slope drops away the usual follow camera takes over for takeoff.
-    if (me.s < 82 && !rescue) {
-      const vista = 1 - smooth(me.s, 17, 82)
-      const x = me.x + dx
-      const { back, eyeX, eyeY, aimY } = crestCamera(me.s, x, me.y, aspect)
-      cam.position.lerp(proj.set(eyeX, eyeY, me.z + back), vista)
-      look.lerp(proj.set(x + leadX, aimY, me.z - 12), vista)
-    }
     if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
-    const jolt = descent * (1 - smooth(run.time - me.stompAt, 0, 0.26))
-    if (!low) cam.position.y -= jolt * (0.36 + 0.085 * Math.sin(57 * run.time))
+    // The first shot keeps its direction along the run. The eye follows
+    // large changes in elevation, then blends into the village camera.
+    const vista = rescue ? 0 : 1 - smooth(me.s, 165, 224)
+    if (vista) {
+      const high = mix(me.y, Math.max(me.y, partner.y), shared)
+      const { back, eyeX, eyeY, pitch, heading } = crestCamera(me.s, me.x + dx, high, aspect)
+      cam.position.lerp(proj.set(eyeX, eyeY, me.z + back), vista)
+      look.lerp(proj.set(eyeX + 20 * heading, eyeY - 20 * Math.tan(pitch), me.z + back - 20), vista)
+    }
     cam.lookAt(look)
+    // Let the knees take the landing. A short vertical compression still
+    // conveys the impact without tilting the entire landscape.
+    const landing = run.time - me.stompAt
+    if (!low && landing < 0.26) {
+      cam.position.y -= 0.23 * descent * smooth(landing, 0, 0.065) * (1 - smooth(landing, 0.065, 0.26))
+    }
     // Ease back along the lens axis, including through the landing blend.
     if (aspect < 0.84 && model.director.owlS >= 0) {
       const pass = model.progressS - model.director.owlS
       const glide = smooth(pass, 0, 36) * (1 - smooth(pass, 65, owlPass))
       cam.translateZ(7.6 * (1 - smooth(aspect, 0.4, 0.84)) * glide)
     }
-    if (!low) cam.rotateZ(-0.042 * r.lean)
-    const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
-    // A stomp changes speed in one physics step. Let the lens catch up over a few frames.
-    const wide = 5.5 * r.tuck * descent + 3.4 * speed + 2.5 * r.stomp * descent + 5 * burst + 5 * weight
-    const bend = smooth(me.s, 11, 32) * (1 - smooth(me.s, 46, 75))
+    if (!low) cam.rotateZ(-0.042 * r.lean * (1 - vista))
     const lens = 60 + 8 * narrow
-    cam.fov = low ? lens + 2 : damp(cam.fov, lens + wide + 10 * bend, 10, frameDt)
+    const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
+    const wide = low ? 2 : 3.4 * speed + 5 * weight + 5 * burst
+    const target = lens + mix(wide, 8, vista)
+    cam.fov = low || vista === 1 ? target : damp(cam.fov, target, 8, frameDt)
     if (model.fullView) {
       const weight = 1 - smooth(Math.abs(along), 14, 22)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)

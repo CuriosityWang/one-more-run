@@ -17,6 +17,9 @@ const routes = {
   land: { w: 844, h: 390, wait: 1, seed: 35, touch: true },
   small: { w: 568, h: 320, wait: 1, seed: 35, split: true, touch: true },
   duet: { w: 1152, h: 686, wait: 11.6, seed: 35, split: true },
+  hop: { w: 1280, h: 720, wait: 16, seed: 1989, jump: true },
+  tallHop: { w: 390, h: 844, wait: 16, seed: 1989, jump: true, touch: true },
+  cross: { w: 1280, h: 720, wait: 16, seed: 1989, jump: true, turn: true },
   pass: { w: 980, h: 640, wait: 1, seed: 35, pass: true }
 }
 if (previous) assert.match(previous, /^[a-zA-Z0-9_-]+$/)
@@ -80,7 +83,7 @@ try {
   await server.close()
 }
 
-async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low }) {
+async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low, jump, turn }) {
   const page = await browser.newPage({
     viewport: { width: w, height: h },
     isMobile: !!touch,
@@ -92,29 +95,32 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
   page.on('console', (m) => {
     if (m.type() === 'error' || (m.type() === 'warning' && m.text().includes('WebGL'))) issues.push(m.text())
   })
-  await page.addInitScript((seed) => {
-    window.reviewSeed = seed
-    let time = 0,
-      queue = []
-    const start = new WeakMap()
-    window.requestAnimationFrame = (fn) => queue.push(fn)
-    window.advance = (count = 1) => {
-      for (let i = 0; i < count; i++) {
-        const current = queue
+  await page.addInitScript(
+    ({ seed, jump }) => {
+      window.reviewSeed = seed
+      let time = 0,
         queue = []
-        time += 50
-        for (const f of current) f(time)
-        // CSS fades must follow the same clock even on slow GPUs.
-        for (const a of document.getAnimations()) {
-          if (!start.has(a)) {
-            start.set(a, time)
-            a.pause()
+      const start = new WeakMap()
+      window.requestAnimationFrame = (fn) => queue.push(fn)
+      window.advance = (count = 1) => {
+        for (let i = 0; i < count; i++) {
+          const current = queue
+          queue = []
+          time += jump ? 1000 / 60 : 50
+          for (const f of current) f(time)
+          // CSS fades must follow the same clock even on slow GPUs.
+          for (const a of document.getAnimations()) {
+            if (!start.has(a)) {
+              start.set(a, time)
+              a.pause()
+            }
+            a.currentTime = time - start.get(a)
           }
-          a.currentTime = time - start.get(a)
         }
       }
-    }
-  }, seed)
+    },
+    { seed, jump }
+  )
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForSelector('#app.loaded')
   await page.evaluate(() => advance(2))
@@ -168,6 +174,46 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
   for (const t of [0.5, 2.5, 4, 5, 7, 8.5, 10, 12.5, 16, 22, 30, 35]) if (t < wait) await seek('dawn', t)
   await seek('dawn', wait, false)
   await page.keyboard.press('Space')
+  // Play the full takeoff and landing. A single picture at the crest
+  // misses both the zoom on release and the first frame of the landing.
+  if (jump) {
+    const press = async (leg, start, release) => {
+      await seek(leg, start)
+      await page.keyboard.down('Space')
+      await seek(leg, release)
+      await page.keyboard.up('Space')
+    }
+    await press('trail', 46, 58)
+    for (const s of [62, 70, 75, 81, 84, 90, 95]) await seek('trail', s)
+    await press('trail', 191, 206)
+    for (const s of [206.5, 207, 217, 232, 239]) await seek('trail', s)
+    await seek('trail', 440, false)
+    await page.keyboard.down('d')
+    await page.evaluate(() => advance(54))
+    await page.keyboard.up('d')
+    await seek('down', 9)
+    if (turn) await page.keyboard.down('a')
+    await page.keyboard.down('Space')
+    await seek('down', turn ? 22 : 15)
+    await page.keyboard.up('Space')
+    if (turn) {
+      await seek('down', 30)
+      await page.keyboard.up('a')
+      await seek('down', 35)
+      await page.keyboard.down('Space')
+      await seek('down', 48)
+      await page.keyboard.up('Space')
+      await page.keyboard.down('d')
+      for (const s of [52, 53, 53.5, 54, 55, 58, 65]) await seek('down', s)
+      await page.keyboard.up('d')
+    } else {
+      for (const s of [17, 22, 28, 35, 41, 48, 52, 57]) await seek('down', s)
+      await press('down', 62, 70)
+    }
+    for (const s of [75, 88, 92, 100, 115, 135, 155, 165, 174]) await seek('down', s)
+    await page.close()
+    return
+  }
   if (fast) await page.keyboard.down('w')
   for (const s of [17, 30, 47, 50, 67, 85, 144, 150, 198, 242, 275, 300, 334, 362, 388, 414, 436])
     await seek('trail', s)

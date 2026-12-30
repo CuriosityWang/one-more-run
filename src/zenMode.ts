@@ -4,7 +4,7 @@ import { enamel, vignette } from './paint'
 import { landscape } from './valley'
 import { skier } from './skier'
 import { pairFraming } from './framing'
-import { disposeViews, shadowDisk } from './fieldView'
+import { disposeViews, flightPitch, followLift, shadowDisk, tipTime } from './fieldView'
 import { skiTrail, buildPartnerRibbon, snowballs } from './starlightEffects'
 import type { FieldSkier } from './fieldSkier'
 import type { DualInput, MeadowAction } from './meadowPlay'
@@ -138,11 +138,9 @@ export function zenMode(
     const p = f.pose,
       t = model.morningTime
     const air = f.airborne ? Math.sin(Math.PI * clamp(p.airTime / p.airDuration, 0, 1)) : 0
-    const pitch = f.overIce
-      ? 0.56 * p.pitch * smooth(p.airDuration - p.airTime, 0, 0.29)
-      : f.airborne
-        ? p.pitch
-        : Math.atan((c.height(f.s + 0.45) - c.height(f.s - 0.45)) / 0.9)
+    const s = f.airborne && p.airTime < tipTime ? p.launchS : f.s
+    const slope = Math.atan((c.height(s + 0.45) - c.height(s - 0.45)) / 0.9)
+    const pitch = flightPitch(p, slope, f.overIce ? 0.56 * p.pitch : p.pitch)
     const side = other.offset > f.offset ? 1 : -1
     const look = Math.max(
       own ? 0 : model.glance,
@@ -181,24 +179,29 @@ export function zenMode(
     const over = smooth(d, -14, 21) * (1 - smooth(d, 38, 82))
     const mid = full ? (a.x + b.x) * 0.5 : f.x
     const offset = full ? (a.offset + b.offset) * 0.5 : f.offset
-    const ref = full ? Math.max(a.y, b.y) : f.y
+    // Keep the horizon level on a short hop. Follow just enough of the
+    // higher rider to leave headroom, without pitching toward them.
+    const ground = full ? (a.ground + b.ground) * 0.5 : f.ground
+    const rise = (full ? Math.max(a.y, b.y) : f.y) - ground
+    const ref = ground + mix(followLift(rise, 5), rise, over)
     const slope = c.heading(s)
     const close = full ? smooth(Math.abs(a.s - b.s), 1, 6) : 0
     const vista = full && !low ? model.panorama * (1 - over) : 0
-    const distance =
-      (full ? 7.55 : 6.55) + 2.5 * close + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9 + 5.6 * vista
+    const pullback = 2.5 * close + 5.6 * vista
+    const distance = (full ? 7.55 : 6.55) + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9 + pullback * over
     const behind = s - distance
     const cx = mid - distance * slope + over * (ice ? 2.2 : low ? 3.6 : 6.5)
+    const eyeHeight = 3.1 + distance * 0.072
     const eye = Math.max(
       floor(behind, cx) - model.originY + 1.61,
-      ref + 3.1 + 0.83 * vista + distance * 0.072 + over * (ice ? 5.4 : 4.4)
+      ref + eyeHeight + 0.83 * vista + over * (ice ? 5.4 : 4.4)
     )
     cam.position.set(cx, eye, model.origin - behind)
     const down = full ? (a.y + b.y) * 0.5 : f.y
     // Keep the horizon and both silhouettes in frame as the ground falls away.
     gaze.set(
       mix(mid + slope * 10, c.center(s + 10) + offset, 0.68),
-      down + 0.04 + 0.78 * vista - (ice ? 8.1 : 5.48) * over + (low ? 0 : 1.1 * model.meteorShower),
+      0.04 + mix(eye - eyeHeight, down - (ice ? 8.1 : 5.48), over) + (low ? 0 : 1.1 * model.meteorShower),
       model.origin - s - 10 + 8.2 * over
     )
     if (ice && d > 0 && d < 126) {
@@ -224,7 +227,7 @@ export function zenMode(
     )
     gaze.y += (low ? 0.55 : 1.26) * mountain
     cam.aspect = aspect
-    cam.fov = 56 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : energy * 3.4 + 3.2 * f.pose.tuck + 3.6 * over)
+    cam.fov = 59 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : 3.6 * over)
     const opening = model.firstView
     if (opening > 0) {
       const pull = low ? 1 : smooth(model.morningTime, 0, 11)
@@ -242,8 +245,15 @@ export function zenMode(
       cam.fov = mix(cam.fov, lens, opening)
     }
     cam.lookAt(gaze)
+    // Pull back along the lens axis, keeping the skyline and the slope
+    // at the same angle as we enter or leave the idle view.
+    cam.translateZ(pullback * (1 - over) * (1 - opening))
     if (!low) cam.rotateZ(-0.032 * f.pose.lean)
     if (full) fit(cam, blue, orange, frameTime, 1)
+    cam.position.y = Math.max(
+      cam.position.y,
+      floor(model.origin - cam.position.z, cam.position.x) - model.originY + 1.61
+    )
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     world.sky.position.copy(cam.position)

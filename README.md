@@ -161,7 +161,7 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
-- [独立美术复查](QA-art-review.md) 记录雪山、车站和下坡的对照图、694 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
+- [独立美术复查](QA-art-review.md) 记录雪山、车站、起跳和落地的对照图、829 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
 - [山脚日出验收](QA-sunrise.md) 记录光线时序、出发和拍照、缆车至篝火的检查结果。
 - [V7.0 产品需求](PRD-v7.0.md) 与 [验收记录](QA-v7.0.md) 说明竞速走线、五幕合作、老友互动和冬夜观景。
 - [V6.2 实施规格与交付记录](PRD-v6.2.md) 记录五座断崖、冬夜冰瀑和新旧雪迹的复测结果。

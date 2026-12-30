@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { mix, smooth } from './course.ts'
 import { noise, vignette } from './paint.ts'
+import { followLift } from './fieldView.ts'
 import { firstSun, fullSun } from './zenCourse.ts'
-import { groundY, summitVisibility, trackSlopeX } from './starlightCourse.ts'
+import { baseHeight, groundY, starlightCliffs, summitVisibility, trackSlopeX } from './starlightCourse.ts'
 
 // Re-light one painting in world space. Bright ice catches a low sun first,
 // the deep blue rock and the lee face stay cold as the light moves down.
@@ -199,9 +200,8 @@ export function summitView(painting: T.Texture) {
         // the lake below the horn and leave the upper right for controls.
         const wide = smooth(view.aspect, 0.89, 1.57)
         const portrait = 1 - smooth(view.aspect, 0.43, 0.99)
-        const bend = smooth(s, 12, 28) * (1 - smooth(s, 45, 80))
         const half = 1 - wide - portrait
-        const elevation = 0.19 - 0.00085 * s - portrait * (0.039 + 0.163 * bend) - 0.08 * half
+        const elevation = 0.061 * wide - 0.024 * portrait + 0.016 * half
         const centre = 0.269 * portrait + 0.049 * half + 0.472 * wide
         const scale = 0.501 * portrait + 0.593 * half + 0.755 * wide
         sky.place(view, centre, elevation, scale)
@@ -215,9 +215,23 @@ export function summitView(painting: T.Texture) {
 // convex roll too, or the crest will hide both pairs of bindings.
 export function crestCamera(s: number, x: number, y: number, aspect: number) {
   const portrait = 1 - smooth(aspect, 0.43, 0.99)
-  const back = 8.64 + portrait * 5.4
-  const eyeX = x - back * trackSlopeX(s)
-  const eyeY = groundY(s - back, eyeX) + 1.69 + portrait * (1.55 + 3.5 * smooth(s, 14, 28))
-  const pitch = Math.atan2(eyeY - y, back) - 0.357 - 0.049 * smooth(s, 17, 29)
-  return { back, eyeX, eyeY, aimY: eyeY - Math.tan(pitch) * (back + 12) }
+  const { s: lip, span } = starlightCliffs[0]
+  const approach = smooth(s, 51, lip)
+  const back = 8.64 + portrait * 4.5 + (1.56 - 1.12 * portrait) * approach
+  const heading = trackSlopeX(s)
+  const eyeX = x - back * heading
+  const hump = smooth(s, 14, 27) * (1 - smooth(s, 27, 44))
+  const bank = groundY(s - back, eyeX) + 1.69 + portrait * (0.9 + 3 * hump)
+  // Glide on a chord above the cliff, not along its vertical wall.
+  const landing = lip + span + 4
+  let ground = groundY(s, x)
+  if (s >= lip && s <= landing) {
+    const chord = mix(baseHeight(lip), baseHeight(landing), (s - lip) / (landing - lip))
+    ground = Math.max(ground, chord)
+  }
+  const lift = followLift(Math.max(0, y - ground), 8)
+  const eyeY = Math.max(bank, ground + back * (0.948 + 0.101 * portrait) + lift)
+  // Only the shape of the run and the framing set the viewing direction.
+  const pitch = 0.382 + 0.068 * smooth(s, 8, 37) * (1 - smooth(s, 41, 75)) + 0.12 * portrait
+  return { back, eyeX, eyeY, pitch, heading: heading * 0.54 }
 }
