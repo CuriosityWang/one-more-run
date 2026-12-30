@@ -313,7 +313,13 @@ function closeLoading() {
 function choosePartner() {
   if (transition || buffering) return
   partner.showModal()
+  music.play('partners')
   el('solo-select').focus({ preventScroll: true })
+}
+function cancelField() {
+  partner.close()
+  closeLoading()
+  music.play('cover')
 }
 function enterField(solo: boolean, tape?: GhostTape) {
   if (transition || paused || field || buffering) return
@@ -325,7 +331,7 @@ function enterField(solo: boolean, tape?: GhostTape) {
   buffering = true
   screen.hidden = text.hidden = false
   retry.hidden = true
-  el('cancel-field').onclick = closeLoading
+  el('cancel-field').onclick = cancelField
   const request = Symbol()
   fieldCode ??= import('./snowfield').catch((error) => {
     fieldCode = undefined
@@ -391,7 +397,7 @@ function startField(leg: Leg) {
         .setAttribute('aria-label', who + '俯身')
       showMode('race', 'meadow')
       music.stopSpeech()
-      music.enterField(leg.kind === 'starlight' ? 'return' : leg.section === 0 ? 'dawn' : 'zen')
+      music.enterField(leg.kind === 'starlight' ? 'downhill' : leg.section === 0 ? 'dawn' : 'zen')
       drawField()
     },
     'sunset',
@@ -1309,7 +1315,8 @@ function boot() {
   }
   el('coop-home').onclick = () => leaveField(true)
   el('starlight').onclick = choosePartner
-  el('partner-back').onclick = () => partner.close()
+  partner.oncancel = cancelField
+  el('partner-back').onclick = cancelField
   el('split-select').onclick = () => enterField(false)
   el('solo-select').onclick = () => enterField(true)
   el('toggle-solo').onclick = changePartner
@@ -1427,7 +1434,7 @@ function boot() {
     const k = e.code
     if (partner.open) return
     if (pendingField) {
-      if (k === 'Escape' || (k === 'KeyG' && !e.repeat)) closeLoading()
+      if (k === 'Escape' || (k === 'KeyG' && !e.repeat)) cancelField()
       return
     }
     if (!coopFinish.hidden && !paused) {

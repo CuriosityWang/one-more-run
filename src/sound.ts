@@ -6,9 +6,13 @@ import { gripFrames as g } from './grip'
 import { timing } from './story'
 import { vocals, type Vocal } from './voices'
 import { funeral } from './funeral'
+import { snowSong } from './snowSong'
+
+const snowInstruments = ['nylon', 'flute'] as const
+type SnowCue = 'partners' | 'zen' | 'downhill'
 type Cue =
   | 'cover'
-  | 'zen'
+  | SnowCue
   | 'dawn'
   | 'lift'
   | 'slope'
@@ -83,7 +87,17 @@ const coda = [
   [5.35, 62, 0.107]
 ]
 type Part = 'felt' | 'bow' | 'tine'
-type Instrument = 'piano' | 'soft' | 'cello' | 'bow' | 'pluck' | 'horn' | 'spic' | 'bass' | 'trem'
+type Instrument =
+  | 'piano'
+  | 'soft'
+  | 'cello'
+  | 'bow'
+  | 'pluck'
+  | 'horn'
+  | 'spic'
+  | 'bass'
+  | 'trem'
+  | (typeof snowInstruments)[number]
 export class Score {
   enabled = true
   private ac?: AudioContext
@@ -93,6 +107,8 @@ export class Score {
   private speaking?: AudioBufferSourceNode
   private fieldSources?: Set<AudioScheduledSourceNode>
   private song!: GainNode
+  private acoustic!: GainNode
+  private duetReady = false
   private hall!: ConvolverNode
   private noise!: AudioBuffer
   private air!: GainNode
@@ -128,13 +144,10 @@ export class Score {
   }
   prepareField() {
     const sounds = [
-      'piano',
-      'soft',
+      ...snowInstruments,
       'pluck',
       'bow',
-      'horn',
       'bass',
-      'cello',
       'ski_air',
       'ski_landing',
       'snow_fan',
@@ -147,7 +160,7 @@ export class Score {
     if (!this.enabled) return this.preload(...sounds)
     return this.load(sounds)
   }
-  private load(families: string[]) {
+  private load(families: readonly string[]) {
     const tasks: Promise<void>[] = []
     for (const [path, url] of Object.entries(files)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4)
@@ -327,7 +340,12 @@ export class Score {
       }
     }
     const sustained =
-      part === 'cello' || part === 'bow' || part === 'bass' || part === 'horn' || part === 'trem'
+      part === 'cello' ||
+      part === 'bow' ||
+      part === 'bass' ||
+      part === 'horn' ||
+      part === 'trem' ||
+      part === 'flute'
     if (recorded) {
       s.buffer = recorded
       s.playbackRate.value = 2 ** (closest / 12)
@@ -344,8 +362,12 @@ export class Score {
     }
     p.pan.value = pan
     s.connect(v).connect(p)
-    p.connect(sustained ? this.ensemble : this.song)
-    p.connect(this.hall)
+    if (this.cue === 'cover' || part === 'nylon' || part === 'flute') {
+      p.connect(this.acoustic)
+    } else {
+      p.connect(sustained ? this.ensemble : this.song)
+      p.connect(this.hall)
+    }
     s.start(start)
     if (length) s.stop(start + length + 0.01)
   }
@@ -512,8 +534,27 @@ export class Score {
     this.song.gain.setTargetAtTime(
       rest || lift ? 0 : next === 'victory' ? 0.97 : 1.22,
       t,
-      lift ? 0.95 : white ? 0.012 : 0.06
+      lift ? 0.95 : next === 'dawn' ? 0.15 : white ? 0.012 : 0.06
     )
+    // Fade the previous instruments before both the dry output and the reverb
+    // send. A quick back / re-open must not bring the old notes back up.
+    if (next === 'cover' || next === 'partners' || next === 'zen' || next === 'downhill') {
+      this.acoustic?.gain.setTargetAtTime(0, t, 0.047)
+      this.acoustic = this.ac.createGain()
+      this.acoustic.connect(this.song)
+      this.acoustic.connect(this.hall)
+    }
+    if (next === 'partners') {
+      // On a cold connection don't play the first guitar chord on the
+      // synthesized piano. Loading can finish after the dialog has closed.
+      this.next = t + 0.13
+      void this.load(snowInstruments).then(
+        () => {
+          this.duetReady = true
+        },
+        (error) => console.error('雪原音乐加载或解码失败', error)
+      )
+    }
     if (next === 'return') this.next = t + 0.75
     this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
     this.snowContact.gain.setValueAtTime(1, t)
@@ -703,9 +744,8 @@ export class Score {
       this.sound('snow_glove', counter ? 0.44 : 0.79, 1, 0.2, 0, undefined, to)
     else this.scrape(530, 0.48, 0.77, 0.37, to)
   }
-  // Music and the two continuous wind/edge layers are shared with the
-  // race. Only cut short, locally scheduled effects when leaving the park.
-  enterField(cue: 'dawn' | 'zen' | 'return') {
+  // Wind and edges run continuously. Cut the local effects when leaving the park.
+  enterField(cue: 'dawn' | 'zen' | 'downhill') {
     this.fieldSources = new Set()
     this.play(cue)
   }
@@ -1211,8 +1251,12 @@ export class Score {
   }
   tick(run?: Run, silenceTime = 0, listener?: Skier) {
     if (!this.live || this.paused) return
+    // The first gesture can open the partner dialog. Don't queue a cover
+    // chord on a frozen clock before the browser grants audio playback.
+    if (this.cue === 'cover' && this.ac!.state === 'suspended') return
     const t = this.ac!.currentTime,
       age = t - this.started
+    if (this.cue === 'partners' && !this.duetReady) return
     if (this.cue === 'dawn') {
       // Leave the clearing quiet until the first push on the skis.
       const wind = Math.sin(age * 0.58) + 0.48 * Math.sin(age * 1.07)
@@ -1225,10 +1269,9 @@ export class Score {
       this.rumble.frequency.setTargetAtTime(350 + 125 * Math.sin(age * 0.78), t, 0.65)
       return
     }
-    if (this.cue === 'zen') {
-      if (run) this.winterSong(run, t)
-      return
-    }
+    // Transitions have no active skier. Wait for the first frame on snow.
+    if (!run && (this.cue === 'zen' || this.cue === 'downhill')) return
+    if (this.cue === 'zen' && run) this.winterWind(run, t)
     if (this.cue === 'hush') {
       const next = coda[this.beat]
       if (next && silenceTime >= timing.coda + next[0]) {
@@ -1240,12 +1283,13 @@ export class Score {
     }
     if (this.cue === 'burst' || this.cue === 'white' || this.cue === 'stunned' || this.cue === 'vision')
       return
-    if (run) {
+    if (run && this.cue !== 'zen') {
       // On a received trail the guest wears orange. The edges must go
       // quiet on their own takeoff, not the sender's recorded jump.
       const me = listener ?? run.blue
       const other = me === run.blue ? run.orange : run.blue
-      if (this.fieldSources) this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(me.speed, 0.6, 7), t, 0.38)
+      if (this.cue === 'downhill')
+        this.song.gain.setTargetAtTime(0.52 + 0.7 * smooth(me.speed, 0.6, 7), t, 0.38)
       const force = clamp(me.speed / 25, 0, 1.23),
         lean = Math.abs(me.lean)
       const touch = run.tension + run.brace * 0.95
@@ -1342,6 +1386,11 @@ export class Score {
     const delay = Math.max(0, this.next - t)
     let step: number
     switch (this.cue) {
+      case 'partners':
+      case 'zen':
+      case 'downhill':
+        step = this.duet(this.cue, delay, run, listener)
+        break
       case 'snow':
         step = this.elegy(delay)
         break
@@ -1360,12 +1409,9 @@ export class Score {
     this.next = Math.max(this.next, t - 0.055) + step
   }
 
-  // The question in the original coda opens each verse. There is space
-  // between the single piano notes for a reply from the blades.
-  private winterSong(run: Run, t: number) {
+  private winterWind(run: Run, t: number) {
     const f = run.blue
     const effort = clamp(0.66 * f.tuck + 0.33 * Math.abs(f.lean) + 0.31 * smooth(f.lift, 1, 6), 0, 1)
-    const swell = effort * (0.42 + (0.58 * run.flow.level) / 3)
     this.air.gain.setTargetAtTime(0.032 + effort * 0.089, t, 0.3)
     this.sides.pan.setTargetAtTime(-0.23 * f.lean, t, 0.16)
     this.rumble.frequency.setTargetAtTime(216 + 414 * effort, t, 0.24)
@@ -1373,34 +1419,43 @@ export class Score {
     this.carve.gain.setTargetAtTime(0.024 + 0.043 * effort + 0.021 * run.ice, t, 0.066)
     this.edge.frequency.setTargetAtTime(762 + effort * 920 + run.ice * 740, t, 0.12)
     this.song.gain.setTargetAtTime(0.94, t, 0.36)
-    this.ensemble.gain.setTargetAtTime(swell, t, 0.65)
-    if (t + 0.055 < this.next) return
-    const i = this.beat % 8,
-      bar = Math.floor(this.beat / 8)
-    const [root, fifth, third, a, b, c] = theme[bar % theme.length]
-    const delay = Math.max(0, this.next - t)
-    const interval = 0.55 + 0.039 * Math.sin(bar * 0.43) - 0.066 * swell
-    if (i % 2 === 0) {
-      const lead = bar % 4 === 0 ? coda[i / 2][1] : [a, b, c, third + 12][i / 2]
-      this.note(
-        lead,
-        i === 0 ? 0.24 : 0.17,
-        delay,
-        bar % 3 === 0 ? 'soft' : 'piano',
-        i === 0 ? -0.21 : 0.17,
-        interval * 3.86
-      )
+  }
+
+  private duet(cue: SnowCue, delay: number, run?: Run, listener = run?.blue) {
+    const menu = cue === 'partners'
+    const downhill = cue === 'downhill'
+    const pulse = this.beat % 8
+    const bar = Math.floor(this.beat / 8) + (menu ? 0 : downhill ? 12 : 4)
+    const [bass, middle, top, breaths] = snowSong[bar % snowSong.length]
+    const speed = listener?.speed ?? 0
+    const glide = smooth(speed, 1, 12)
+    const fast = smooth(speed, 16, 29)
+    const together = run ? run.closeness * (1 - smooth(Math.abs(run.blue.x - run.orange.x), 4, 11)) : 0
+    const step = (menu ? 0.37 : downhill ? 0.29 : 0.39) - 0.043 * fast
+    const drive = menu ? 0.88 : 0.54 + 0.46 * glide
+    const answer = bar % 2 === 1
+    // Thumb on the downbeat, two fingers slightly apart on the offbeat.
+    if (pulse === 0) this.note(bass, 0.21 * drive, delay, 'nylon', -0.18, step * 4.9)
+    if (menu && pulse === 0 && !answer) this.note(top, 0.147, delay + 0.033, 'nylon', -0.12, step * 3.6)
+    if (pulse === 2 || (glide && pulse === 5)) {
+      this.note(middle, 0.145 * drive, delay, 'nylon', -0.28, step * 2.6)
+      this.note(top, 0.135 * drive, delay + 0.026, 'nylon', -0.15, step * 2.4)
     }
-    // The hall has its own send. Stop feeding it sustained notes on a
-    // relaxed glide so their tails also drop out behind the piano.
-    if (swell > 0.04 && (i === 0 || i === 4))
-      this.note(i ? fifth : root, 0.23 * smooth(swell, 0, 0.22), delay, 'cello', -0.29, interval * 4.5)
-    if (swell > 0.18 && (i === 1 || i === 5 || (i === 7 && run.flow.tier >= 2)))
-      this.note((i === 1 ? fifth : third) + 24, 0.14 * swell, delay + 0.04, 'pluck', 0.43)
-    if (swell > 0.18 && run.flow.tier >= 2 && i === 3)
-      this.note(a, 0.13, delay + 0.1, 'bow', 0.39, interval * 4.3)
-    this.next = Math.max(this.next, t - 0.055) + interval * (i === 7 ? 1.36 : 1)
-    this.beat++
+    if (pulse === 4 && glide) this.note(bass + 7, 0.14 * glide, delay, 'nylon', -0.17, step * 2.5)
+    if (pulse === 7 && (menu || glide) && (!answer || !breaths.length))
+      this.note(top, 0.105 * drive, delay, 'nylon', -0.21, step * 1.6)
+    if (glide && (downhill || fast > 0.45)) {
+      if (pulse === 1 && !answer) this.note(middle, 0.09 * glide, delay, 'nylon', -0.09, step * 1.42)
+      if (pulse === 6 && answer && !breaths.some(([at]) => at >= 6))
+        this.note(middle + 12, 0.078 * glide, delay + 0.018, 'nylon', -0.06, step * 1.6)
+    }
+    // The other skier answers from the right. Stop to leave just the guitar.
+    for (const [at, pitch, span] of breaths) {
+      if (at !== pulse || (!menu && !glide)) continue
+      const level = menu ? 0.155 : (0.125 + 0.078 * together) * glide
+      this.note(pitch, level, delay + 0.012, 'flute', 0.23, step * span)
+    }
+    return step
   }
 
   private gliding(tier: number, delay: number, pulse: number, third: number, fifth: number, beat: number) {

@@ -27,6 +27,8 @@
 
 从封面或老友相册点「一起滑雪」。独自玩选「和小满滑」，同机双人选「和朋友滑」。两个人会先站在同一片薄冰上，一起等天亮。
 
+选同伴时会听到《晴雪同行》的前奏。山脚只留风声，出发后木笛和吉他才重新响起。两个人靠近，笛声更清楚。停下看风景，吉他偶尔拨几下。上山后再滑下来，节奏就轻快了。
+
 | 山脚等日出 | 从山巅滑向湖谷 |
 | --- | --- |
 | ![两人在冰面上等晨光照到右侧的雪峰](preview/sunrise/morning.jpg) | ![两人从雪松之间滑向湖边小镇](preview/sunrise/launch.jpg) |
@@ -207,7 +209,7 @@ npm run dev
 | [grip.ts](src/grip.ts)、[handle.ts](src/handle.ts) | 按录像节奏切镜，铜把手和黑手套随动作联动 |
 | [ribbon.ts](src/ribbon.ts) | 车队和追逐场景共用的金色绸带，固定绳结、垂落和迎风展开 |
 | [voices.ts](src/voices.ts) | 39 条英文对白和 4 声腾空欢呼的音频文件、起点和时长 |
-| [sound.ts](src/sound.ts) | 依动作切换四幕编曲，以及喘息、心跳、混响和终局静音 |
+| [sound.ts](src/sound.ts)、[snowSong.ts](src/snowSong.ts) | 主线配乐、雪原二重奏、动作音效、混响和终局静音 |
 | [journey.test.mjs](tests/journey.test.mjs) | 比赛规则、两种转向方式、两条分支、不同刷新率的冲线差和故事时序 |
 
 小满回头时，留意他哪边的肩膀沉了下去。少年赛第一次落地后，他会扭头、沉肩、横扫板尾，往你身上扬雪。青年赛可以换边躲开，也可以在他出手前超过他，贴近后朝他压弯，把雪扬回去。只有回敬成功，阿川才会说「想得美！」。暮松镇小满在灯下踉跄，阿川超过后会自动回头看一眼，转向和俯身仍由你控制。
@@ -242,6 +244,6 @@ npm run dev
 
 ## 素材
 
-灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 38 张 WebP 和 71 个 MP3。新增表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
+灵感来自[同名短片](https://www.bilibili.com/video/BV1ogUxz3Eoi/)。没有嵌入参考短片的画面和音轨。游戏插画由内置 ImageGen 绘制。本版包含 38 张 WebP 和 77 个 MP3。新增表情和动作帧见 [美术记录](originals/prompts.md)。英文配音、腾空欢呼、Sound 动作音效、笑声、呼吸和乐器采样来源见 [声音记录](originals/audio.md)。
 
 Three.js 使用 MIT 许可。毛笔标题为 Ma Shan Zheng，正文、年代落款和拱门横幅共用 Noto Serif SC 可变字重子集。字体授权见 [OFL-Brush](originals/OFL-Brush.txt) 和 [OFL-Serif](originals/OFL-Serif.txt)。保留 TTF 子集，构建时使用压缩好的 WOFF2。新增台词后用安装了 `fonttools[woff]` 的 Python 执行 `python3 tools/update-fonts.py /path/to/NotoSerifSC.ttf`，传入完整可变字体。用 `python3 tools/update-fonts.py --check` 校验字形。正常构建只需 Node。

@@ -347,7 +347,7 @@ function buildReadme(artFiles, audioFiles) {
 │   └── three.min.js    # 完整 Three.js + RoundedBoxGeometry（686 KB，已挂到 window.THREE）
 └── assets/
     ├── art/            # ${artFiles.length} 张 WebP 美术素材（不含字体文件）
-    └── audio/          # ${audioFiles.length} 个 MP3 采样（48 个乐器采样 + 18 个动作和非语言人声采样 + 5 个英文配音和欢呼文件）
+    └── audio/          # ${audioFiles.length} 个 MP3 采样（54 个乐器采样 + 18 个动作和非语言人声采样 + 5 个英文配音和欢呼文件）
 \`\`\`
 
 ---
@@ -421,7 +421,8 @@ function buildReadme(artFiles, audioFiles) {
 - 保留中文字幕，英文配音含 39 条对白和 4 声腾空欢呼。首跳落地后小满回头扬雪。青年赛躲开时只有扫空声，回敬成功才出现「想得美！」和阿川的笑声。
 - **10 个 Sound 动作音效**。snow_edge、snow_fan、snow_glove 用于扬雪，ski_air、ski_landing 用于飞跃和触地，hitch_jolt、hitch_pin 用于脱钩，brass_grab、wood_flex1、wood_flex2 用于抓握。
 - **8 个关键事件/人声采样**：\`breath.mp3\`（抓握时的喘息）、\`snap_rope.mp3\`（断绳/脱手）、\`creak_grip.mp3\`（抓握木头咯吱）、\`crowd_gasp.mp3\`（葬礼人群惊呼）、\`laugh_kid.mp3\`（少年大笑）、\`laugh_tease.mp3\`（挑衅笑）、\`laugh_warm.mp3\`（老友爽朗笑）、\`sob_quiet.mp3\`（留存采样，新版结尾不与老人声线重叠）。
-- **48 个真实乐器采样（VSCO 2 CE，CC0）**：\`piano37~93\`（14）、\`soft53~77\`（5）、\`cello36~64\`（5）、\`bow55~83\`（5）、\`pluck55~83\`（5）、低音提琴（3）、大提琴短弓（4）和颤弓（3）、圆号（3）、定音鼓（1）。由 \`Score\` 引擎按 MIDI 音高实时变调编排；若任一采样加载失败会自动回退到内置 Web Audio 合成音，不会阻塞游戏。
+- **6 个雪原乐器采样**。OpenAI Sound 生成了尼龙弦吉他 \`nylon50/57/64\` 和木笛 \`flute62/69/76\`。选同伴、缓坡、下坡分别从《晴雪同行》的前奏、主段和副段进入，主线最后一关单独使用 \`return\`。
+- **48 个真实乐器采样（VSCO 2 CE，CC0）**：\`piano37~93\`（14）、\`soft53~77\`（5）、\`cello36~64\`（5）、\`bow55~83\`（5）、\`pluck55~83\`（5）、低音提琴（3）、大提琴短弓（4）和颤弓（3）、圆号（3）、定音鼓（1）。由 \`Score\` 引擎按 MIDI 音高实时变调编排。开启声音进入雪原时会等待所需采样解码，加载失败可原地重试。
 
 ---
 
