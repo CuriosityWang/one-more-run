@@ -379,7 +379,7 @@ function buildReadme(artFiles, audioFiles) {
 | \`cover.webp\` | \`cover\` | 标题封面（左侧留白供标题排版） |
 | \`alps.webp\` | \`alps\` | 3D 雪山全景天空球贴图 |
 | \`spruce.webp\` | \`spruce\` | 3D 手绘雪松三联透明图集 |
-| \`sunrise.webp\` | \`sunrise\` | 山脚和上山途中共用的雪峰与冰川，保留天空透明通道 |
+| \`sunrise.webp\` | \`sunrise\` | 山脚、缆车和山巅下坡共用的手绘雪峰与湖谷，保留原构图，太阳由游戏绘制 |
 | \`promise.webp\` | \`promise\` | 第 1 关（11 岁）终点：小满不服气竖食指 |
 | \`promise_pout.webp\` | \`promise_pout\` | 小满压眉鼓腮，阿川忍笑 |
 | \`youth_ready.webp\` | \`youth_ready\` | 小满握杖准备开口 |

@@ -48,6 +48,9 @@
   const routes={morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏',duet:'同机双人',land:'横屏伴滑',small:'小屏双人'}
   const steps={dawn:'山脚',trail:'雪道',lift:'缆车',down:'下坡'}
   const topics=[
+    ['morning-dawn-0.5','破晓前'],['morning-dawn-5','第一束光'],['morning-dawn-10','日照金山'],
+    ['morning-dawn-12.5','举杖指山'],['phone-dawn-35','竖屏晨山'],['morning-trail-67','林间雪谷'],['morning-lift-13.4','山巅远眺'],
+    ['morning-down-15','雪巅出发'],['split-down-43','双人分屏'],['morning-down-92','第一跃'],
     ['morning-down-255','屋顶教学'],['duet-down-610','星门'],['phone-down-1005','列车分工'],
     ['split-down-1394','穿环引导'],['duet-down-1599','极光亮起'],['morning-down-1946','击掌留影'],
     ['fast-trail-362','主峰与近山'],['morning-trail-50','远处白块'],['fast-trail-490','回转轮'],
@@ -79,7 +82,7 @@
     const id=location.hash.slice(1)
     const i=entries.indexOf(id)
     if(i<0){
-      const start=['duet-down-1599','fast-trail-362'].find(key=>data.frames[key])
+      const start=['morning-down-15','duet-down-1599','fast-trail-362'].find(key=>data.frames[key])
       location.replace('#'+(start||entries[0]))
       return
     }

@@ -6,8 +6,7 @@ import { baseHeight, courseLength, trackCenter, trainCrossing } from './starligh
 // Summit station, lateral offset, relief above the piste and length of
 // the descending spur. A low spur can pass in front of a much taller horn.
 const summits = [
-  [136, -66, 69, 66],
-  [206, 102, 126, 109],
+  [206, 116, 113, 96],
   [298, -107, 185, 149],
   [345, -58, 79, 98],
   [379, 80, 142, 115],
@@ -135,7 +134,11 @@ export function alpineRange(night: { value: number }) {
         float frost=smoothstep(.32,.51,n.y*.52+h*.41+fleck);
         vec3 rock=mix(vec3(.15,.23,.38),vec3(.43,.56,.7),light);
         vec3 snow=mix(vec3(.54,.69,.88),mix(vec3(1.04,.94,.84),vec3(.65,1.,1.),night),light);
+        float shoulder=1.-smoothstep(154.,412.,-v.z);
+        vec3 slate=mix(vec3(.332,.406,.621),vec3(.578,.659,.839),light);
+        vec3 drift=mix(vec3(.654,.716,.934),vec3(1.,.915,.824),light);
         vec3 c=mix(rock,snow,frost)+fleck*.47;
+        c=mix(c,mix(slate,drift,.39+.61*frost)+.45*fleck,shoulder);
         vec3 mist=mix(vec3(.797,.84,.95),vec3(.36,.53,.76),night);
         float air=.38*smoothstep(50.,635.,d)+.29*smoothstep(660.,1600.,d);
         c=mix(c,mist,air);

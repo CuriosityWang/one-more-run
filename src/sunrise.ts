@@ -1,13 +1,17 @@
 import * as T from 'three'
-import { mix, smooth } from './course'
-import { noise } from './paint'
-import { firstSun, fullSun } from './zenCourse'
+import { mix, smooth } from './course.ts'
+import { noise, vignette } from './paint.ts'
+import { firstSun, fullSun } from './zenCourse.ts'
+import { groundY, summitVisibility, trackSlopeX } from './starlightCourse.ts'
 
 // Re-light one painting in world space. Bright ice catches a low sun first,
 // the deep blue rock and the lee face stay cold as the light moves down.
-export function sunrise(scene: T.Object3D, painting: T.Texture) {
+export function sunrise(scene: T.Object3D, painting: T.Texture, target?: T.WebGLRenderTarget) {
+  if (target) target.depthTexture = new T.DepthTexture(1, 1)
   const u = {
     mountain: { value: painting },
+    depth: { value: target?.depthTexture },
+    unproject: { value: new T.Matrix4() },
     time: { value: 0 },
     rise: { value: 0 },
     day: { value: 0 },
@@ -18,15 +22,17 @@ export function sunrise(scene: T.Object3D, painting: T.Texture) {
     elevation: { value: 0.34 }
   }
   const sky = new T.Mesh(
-    new T.SphereGeometry(855, 40, 22),
+    target ? new T.PlaneGeometry(2, 2) : new T.SphereGeometry(855, 40, 22),
     new T.ShaderMaterial({
       uniforms: u,
-      side: T.BackSide,
+      defines: target ? { DOWNHILL: 1 } : {},
+      side: target ? T.FrontSide : T.BackSide,
+      depthTest: !target,
       depthWrite: false,
       transparent: true,
       // Leave the sky's alpha clear for the post pass. Only the skiers,
       // trees and piste need the valley's cold blue shadow.
-      blending: T.CustomBlending,
+      blending: target ? T.NormalBlending : T.CustomBlending,
       blendSrc: T.SrcAlphaFactor,
       blendDst: T.OneMinusSrcAlphaFactor,
       blendSrcAlpha: T.ZeroFactor,
@@ -39,115 +45,179 @@ export function sunrise(scene: T.Object3D, painting: T.Texture) {
       fragmentShader: `
     varying vec3 dir;
     uniform sampler2D mountain;
+    #ifdef DOWNHILL
+      uniform mat4 unproject;
+      uniform sampler2D depth;
+    #endif
     uniform float time, rise, day, morning, visible, centre, span, elevation;
     ${noise}
-    float vapour(vec2 q) {
-      return .53*brush(q) + .26*brush(q*2.14+15.) + .14*brush(q*4.89) + .07*brush(q*10.6);
+    // The peak is at (1466,129) on the 2172 x 724 panorama. Coordinates
+    // are in the landscape, so the reflected view has the same sunrise.
+    const vec2 horn=vec2(.675,.822);
+
+    vec3 firstLight(vec3 paint,vec2 uv,float sky){
+      float light=dot(paint,vec3(.29,.58,.13));
+      // The snowfields facing left were painted in peach. The reverse
+      // slopes, snow gullies and deep cuts in the rock stay ultramarine.
+      float ice=smoothstep(.44,.97,paint.r);
+      float face=smoothstep(-.175,.102,paint.r-paint.b)*ice;
+      float rib=brush(uv*vec2(89.,23.))-.5;
+      float shelf=horn.y-uv.y;
+      shelf+=smoothstep(.012,.19,shelf)*(.067*(.5-face)+.039*rib+.017*sin(uv.x*86.));
+      float gold=1.-smoothstep(rise-.032,rise+.012,shelf);
+      float crest=(1.-sky)*smoothstep(.33,.56,uv.y);
+      vec3 cold=vec3(.032,.065,.173)+vec3(.30,.367,.466)*light;
+      cold=mix(cold,paint*vec3(.875,.897,.957)+vec3(.011,.027,.046),morning);
+      vec3 fire=paint*mix(vec3(1.17,.715,.312),vec3(1.05,.938,.786),morning);
+      fire+=vec3(.048,.018,.005)+vec3(.024,.041,.071)*rib;
+      vec3 snow=mix(cold,fire,gold*crest*face);
+      snow+=vec3(.048,.019,.006)*gold*crest*ice;
+      vec3 night=vec3(.015,.039,.121)+light*vec3(.285,.318,.43);
+      float east=1.-smoothstep(.26,.85,uv.x);
+      float dawn=(1.-smoothstep(.54,.91,uv.y))*(.45+.55*east);
+      vec3 atmosphere=mix(night,paint*vec3(.92,.913,.929),morning);
+      atmosphere+=vec3(.119,.05,.012)*dawn*morning;
+      return mix(mix(snow,atmosphere,sky),paint,day);
     }
-    vec3 skyLight(vec2 p) {
-      float high = smoothstep(.03, .59, p.y);
-      vec3 night=mix(vec3(.41,.493,.65), vec3(.012,.045,.158), high);
-      vec3 dawn=mix(vec3(.995,.764,.636), vec3(.208,.438,.687), high);
-      vec3 blue=mix(vec3(.78,.88,.957), vec3(.016,.397,.785), high);
-      // The rising sun is off camera to the left. The warm end of the
-      // horizon and the light on the ridges share this direction.
-      float east=1.-smoothstep(-.86,.62,p.x);
-      dawn+=vec3(.102,.056,.017)*(east-.47)*(1.-high);
-      vec3 c=mix(mix(night,dawn,morning),blue,day);
-      vec2 grid=p*66.;
+
+    void main(){
+      #ifdef DOWNHILL
+      // Reconstruct a ray through this particular lens, including camera
+      // roll and split-screen aspect, from the game's existing depth buffer.
+      float z=texture2D(depth,dir.xy*.5+.5).r;
+      vec4 at=unproject*vec4(dir.xy,2.*z-1.,1.);
+      float r=length(at.xyz)/at.w;
+      float mist=smoothstep(43.,131.,r);
+      if (mist<=.001) discard;
+      vec3 ray=normalize(at.xyz);
+      #else
+      vec3 ray=normalize(dir);
+      #endif
+      float bearing=mod(atan(ray.x,-ray.z)-centre+3.141593,6.283186)-3.141593;
+      vec2 p=vec2(bearing,asin(ray.y)-elevation);
+      vec2 uv=horn+p/vec2(3.*span,span);
+      // Extend the low outlying ranges behind wide and turning views.
+      float wing=smoothstep(.36,.53,abs(uv.x-.5));
+      vec2 sampleAt=vec2(1.-abs(mod(uv.x,2.)-1.),uv.y+.067*wing);
+      vec3 paint=texture2D(mountain,sampleAt).rgb;
+      float high=smoothstep(.93,1.015,sampleAt.y);
+      vec3 clear=mix(vec3(.228,.482,.86),vec3(.094,.315,.667),smoothstep(1.,1.38,sampleAt.y));
+      paint=mix(paint,clear,high);
+      #ifdef DOWNHILL
+      vec3 c=paint;
+      #else
+      float ridge=max(.552,.822-1.79*abs(sampleAt.x-.675));
+      ridge=max(ridge,.68-1.15*abs(sampleAt.x-.84));
+      float sky=smoothstep(ridge-.019,ridge+.058,sampleAt.y);
+      vec3 c=firstLight(paint,sampleAt,sky);
+      vec2 grid=p*68.;
       float bright=hash(floor(grid));
       vec2 star=fract(grid)-.23-.54*vec2(bright,hash(floor(grid)+3.));
-      float speck=smoothstep(.83,1.,bright)*(1.-smoothstep(.014,.092,length(star)));
-      c+=vec3(.85,.89,1.)*speck*(1.-morning)*smoothstep(.08,.4,p.y);
-      // A thin banner cloud catching the first sunlight above the crest.
-      float h=p.y-elevation;
-      float a=p.x-.014*time;
-      float w=vapour(vec2(a*4.,h*31.));
-      float plume=h-.017-.019*sin(8.*p.x+.75)-.055*(w-.5);
-      float shape=1.-smoothstep(.09,1.1,length(vec2((p.x-.127)*3.25,plume*19.)));
-      float feather=vapour(vec2(a*13.,plume*137.));
-      float cap=smoothstep(.10,.81,shape+.41*(feather-.51)+.24*(w-.5));
-      vec3 cloud=mix(vec3(.344,.383,.529),vec3(1.15,.54,.21),smoothstep(-.032,.017,plume+.048*(feather-.5)));
-      cloud+=.18*(feather-.47)+.17*(w-.46);
-      cloud=mix(vec3(.4,.48,.63),cloud,smoothstep(.0,.53,morning));
-      cloud=mix(cloud,vec3(.88,.92,.98)+.32*(feather-.57),day);
-      float streak=vapour(vec2(a*3.3,(p.y+.093*p.x)*47.+w*.42));
-      vec3 cirrus=mix(vec3(.827,.79,.887),vec3(1.,.784,.637),morning*(1.-day));
-      c=mix(c,cirrus,smoothstep(.51,.9,streak)*.4);
-      return mix(c,cloud,cap*(.24+.74*morning-.57*day));
-    }
-    vec3 alpenglow(vec2 uv, vec3 rock){
-      float face=smoothstep(.35,1.04,rock.r);
-      float ice=dot(rock,vec3(.54,.37,.09));
-      float shadow=smoothstep(.19,.85,ice);
-      // Relief casts an irregular shadow along the buttresses. Keep
-      // the highest tip first even on a shadow-facing side of the crown.
-      float depth=1.-uv.y;
-      float crevasse=.051*(brush(uv*vec2(52.,9.))-.45)+.034*(brush(uv*98.)-.5);
-      float slope=.15*(uv.x-.5)+.11*(.5-face);
-      float shelf=depth+smoothstep(.02,.25,depth)*(slope+crevasse+.029*sin(uv.x*35.));
-      float gold=1.-smoothstep(rise-.049,rise+.017,shelf);
-      vec3 shade=mix(vec3(.021,.048,.136)+rock*vec3(.352,.421,.54),
-        vec3(.028,.076,.183)+rock*vec3(.565,.62,.71),morning);
-      vec3 edge=mix(vec3(.196,.071,.143),vec3(.991,.311,.046),shadow);
-      vec3 sun=mix(edge,vec3(1.17,.714,.035),face)+vec3(.05,.31,.34)*(ice-.53);
-      float tip=smoothstep(.957,.998,uv.y);
-      float lit=gold*(.19+.81*smoothstep(.18,.59,ice)+.23*tip);
-      vec3 c=mix(shade,sun,min(1.,lit));
-      c+=gold*tip*vec3(.21,.124,.092);
-      c+=vec3(.21,.09,.044)*smoothstep(.0,.03,rise)*exp(-abs(shelf-rise)*17.)*face;
-      c+=gold*smoothstep(.944,1.,ice)*vec3(.21,.062,.128);
-      return mix(c,rock,day);
-    }
-    void main(){
-      vec3 ray=normalize(dir);
-      vec2 p=vec2(atan(ray.x,-ray.z)-centre,asin(ray.y));
-      float depth=elevation-p.y;
-      vec2 uv=vec2(.504+p.x/(3.*span),1.-depth/span);
-      vec3 c=skyLight(p);
-      // The distant ends fall behind the nearer blue ridges.
-      float edge=smoothstep(.385,.54,abs(uv.x-.5));
-      uv.y+=.24*edge;
-      uv.x=1.-abs(1.-abs(uv.x));
-      vec4 rock=texture2D(mountain,uv);
-      float mask=smoothstep(.13,.79,rock.a)*step(uv.y,1.);
-      vec3 blue=alpenglow(uv,rock.rgb);
-      vec3 haze=mix(vec3(.204,.32,.48),vec3(.675,.779,.893),day);
-      blue=mix(blue,haze,.5*(1.-smoothstep(.04,.39,uv.y))+.12*edge);
-      c=mix(c,blue,mask);
-      // Wisps travel through the saddles well below the snow line.
-      float wisp=vapour(vec2(p.x*4.1-time*.036,p.y*35.+.53*sin(p.x*16.)));
-      float band=1.-smoothstep(.018,.125,abs(p.y-.016-.036*sin(6.*p.x)));
-      c=mix(c,mix(vec3(.557,.665,.78),vec3(.995,.929,.88),morning),band*smoothstep(.38,.78,wisp)*.68);
-      // Let the painted foothills recede into the same mist as the piste.
-      float cloudBase=p.y+.039*(wisp-.5);
-      float distanceFog=1.-smoothstep(-.139,.062,cloudBase);
-      vec3 valley=mix(vec3(.449,.581,.758),vec3(.905,.926,.974),day);
-      c=mix(c,valley,distanceFog);
-      // Hand off across a strip of open sky at the trailing edge. Opaque
-      // rock stays in front of the next skyline as we pass the lift.
-      float turn=smoothstep(.3,.68,centre);
+      float speck=smoothstep(.82,1.,bright)*(1.-smoothstep(.01,.092,length(star)));
+      c+=vec3(.79,.86,1.)*speck*(1.-morning)*sky;
+      #endif
+      // A single disc, on the luminous side of the range. Angular distance
+      // makes the sun circular on widescreen, portrait and the two lenses.
+      float height=mix(.512,.687,smoothstep(.55,1.,morning))+.067*day;
+      float sunY=elevation+(height-horn.y)*span;
+      #ifdef DOWNHILL
+      float sunX=mix(-.248,-.391,smoothstep(.61,.755,span));
+      #else
+      float sunX=centre+(.294-horn.x)*3.*span;
+      #endif
+      vec3 sun=vec3(sin(sunX)*cos(sunY),sin(sunY),-cos(sunX)*cos(sunY));
+      float d=distance(ray,sun);
+      float dawn=smoothstep(.56,.97,morning)*(1.-smoothstep(.44,.72,centre)*(1.-step(2.8,centre)));
+      c+=vec3(.385,.176,.034)*exp(-d*12.)*dawn;
+      c=mix(c,vec3(1.,.796,.448),.74*exp(-d*d*350.)*dawn);
+      float disc=1.-smoothstep(.014,.016,d);
+      c=mix(c,vec3(1.,.998,.927),disc*dawn*smoothstep(.544,.556,uv.y));
+
+      // Moving mist joins the painted foothills to the real banks.
+      vec2 wind=vec2(uv.x*16.-.052*time,uv.y*38.);
+      float fog=.68*brush(wind)+.32*brush(wind*2.7);
+      float wisps=1.-smoothstep(.012,.088,abs(uv.y-.32-.022*sin(17.*uv.x)));
+      c=mix(c,vec3(.979,.912,.904),wisps*smoothstep(.51,.83,fog)*.29*morning);
+      vec3 air=mix(vec3(.295,.429,.641),vec3(.784,.826,.947),morning);
+      float folds=.52*brush(wind*.54)+.30*fog+.18*brush(wind*vec2(2.1,4.3));
+      float bottom=uv.y+.154*(folds-.5)+.016*sin(uv.x*57.);
+      float low=1.-smoothstep(.0,.071,min(bottom,uv.y));
+      vec3 cloud=mix(vec3(.587,.677,.887),vec3(1.,.937,.883),smoothstep(.15,.82,folds));
+      c=mix(c,mix(air,cloud,morning*.94),low);
+      #ifdef DOWNHILL
+      vec3 fogLight=mix(vec3(.718,.774,.913),vec3(.99,.906,.851),.38+.43*fog);
+      c=mix(fogLight,c,smoothstep(.13,.99,mist)*smoothstep(.31,.92,visible));
+      c+=.023*(hash(gl_FragCoord.xy)-.5);
+      // Keep the distant canyon behind the cloud layer even where a steep
+      // lens sees below the bottom of the painting. Near cabins stay clear.
+      float shelf=max(smoothstep(-.178,.027,bottom),smoothstep(130.,202.,r));
+      gl_FragColor=vec4(c,smoothstep(0.,.74,mist)*smoothstep(0.,.55,visible)*shelf);
+      #else
+      // Pass the mountain on the right when continuing past the cable car.
+      float turn=smoothstep(.49,.86,centre)*(1.-smoothstep(2.,2.8,centre));
       float border=smoothstep(-1.10,-.68,p.x);
       gl_FragColor=vec4(c,visible*mix(1.,border,turn));
+      #endif
     }`
     })
   )
-  sky.renderOrder = -9.5
+  sky.renderOrder = target ? 1 : -9.5
   scene.add(sky)
   return {
     light(t: number, daylight: number, opacity: number, low: boolean) {
       sky.visible = opacity > 0
       u.visible.value = opacity
       u.day.value = daylight
-      u.morning.value = smooth(t, 0, fullSun)
-      u.rise.value = mix(-0.04, 0.56, smooth(t, firstSun - 1.15, fullSun)) + 0.36 * daylight
+      u.morning.value = Math.max(daylight, smooth(t, 0, fullSun))
+      u.rise.value = mix(-0.025, 0.45, smooth(t, firstSun - 0.95, fullSun))
       u.time.value = low ? 0 : t
     },
     place(cam: T.Camera, azimuth: number, elevation: number, span: number) {
-      sky.position.copy(cam.position)
+      if (target) {
+        u.unproject.value.copy(cam.matrixWorld).setPosition(0, 0, 0).multiply(cam.projectionMatrixInverse)
+      } else sky.position.copy(cam.position)
       u.centre.value = azimuth
       u.elevation.value = elevation
       u.span.value = span
     }
   }
+}
+
+// The first pitch looks over a layer of cloud. Composite only the distant
+// landscape, so the two riders, skiable slope and close trees stay in depth.
+export function summitView(painting: T.Texture) {
+  const post = vignette(true)
+  const sky = sunrise(post.scene, painting, post.target)
+  return {
+    ...post,
+    outlook(view: T.PerspectiveCamera, s: number, time: number, low: boolean) {
+      const visibility = summitVisibility(s)
+      post.target.resolveDepthBuffer = visibility > 0
+      sky.light(time, 1, visibility, low)
+      if (visibility) {
+        // Blend the portrait, split-screen and wide compositions. Frame
+        // the lake below the horn and leave the upper right for controls.
+        const wide = smooth(view.aspect, 0.89, 1.57)
+        const portrait = 1 - smooth(view.aspect, 0.43, 0.99)
+        const bend = smooth(s, 12, 28) * (1 - smooth(s, 45, 80))
+        const half = 1 - wide - portrait
+        const elevation = 0.19 - 0.00085 * s - portrait * (0.039 + 0.163 * bend) - 0.08 * half
+        const centre = 0.269 * portrait + 0.049 * half + 0.472 * wide
+        const scale = 0.501 * portrait + 0.593 * half + 0.755 * wide
+        sky.place(view, centre, elevation, scale)
+      }
+      return visibility
+    }
+  }
+}
+
+// A narrow lens moves back to fit two skiers. Raise the eye above the
+// convex roll too, or the crest will hide both pairs of bindings.
+export function crestCamera(s: number, x: number, y: number, aspect: number) {
+  const portrait = 1 - smooth(aspect, 0.43, 0.99)
+  const back = 8.64 + portrait * 5.4
+  const eyeX = x - back * trackSlopeX(s)
+  const eyeY = groundY(s - back, eyeX) + 1.69 + portrait * (1.55 + 3.5 * smooth(s, 14, 28))
+  const pitch = Math.atan2(eyeY - y, back) - 0.357 - 0.049 * smooth(s, 17, 29)
+  return { back, eyeX, eyeY, aimY: eyeY - Math.tan(pitch) * (back + 12) }
 }

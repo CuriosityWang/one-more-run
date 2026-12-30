@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { random, smooth } from './course'
+import { smooth } from './course'
 import {
   cabinScale,
   circuit,
@@ -14,72 +14,13 @@ import {
   wireHeight
 } from './liftPath'
 import { stationRidge } from './stationRidge'
-import { enamel, Paint, noise, type XYZ } from './paint'
+import { enamel, Paint, type XYZ } from './paint'
 import { chalet, gondola } from './valley'
 import type { ZenPlay } from './zenCourse'
 
 const red = 0xd6341c,
   cream = 0xfff9d8,
   steel = 0x34465b
-
-// Remote spurs behind the chair, outside the skiable valley.
-export function peak(painting: T.Texture) {
-  const rng = random(68)
-  const g = new T.PlaneGeometry(1, 1, 106, 28)
-  const points = g.getAttribute('position')
-  for (let i = 0; i <= 106; i++) {
-    const x = (i - 53) / 53
-    const h =
-      0.948 - Math.abs(x + 0.07) * 0.87 + 0.054 * Math.sin(18 * x) + 0.023 * Math.sin(31 * x) + 0.027 * rng()
-    const ridge = 0.33 * Math.sin(25 * x) + 0.15 * Math.sin(49 * x)
-    for (let j = 0; j <= 28; j++) {
-      const v = j / 28
-      points.setXYZ(
-        i + 107 * j,
-        (0.83 + 0.54 * v) * x - 0.15 * v + 0.009 * rng(),
-        h * (1 - v) - 0.37 * v + 0.018 * v * rng(),
-        0.86 * v + (0.08 + 0.49 * v) * ridge + 0.016 * rng()
-      )
-    }
-  }
-  g.computeVertexNormals()
-  const normals = g.getAttribute('normal')
-  const colours = new T.BufferAttribute(new Float32Array(normals.count * 3), 3)
-  for (let i = 0; i < normals.count; i++) {
-    const light = normals.getY(i) * 0.87 - normals.getX(i) * 0.52
-    const c = light > 0.69 ? [0.97, 0.937, 0.88] : light > 0.13 ? [0.64, 0.738, 0.84] : [0.34, 0.455, 0.61]
-    colours.setXYZ(i, c[0], c[1], c[2])
-  }
-  g.setAttribute('color', colours)
-  return new T.Mesh(
-    g,
-    new T.ShaderMaterial({
-      side: T.DoubleSide,
-      transparent: true,
-      uniforms: { opacity: { value: 1 }, mountain: { value: painting } },
-      vertexColors: true,
-      vertexShader: `varying vec3 tint; varying vec3 pos;
-      void main(){
-        pos=position; float haze=1.-smoothstep(.01,.8,position.y);
-        tint=mix(color,vec3(.895,.917,.965),.89*haze);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-      fragmentShader: `varying vec3 tint; varying vec3 pos; uniform float opacity; uniform sampler2D mountain;
-      ${noise}
-      void main(){
-        vec2 p=pos.xy+vec2(.32,.12)*pos.z;
-        float bands=brush(p*vec2(36.,9.)+brush(p*21.)*3.);
-        float ice=brush(p*62.)+brush(p*24.)*.41;
-        float rock=smoothstep(.39,.74,bands-.32*ice)*smoothstep(.06,.52,pos.y);
-        vec3 c=mix(tint,vec3(.39,.496,.625),rock*.45);
-        vec2 slopeUv=vec2(.47+pos.x*.303+.11*pos.z,.147+.556*pos.y+.134*pos.z);
-        vec4 icefield=texture2D(mountain,slopeUv);
-        c=mix(c,icefield.rgb,.48*icefield.a);
-        gl_FragColor=vec4(c+.074*(ice-.71),opacity*smoothstep(-.23,.15,pos.y));
-      }`
-    })
-  )
-}
 
 function sign() {
   const canvas = document.createElement('canvas')

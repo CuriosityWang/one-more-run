@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { clamp, damp, mix, smooth } from './course'
-import { enamel, vignette } from './paint'
+import { enamel } from './paint'
+import { crestCamera, summitView } from './sunrise'
 import { skier } from './skier'
 import { shadowDisk, disposeViews } from './fieldView'
 import { pairFraming } from './framing'
@@ -41,6 +42,7 @@ export function meadow(
   sky: T.Texture,
   trees: T.Texture,
   action: MeadowAction,
+  painting: T.Texture,
   tape?: GhostTape
 ) {
   const model = new MeadowPlay(action, tape)
@@ -50,8 +52,8 @@ export function meadow(
   const scene = new T.Scene()
   const viewBlue = new T.PerspectiveCamera(58, 1, 0.31, 1000)
   const viewOrange = new T.PerspectiveCamera(58, 1, 0.31, 1000)
-  const postBlue = vignette(true),
-    postOrange = vignette(true)
+  const postBlue = summitView(painting),
+    postOrange = summitView(painting)
   const world = landscape(sky)
   const mat = enamel()
   const scenery = buildStarlightWorld(scene, mat, trees)
@@ -63,7 +65,7 @@ export function meadow(
   const visuals = buildInteractiveVisuals(scene, mat, model, scenery.overheadLamps)
   const props = movingProps(scene, mat, model, snowmanMesh(mat))
   const portrait = new T.PerspectiveCamera(50, 1.6, 0.35, 1000)
-  const paperPost = vignette(true)
+  const paperPost = summitView(painting)
   paperPost.resize(576, 360)
   const trailA = skiTrail(scene, 0x3596e8)
   const trailB = skiTrail(scene, 0xf27d29)
@@ -231,6 +233,15 @@ export function meadow(
       cam.position.lerp(proj.set(focusX - leadX * 0.61 + cross, eye, -front + back), weight)
       look.lerp(proj.set(focusX + leadX * 0.5, focusY + 0.7 - 0.7 * descent - 4.5 * arc, -front - 7 + 5.8 * arc), weight)
     }
+    // At the rounded lip, keep the valley above the two shoulders. As
+    // the slope drops away the usual follow camera takes over for takeoff.
+    if (me.s < 82 && !rescue) {
+      const vista = 1 - smooth(me.s, 17, 82)
+      const x = me.x + dx
+      const { back, eyeX, eyeY, aimY } = crestCamera(me.s, x, me.y, aspect)
+      cam.position.lerp(proj.set(eyeX, eyeY, me.z + back), vista)
+      look.lerp(proj.set(x + leadX, aimY, me.z - 12), vista)
+    }
     if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
     const jolt = descent * (1 - smooth(run.time - me.stompAt, 0, 0.26))
     if (!low) cam.position.y -= jolt * (0.36 + 0.085 * Math.sin(57 * run.time))
@@ -245,8 +256,9 @@ export function meadow(
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
     // A stomp changes speed in one physics step. Let the lens catch up over a few frames.
     const wide = 5.5 * r.tuck * descent + 3.4 * speed + 2.5 * r.stomp * descent + 5 * burst + 5 * weight
+    const bend = smooth(me.s, 11, 32) * (1 - smooth(me.s, 46, 75))
     const lens = 60 + 8 * narrow
-    cam.fov = low ? lens + 2 : damp(cam.fov, lens + wide, 10, frameDt)
+    cam.fov = low ? lens + 2 : damp(cam.fov, lens + wide + 10 * bend, 10, frameDt)
     if (model.fullView) {
       const weight = 1 - smooth(Math.abs(along), 14, 22)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)
@@ -261,7 +273,7 @@ export function meadow(
     cam.updateMatrixWorld()
   }
 
-  function wind(post: ReturnType<typeof vignette>, rider: Pose) {
+  function wind(post: ReturnType<typeof summitView>, rider: Pose) {
     const air = cliffWeight(rider)
     const strength = lowMotion ? 0 : downhillWeight(rider.s)
     const pace = smooth(rider.pose.speed, 21, 37)
@@ -528,6 +540,7 @@ export function meadow(
   }
 
   function dispose() {
+    painting.dispose()
     paperPost.target.dispose()
     postBlue.target.dispose()
     postOrange.target.dispose()

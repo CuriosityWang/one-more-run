@@ -305,10 +305,8 @@ export class ZenPlay {
   get peakGesture() {
     const phase = this.invitationPhase
     if (!this.soloAssist || this.viewing || this.run.time - this.waveAt <= 1.5) return 0
-    // The summit is between us on the ice and to our right in the trees.
-    // Keep the same hand if we push off halfway through the gesture.
-    const hand = this.waited >= fullSun ? -1 : 1
-    return hand * smooth(phase, 0, 0.18) * (1 - smooth(phase, 0.72, 1))
+    // The new skyline rises to the right on the ice and in the birches.
+    return smooth(phase, 0, 0.18) * (1 - smooth(phase, 0.72, 1))
   }
   get banner() {
     if (this.viewing || this.riding) return ''

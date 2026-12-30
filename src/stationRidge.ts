@@ -34,7 +34,7 @@ export function stationRidge(mountain: T.Texture, atlas: T.Texture) {
       vec2 face=vec2(.65*v.x-.56*v.z-.19*v.y,v.y);
       float wash=brush(face*vec2(.17,.09))-.5;
       float grain=brush(face*vec2(1.1,.75)+wash*1.6)-.5;
-      vec2 tex=vec2(.16+face.x*.00242,.266+v.y*.0046)+wash*.005;
+      vec2 tex=vec2(.535+face.x*.00095,.41+v.y*.00184)+wash*.005;
       vec4 rock=texture2D(mountain,tex);
       float relief=.53*wash+.32*grain+.58*(rock.r-.53);
       vec3 N=normalize(n);

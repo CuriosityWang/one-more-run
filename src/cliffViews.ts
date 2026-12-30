@@ -23,38 +23,7 @@ const [summit, falls, cable, , plaza] = starlightCliffs
 
 function ridge(scene: T.Scene, mat: T.Material) {
   const p = new Paint()
-  const rand = random(1015)
   for (const side of [-1, 1]) {
-    // Irregular ribs of dark rock with a common snow line. Joining the
-    // faces keeps the ridge continuous instead of planting isolated cones.
-    for (let band = 0; band < 2; band++) {
-      const points = 32
-      const rock = new T.PlaneGeometry(1, 1, points - 1, 5)
-      const pos = rock.getAttribute('position')
-      for (let i = 0; i < points; i++) {
-        const s = 18 + i * 5.4 + band * 3
-        const x = trackCenter(s) + side * (28 + band * 26 + 4 * Math.sin(i * 0.67) + rand() * 5)
-        const y = baseHeight(s) - 7 + band * 6 + Math.sin(i * 0.86 + side) * 4 + rand() * 5
-        const cut = 2 + rand() * 4
-        const ix = side > 0 ? i : points - i - 1
-        pos.setXYZ(ix, x - side * 4, y - 47, -s)
-        pos.setXYZ(points + ix, x - side * 1.3, y - cut - 3 - rand() * 10, -s)
-        pos.setXYZ(points * 2 + ix, x, y - cut, -s)
-        pos.setXYZ(points * 3 + ix, x + side * (2 + rand() * 2), y, -s)
-        pos.setXYZ(points * 4 + ix, x + side * (8 + rand() * 2), y + 1.3 + rand() * 2, -s)
-        pos.setXYZ(points * 5 + ix, x + side * 20, y - 26, -s)
-      }
-      const color = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-      for (let i = 0; i < pos.count; i++) {
-        const h = Math.floor(i / points)
-        const grey = 0.52 + rand() * 0.21
-        if (h > 2) color.setXYZ(i, 0.89, 0.96, 1)
-        else color.setXYZ(i, grey * 0.72, grey, grey + 0.13)
-      }
-      rock.setAttribute('color', color)
-      rock.computeVertexNormals()
-      p.add(rock, 0xffffff)
-    }
     for (let i = 0; i < 9; i++) {
       const s = 11 + i * 9.5,
         x = trackCenter(s) + 15.5 * side,
@@ -63,13 +32,13 @@ function ridge(scene: T.Scene, mat: T.Material) {
       p.pole([x, y + 1.1, -s], [x, y + 1.78, -s], 0.099, side < 0 ? red : 0x2f809a)
     }
   }
-  const tooth = p.draw(mat)
+  const poles = p.draw(mat)
   const clouds = cloudSea(true)
   clouds.position.set(trackCenter(125), baseHeight(summit.s) - 13.9, -121)
   clouds.scale.set(1.2, 1.2, 0.59)
-  scene.add(clouds, tooth)
+  scene.add(clouds, poles)
   return (s: number, t: number) => {
-    clouds.visible = tooth.visible = s < 254
+    clouds.visible = poles.visible = s < 254
     clouds.material.uniforms.time.value = t
   }
 }

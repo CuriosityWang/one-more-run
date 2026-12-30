@@ -18,6 +18,8 @@ export const starlightCliffs = [
   { id: 5, kind: 'festival', s: 1922, drop: 24, span: 68, flight: 2.55, maxFlight: 2.85 }
 ] as const
 export type StarlightCliff = (typeof starlightCliffs)[number]
+// The next valley emerges through the cloud bank below the first lip.
+export const summitVisibility = (s: number) => 1 - smooth(s, 63, 205)
 export const iceCave = { start: 1862, end: 1918, clearance: 11.5 }
 export const towerS = 884
 export const cableStations = [864, 878]

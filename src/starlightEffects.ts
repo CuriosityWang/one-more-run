@@ -6,6 +6,8 @@ import type { Pelt } from './snowball'
 import type { MeadowPlay } from './meadowPlay'
 import {
   finishLine,
+  starlightCliffs,
+  summitVisibility,
   trainSteam,
   ringOffset,
   ringRadius,
@@ -134,10 +136,16 @@ export function buildPartnerRibbon(scene: T.Scene) {
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
-    uniforms: { time: { value: 0 }, strength: { value: 1 }, charge: { value: 0 }, beckon: { value: 0 } },
+    uniforms: {
+      time: { value: 0 },
+      strength: { value: 1 },
+      charge: { value: 0 },
+      beckon: { value: 0 },
+      cutoff: { value: 0 }
+    },
     vertexShader: `varying vec2 uv0; void main(){ uv0=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `
-      varying vec2 uv0; uniform float time, strength, charge, beckon;
+      varying vec2 uv0; uniform float time, strength, charge, beckon, cutoff;
       void main(){
         float across = 1. - abs(uv0.y * 2. - 1.);
         float core = pow(across, 1.8);
@@ -150,7 +158,9 @@ export function buildPartnerRibbon(scene: T.Scene) {
         base+=vec3(.32,.25,.075)*beckon*across;
         float pulse = .72 + .28 * sin(uv0.x * 16. - time * 7.5);
         float ends = smoothstep(0., .08, uv0.x) * (1. - smoothstep(.92, 1., uv0.x));
-        gl_FragColor = vec4(mix(base,vec3(1.,.95,.71),.44*pow(core,4.)+.08*pulse),pow(core,.58)*ends*strength);
+        float alpha=pow(core,.58)*ends*strength;
+        if(alpha<cutoff)discard;
+        gl_FragColor = vec4(mix(base,vec3(1.,.95,.71),.44*pow(core,4.)+.08*pulse),alpha);
       }`
   })
   const mesh = new T.Mesh(g, mat)
@@ -162,7 +172,8 @@ export function buildPartnerRibbon(scene: T.Scene) {
     model: Pick<MeadowPlay, 'chuan' | 'xiao' | 'run' | 'ribbonStrength' | 'charge'>,
     tension: number,
     slungAt: number,
-    beckon = 0
+    beckon = 0,
+    aboveClouds = false
   ) => {
     const str = model.ribbonStrength
     mesh.visible = str > 0.02
@@ -170,6 +181,10 @@ export function buildPartnerRibbon(scene: T.Scene) {
     const t = model.run.time
     mat.uniforms.time.value = t
     mat.uniforms.strength.value = str
+    // The valley is drawn using scene depth. Keep the ribbon's bright
+    // core in front of it even when there is open sky between the skiers.
+    mat.depthWrite = aboveClouds
+    mat.uniforms.cutoff.value = aboveClouds ? 0.28 : 0
     mat.uniforms.beckon.value = beckon
     const a = model.chuan,
       b = model.xiao
@@ -311,9 +326,13 @@ export function buildInteractiveVisuals(
     const dim = new T.Mesh(shape.dim, mat),
       lit = new T.Mesh(shape.lit, mat)
     root.add(dim, lit)
+    // Above the village the approach is steep. A waist-high marker clears
+    // the chase camera and still lights at the same place on the trail.
+    const scale = l.s < starlightCliffs[0].s ? 0.34 : 1
+    root.scale.setScalar(scale)
     root.position.set(l.x, l.y, l.z)
     scene.add(root)
-    return { root, dim, lit, height: shape.height, l }
+    return { root, dim, lit, height: shape.height * scale, l }
   })
 
   // 2. 4 Partner Star Gates + Golden Boost Corridors.
@@ -548,7 +567,13 @@ export function buildInteractiveVisuals(
       clap,
       model.tension || (model.approachingSkyway ? (reduced ? 0.78 : 0.63 + 0.37 * Math.sin(t * 6.7)) : 0)
     )
-    updateRibbon(model, Math.max(model.tension, clap), model.director.slingAt, hint)
+    updateRibbon(
+      model,
+      Math.max(model.tension, clap),
+      model.director.slingAt,
+      hint,
+      summitVisibility(Math.min(-az, -bz)) > 0
+    )
     rings[0](model.chuan, t, reduced)
     rings[1](model.xiao, t, reduced)
 
@@ -589,7 +614,7 @@ export function buildInteractiveVisuals(
         const ly = l.y + lv.height
         if (l.kind === 'crystal') addGlow(l.x, ly, l.z, 0.45, 0.94, 1, 4.4 * bloom)
         else if (l.kind === 'aurora') addGlow(l.x, ly, l.z, 0.35, 1, 0.78, 4.8 * bloom)
-        else addGlow(l.x, ly, l.z, 1, 0.66, 0.23, 5.4 * bloom)
+        else addGlow(l.x, ly, l.z, 1, 0.66, 0.23, 5.4 * bloom * lv.root.scale.x)
         // Fresh burst sparkle on light-up!
         if (age < 0.85) {
           const u = age / 0.85

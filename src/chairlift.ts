@@ -4,7 +4,6 @@ import { cable, chairPose, deck, inlet, snowline, span } from './liftPath'
 import { Paint, noise, type XYZ } from './paint'
 import { chalet, gondola, landscape } from './valley'
 import { buildForest } from './starlightScenery'
-import { peak } from './liftStation'
 import type { skier } from './skier'
 import { Run } from './race'
 import { summitTime, type ZenPlay } from './zenCourse'
@@ -25,28 +24,47 @@ export function liftTerrain() {
   return ground
 }
 
-function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture, painting: T.Texture) {
+function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture) {
   const rnd = random(350036)
   const ground = liftTerrain()
+  const landing = { value: 0 }
   const snow = new T.ShaderMaterial({
+    uniforms: { landing },
     vertexShader: `varying vec3 p,n;
       void main(){p=position;n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader: `varying vec3 p,n;
+      uniform float landing;
       ${noise}
+      float contact(vec2 v) {
+        float skate=length(v*vec2(1.62,.68));
+        vec2 axis=vec2(1.,.35);
+        float u=clamp(-dot(v,axis)/dot(axis,axis),0.,3.);
+        float body=length(v+axis*u);
+        return .27*(1.-smoothstep(.06,1.,skate))+.22*(1.-smoothstep(.17,.59,body))*(1.-.21*u);
+      }
       void main(){
         vec2 uv=p.xz;
         float grain=brush(uv*.77);
         float shade=dot(normalize(n),normalize(vec3(-.79,.7,-.23)));
         float bank=smoothstep(.05,.87,shade+brush(.074*uv)*.36);
-        vec3 c=mix(vec3(.48,.61,.78), vec3(.995,.962,.912),bank);
+        float valley=smoothstep(41.,136.,distance(p,cameraPosition));
+        vec3 c=mix(vec3(.529,.599,.813), vec3(.971,.935,.928),bank);
+        float ridges=brush(vec2(.047*p.x+.066*p.z,.135*p.y)+.25*grain);
+        c=mix(c,mix(vec3(.364,.438,.645),vec3(.805,.854,.969),smoothstep(.27,.71,ridges+.20*bank)),valley);
         c+=.078*(grain-.5);
+        if(landing>.5){
+          vec2 feet=p.xz-vec2(-8.,-134.5);
+          float shadow=contact(feet-vec2(1.33,0.))+contact(feet+vec2(1.33,0.));
+          float wash=brush(uv*vec2(.31,1.05)+.17*grain);
+          c=mix(c,vec3(.517,.602,.853),.22*wash+shadow);
+        }
         if(p.y<-.9){
           float striae=brush(uv*vec2(.09,.94));
           float crack=brush(uv*vec2(.052,.17));
           vec3 glass=mix(vec3(.12,.52,.71),vec3(.62,.901,.982),striae*.48+crack*.64);
           c=mix(c,glass,smoothstep(.9,3.,-p.y));
         }
-        gl_FragColor=vec4(mix(c,vec3(.91,.942,.966),smoothstep(95.,222.,distance(p,cameraPosition))),1.);
+        gl_FragColor=vec4(mix(c,vec3(.658,.726,.864),smoothstep(142.,323.,distance(p,cameraPosition))),1.);
       }`
   })
   scene.add(new T.Mesh(ground, snow))
@@ -77,19 +95,12 @@ function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture, painting: T.T
   }
   const grove = buildForest(scene, trees, atlas)
   grove.upload()
-  for (const [x, z, h, width] of [
-    [130, -293, 116, 149],
-    [-154, -277, 104, 149],
-    [-135, 213, 110, 207]
-  ]) {
-    const crest = peak(painting)
-    crest.position.set(x, 6, z)
-    crest.material.uniforms.opacity.value = z > 0 ? 0.62 : 0.9
-    crest.scale.set(width, h, 90)
-    if (z > 0) crest.rotation.y = Math.PI
-    scene.add(crest)
+  return {
+    focus(x: number, z: number, atSummit: boolean) {
+      grove.focus(x, z)
+      landing.value = +atSummit
+    }
   }
-  return grove
 }
 
 function chair(mat: T.Material) {
@@ -176,7 +187,7 @@ export function chairlift(
 ) {
   const scene = new T.Scene()
   const world = landscape(sky)
-  const grove = valley(scene, mat, trees, painting)
+  const grove = valley(scene, mat, trees)
   const ridge = sunrise(scene, painting)
   const pass = cables(scene, mat)
   const seat = chair(mat)
@@ -217,8 +228,8 @@ export function chairlift(
       }
       if (end) {
         const distance = 6.2 * Math.max(1, 0.92 / aspect)
-        cam.position.set(-8.25, deck + 0.9 + 0.94 * distance, -134.5 - distance)
-        focus.set(-8, deck + 0.2, -130.5)
+        cam.position.set(-8.25, deck + 1.03 + 0.235 * distance, -134.5 - distance)
+        focus.set(-8, deck + 0.33, -122.5)
         cam.fov = 57
       } else {
         cam.position.set(eye.x, eye.y, eye.z)
@@ -232,11 +243,16 @@ export function chairlift(
       world.light.value = 0.12
       // The reverse shot looks down into the old valley. Turning up
       // the cable brings the original crest back, now above the shoulder.
-      ridge.light(m.morningTime, m.daylight, up, low)
-      ridge.place(cam, 0.029 + 0.108 * (1 - smooth(aspect, 0.46, 1.3)), 0.412, 0.7 + 0.063 * (s / span))
-      grove.focus(focus.x, focus.z)
+      ridge.light(m.morningTime, m.daylight, end ? 1 : up, low)
+      const wide = smooth(aspect, 0.46, 1.3)
+      if (end) ridge.place(cam, Math.PI + 0.148 + 0.192 * wide, 0.232 + 0.027 * wide, 0.411 + 0.149 * wide)
+      else ridge.place(cam, 0.153 - 0.11 * wide, 0.412, 0.7 + 0.063 * (s / span))
+      grove.focus(focus.x, focus.z, end)
       const u = clamp(0.5 + 0.5 * (t - summitTime), 0, 1)
-      return { fog: Math.sin(u * Math.PI) ** 6, dusk: 0.102 + 0.38 * height * (1 - up) + 0.09 * dusk }
+      return {
+        fog: Math.sin(u * Math.PI) ** 6,
+        dusk: end ? 0.035 : 0.102 + 0.38 * height * (1 - up) + 0.09 * dusk
+      }
     }
   }
 }

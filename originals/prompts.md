@@ -4,9 +4,9 @@
 
 ## 一起滑雪 · 日照金山
 
-[雪峰原画的游戏纹理](../src/art/sunrise.webp) 由 ImageGen 生成。横向三比一的雪山全景，主峰居中，长雪脊向左延伸，右侧为一列陡峭的岩塔。迎光面用冷白色表现雪层，深蓝色冰沟和板岩保留暗部细节。天空透明，无云、人物和建筑。山脚与缆车使用同一张原画，由游戏实时绘制晨光和流云。
+[雪峰与湖谷](../src/art/sunrise.webp) 由 ImageGen 按用户提供的手绘滑雪图重新绘制。2,172 × 724 的远景里，主峰在右侧，迎光面是暖白和浅杏色的积雪，背光面露出蓝紫碎岩。中间留出蓝湖和带钟楼的小镇，左侧用低矮山脊衬托晨光。画面包含天空和薄云，太阳、运动的雾、近处雪松、滑雪人和滑道由游戏绘制。主峰尖在原图约 (1466, 129)，替换原画时要同步核对 [日出取景](../src/sunrise.ts) 和 [车站近坡取样](../src/stationRidge.ts)。
 
-本地原稿保存在 `originals/sunrise.png`，运行 `cwebp -m 6 -q 89 -alpha_q 12 -sharp_yuv originals/sunrise.png -o src/art/sunrise.webp` 可重新编码。
+本地原稿保存在 `originals/lake-sunrise.png`，运行 `cwebp -m 6 -q 91 -sharp_yuv originals/lake-sunrise.png -o src/art/sunrise.webp` 可重新编码。
 
 ## V2.1 及此前版本
 

@@ -5,6 +5,7 @@ import { starlightSet } from './starlightSet'
 import { campfire } from './campfire'
 import { paperLights } from './lanterns'
 import { cliffViews } from './cliffViews'
+import type { summitView } from './sunrise'
 import { alpineRange } from './alpineRange'
 import { canyonRail } from './canyonRail'
 import type { MeadowPlay } from './meadowPlay'
@@ -170,6 +171,17 @@ function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
         float sun = dot(normalize(N), normalize(vec3(-.72, .65, -.38)));
         vec3 snow = mix(vec3(1., .988, .96), vec3(.55, .72, .95), clamp(.42 * clouds + .18 * ripple + .45 - .54 * sun, 0., 1.));
         snow += .052 * (grain - .46) + smoothstep(.915, .992, grain) * vec3(.45, .42, .36);
+        if (v.z > -163.) {
+          float m=1.-smoothstep(66.,163.,-v.z);
+          float drift=brush(vec2(.16*p.y+.061*p.x,.48*p.y-.47*p.x)+.87*clouds);
+          float shade=smoothstep(.41,.75,.58*clouds+.29*drift+.14*ripple+.19*abs(lane)/16.);
+          float strip=.21*p.x+.36*p.y;
+          float pine=brush(vec2(strip+.32*drift,.051*p.x));
+          shade+=.60*smoothstep(.43,.77,pine+.13*drift-.02*lane);
+          vec3 powder=mix(vec3(1.,.914,.884),vec3(.635,.684,.899),min(shade,1.));
+          powder+=.088*(grain-.45)+.064*(ripple-.5);
+          snow=mix(snow,powder,m*.86);
+        }
         if (vIce > .01) {
           float streak = brush(p * vec2(1.7, 10.) + .8 * ripple);
           vec3 iceC = mix(vec3(.13, .46, .72), vec3(.58, .86, 1.), .45 * clouds + .22 * streak + .2 * ripple);
@@ -665,6 +677,16 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
     const clearing = smooth(side * Math.sin(s * 0.044) + 0.4 * Math.cos(s * 0.13), -0.55, 0.85)
     tree.size *= 1 - high * (0.19 + clearing * 0.58)
   }
+  // The snowy shoulders frame the distant lake, leaving the pole line
+  // and the entire first takeoff clear.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 14; i++) {
+      const s = 19 + 4.18 * i + 1.33 * side
+      const x = trackCenter(s) + side * (trackHalf(s) + 2.8 + 5.4 * Math.sin(2.54 * i + side) ** 2)
+      const size = 9.2 + 3.1 * Math.cos(1.72 * i + side) + 0.093 * s + 10 * (1 - smooth(s, 20, 50))
+      layout.trees.push({ x, y: groundY(s, x), z: -s, size })
+    }
+  }
   const grove = buildForest(scene, layout.trees, treeAtlas)
   grove.upload()
 
@@ -739,12 +761,13 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
       }
     },
     applyAtmosphere(
-      view: T.Camera,
+      view: T.PerspectiveCamera,
       sHere: number,
       t: number,
       low: boolean,
-      post: ReturnType<typeof import('./paint').vignette>
+      post: ReturnType<typeof summitView>
     ) {
+      const opening = post.outlook(view, sHere, t, low)
       // Seamless lighting arc across the 5 scenic acts:
       const dusk = smooth(sHere, 770, 1215)
       const night =
@@ -760,8 +783,8 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
 
       post.u.era.value = night > 0.5 ? 2 : 1
       post.u.cold.value = 0.06 * (1 - dusk)
-      post.u.sunset.value = mix(0.32 + 0.34 * dusk, 0.08, night)
-      post.u.memory.value = mix(0.36, 0.16, night)
+      post.u.sunset.value = mix(0.32 + 0.34 * dusk, 0.08, night) - 0.26 * opening
+      post.u.memory.value = mix(0.36, 0.16, night) - 0.29 * opening
       post.u.night.value = 0.64 * night
     }
   }

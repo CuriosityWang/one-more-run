@@ -27,7 +27,9 @@
 
 从封面或老友相册点「一起滑雪」。独自玩选「和小满滑」，同机双人选「和朋友滑」。两个人会先站在同一片薄冰上，一起等天亮。
 
-![山脚的两个人和冰面上的金色雪峰](preview/sunrise/morning.jpg)
+| 山脚等日出 | 从山巅滑向湖谷 |
+| --- | --- |
+| ![两人在冰面上等晨光照到右侧的雪峰](preview/sunrise/morning.jpg) | ![两人从雪松之间滑向湖边小镇](preview/sunrise/launch.jpg) |
 
 - **在山脚等天亮**　先听一会儿风声。约 10 秒，阳光会从峰尖铺向两侧山脊，小满这时才开口。留下来等到约 38 秒，还能看到蓝天下的白色冰川。按 C 或点相机，照片会留下当时的山色和两个人的倒影。
 - **一起出发**　按空格、回车或点「一起出发」。天还没亮也能走，点一下画面就能唤出按钮。同机双人等日出时共用一个画面，出发后分屏。提前出发，仍能在路上看到日照金山、听小满发出挑战。
@@ -159,7 +161,7 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
-- [独立美术复查](QA-art-review.md) 记录山体、车站和下坡的对照图、558 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
+- [独立美术复查](QA-art-review.md) 记录雪山、车站和下坡的对照图、694 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
 - [山脚日出验收](QA-sunrise.md) 记录光线时序、出发和拍照、缆车至篝火的检查结果。
 - [V7.0 产品需求](PRD-v7.0.md) 与 [验收记录](QA-v7.0.md) 说明竞速走线、五幕合作、老友互动和冬夜观景。
 - [V6.2 实施规格与交付记录](PRD-v6.2.md) 记录五座断崖、冬夜冰瀑和新旧雪迹的复测结果。
@@ -168,7 +170,7 @@ npm run dev
 
 ## 在线加载
 
-封面优先下载封面图、山景和松树贴图。山脚的雪峰图在选择同伴后加载，进入主线和打开好友雪迹时不用等它。雪场和字体准备好后，「准备雪道…」变为「开始故事」。声音分批加载，不阻塞开始按钮。
+封面优先下载封面图、山景和松树贴图。「一起滑雪」在选择同伴或导入下坡雪迹时加载雪山全景。主线和主线好友挑战不加载这张图。雪场和字体准备好后，「准备雪道…」变为「开始故事」。声音分批加载，不阻塞开始按钮。
 
 少年赛和青年赛各自预取赛后的对话。大师赛期间预取领奖与葬礼，葬礼期间预取追逐特写，追逐期间预取重逢与逆龄，最后一场预取终幕。图片尚未解码时保留上一帧，加载失败可原地重试。重滑复用已加载的图片和音效。
 
@@ -179,7 +181,7 @@ npm run dev
 | [flow.ts](src/flow.ts) | 技巧充能、自然回落和三阶心流 |
 | [meadowPlay.ts](src/meadowPlay.ts)、[starlightDirector.ts](src/starlightDirector.ts)、[starlightPostcard.ts](src/starlightPostcard.ts) | 下坡的同滑物理、风景回应与四格明信片 |
 | [starlightTape.ts](src/starlightTape.ts) | 下坡的 10 Hz 雪迹、角色换位与跨时空合拍 |
-| [sunrise.ts](src/sunrise.ts) | 同一座主峰从破晓、日照金山到蓝天雪山的光线变化，山脚与缆车的两种视角 |
+| [sunrise.ts](src/sunrise.ts) | 日照金山、云层、山顶远眺与下坡时的湖谷取景 |
 | [zenCourse.ts](src/zenCourse.ts)、[zenMode.ts](src/zenMode.ts)、[zenScenery.ts](src/zenScenery.ts) | 雪原地形、陪滑、缆车入站与冰湖反射 |
 | [stationRidge.ts](src/stationRidge.ts)、[liftStation.ts](src/liftStation.ts)、[liftPath.ts](src/liftPath.ts)、[chairlift.ts](src/chairlift.ts) | 山肩和雾层、上下站与回转轮、上山轨迹、谷底与山巅取景 |
 | [snowball.ts](src/snowball.ts) | 雪原与下坡共用的雪球轨迹和命中判定 |

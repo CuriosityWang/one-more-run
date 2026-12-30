@@ -5,8 +5,8 @@ import type { MeadowAction } from './meadowPlay'
 import { zenMode } from './zenMode'
 import summitUrl from './art/sunrise.webp'
 
-// Keep the painting out of the story's initial load and out of downhill
-// replays. Only retain the decoded image between visits, not GPU resources.
+// Keep the panorama out of the story's initial load. Only the decoded
+// image survives the cut between the valley and the descent.
 let summit: HTMLImageElement
 export async function prepareSummit() {
   summit ??= await new T.ImageLoader().loadAsync(summitUrl)
@@ -24,10 +24,12 @@ export function snowfield(
   action: MeadowAction,
   leg: Leg
 ) {
+  const painting = new T.Texture(summit)
+  painting.needsUpdate = true
   const segment =
     leg.kind === 'zen'
-      ? zenMode(renderer, sky, trees, action, leg.seed, leg.section, summit)
-      : meadow(renderer, sky, trees, action, leg.tape)
+      ? zenMode(renderer, sky, trees, action, leg.seed, leg.section, painting)
+      : meadow(renderer, sky, trees, action, painting, leg.tape)
   segment.model.soloAssist = leg.solo
   return segment
 }

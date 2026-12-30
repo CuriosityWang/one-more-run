@@ -85,7 +85,7 @@ test('提前出发、交谈中离开或等到天亮，都只邀请一次，随�
         last = m.banner
         if (Math.abs(m.peakGesture) > 0.8) {
           pointed = true
-          assert.equal(Math.sign(m.peakGesture), wait >= fullSun ? -1 : 1)
+          assert.ok(m.peakGesture > 0, '主峰在右侧')
         }
         sign ||= last.includes('缆车站')
       }
@@ -104,13 +104,13 @@ test('提前出发、交谈中离开或等到天亮，都只邀请一次，随�
   }
 })
 
-test('在小满举杖时出发，仍指向山峰，直到原本的动作收完', () => {
+test('山脚和白桦林的主峰都在右侧，举杖时出发也不换手', () => {
   const m = morning()
   m.tick(12, idle)
-  assert.equal(m.peakGesture, -1)
+  assert.equal(m.peakGesture, 1)
   m.depart()
   m.tick(1 / 60, idle)
-  assert.equal(m.peakGesture, -1)
+  assert.equal(m.peakGesture, 1)
   assert.ok(!m.atFoot && m.progressS > 8)
   m.tick(2.3, idle)
   assert.ok(Math.abs(m.peakGesture) === 0)

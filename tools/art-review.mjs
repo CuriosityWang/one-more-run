@@ -165,11 +165,11 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
     frames[id] = { configuration, ...state }
     assert.deepEqual(issues, [])
   }
-  for (const t of [0.5, 5, 10, 12.5, 35]) if (t < wait) await seek('dawn', t)
+  for (const t of [0.5, 2.5, 4, 5, 7, 8.5, 10, 12.5, 16, 22, 30, 35]) if (t < wait) await seek('dawn', t)
   await seek('dawn', wait, false)
   await page.keyboard.press('Space')
   if (fast) await page.keyboard.down('w')
-  for (const s of [30, 47, 50, 85, 144, 150, 198, 242, 275, 300, 334, 362, 388, 414, 436])
+  for (const s of [17, 30, 47, 50, 67, 85, 144, 150, 198, 242, 275, 300, 334, 362, 388, 414, 436])
     await seek('trail', s)
   if (fast) await page.keyboard.up('w')
   if (pass) {
@@ -186,12 +186,12 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
     await page.evaluate(() => advance(18))
     await page.keyboard.up(right)
     for (const s of [460, 468, 479, 490, 497, 505]) await seek('trail', s)
-    for (const t of [0.5, 2.6, 5, 7, 8.5, 9.5, 10.6, 11.4, 12.6, 14]) await seek('lift', t)
+    for (const t of [0.5, 2.6, 5, 7, 8.5, 9.5, 10.6, 11.4, 11.9, 12.2, 12.6, 13.4, 14]) await seek('lift', t)
     await page.evaluate(downhillPilot)
     for (const s of [
-      15, 75, 115, 180, 205, 230, 255, 335, 361, 485, 521, 593, 610, 655, 683, 714, 852, 981, 1005, 1052,
-      1075, 1098, 1266, 1377, 1394, 1412, 1440, 1465, 1528, 1599, 1640, 1835, 1852, 1870, 1918, 1946, 1987,
-      2085
+      9, 15, 28, 43, 55, 65, 75, 84, 92, 105, 115, 135, 155, 170, 180, 205, 230, 255, 295, 335, 361, 485, 521,
+      593, 610, 655, 683, 714, 852, 981, 1005, 1052, 1075, 1098, 1266, 1377, 1394, 1412, 1440, 1465, 1528,
+      1599, 1640, 1835, 1852, 1870, 1918, 1946, 1987, 2085
     ])
       await seek('down', s)
     const earned = await page.evaluate(() => {

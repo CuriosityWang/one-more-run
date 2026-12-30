@@ -333,7 +333,7 @@ function enterField(solo: boolean, tape?: GhostTape) {
   })
   pendingField = request
   const ready = fieldCode.then(async (scenes) => {
-    if (!tape) await scenes.prepareSummit()
+    await scenes.prepareSummit()
     return scenes
   })
   void Promise.all([ready, music.prepareField()]).then(

@@ -91,14 +91,12 @@ export function zenMode(
   action: MeadowAction,
   seed: number,
   section: number,
-  summit: HTMLImageElement
+  painting: T.Texture
 ) {
   const model = new ZenPlay(action, seed, section)
   const { course: c, run, chuan: a, xiao: b } = model
   const scene = new T.Scene()
   const world = landscape(sky)
-  const painting = new T.Texture(summit)
-  painting.needsUpdate = true
   if (section === 0) model.watchDawn()
   scene.add(world.stage)
   const mat = enamel()
@@ -250,11 +248,14 @@ export function zenMode(
     cam.updateMatrixWorld()
     world.sky.position.copy(cam.position)
     const approach = smooth(s, 248, 525)
-    const size = mix(0.465 + 0.16 * approach, 0.53, opening)
+    const size = mix(0.544 + 0.173 * approach, 0.606, opening)
     // The piste curls past the shoulder after the turn-off. Carry the
     // peak out to the right before exposing the next valley.
-    const angle = 0.021 + 0.15 * smooth(s, 8, 396) + 0.19 * approach + 1.67 * smooth(s, 460, 715)
-    dawn.place(cam, angle - mid / 1700, mix(0.221 + 0.087 * approach, 0.348, opening), size)
+    const angle =
+      mix(0.057 + 0.084 * opening, 0.31, smooth(aspect, 0.42, 1.75)) +
+      0.17 * approach +
+      1.67 * smooth(s, 460, 715)
+    dawn.place(cam, angle - mid / 1700, mix(0.232 + 0.078 * approach, 0.355, opening), size)
     props.focus(cam, mid, model.origin - s)
   }
   function draw(_aspect: number, low: boolean) {
@@ -301,7 +302,7 @@ export function zenMode(
     dawn.light(model.morningTime, model.daylight, 1 - smooth(model.progressS, 660, 730), low)
     world.light.value = 0.39 * sun.day + 0.065 * sun.dusk
     const u = post.u
-    u.night.value = mix(0.76 * sun.lake + 0.59 * sun.veil, 1 - 0.31 * smooth(model.morningTime, 0, 11), shade)
+    u.night.value = mix(0.76 * sun.lake + 0.59 * sun.veil, 1 - 0.69 * smooth(model.morningTime, 0, 13), shade)
     u.sunset.value = (0.87 * sun.dusk + 0.14 * sun.day + 0.08 * sun.veil) * (1 - weight)
     u.memory.value = (0.14 + 0.21 * sun.dusk) * (1 - weight)
     u.glow.value = 0.23 + 0.36 * energy + 0.35 * sun.dusk
