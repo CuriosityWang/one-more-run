@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { clamp, mix, smooth } from './course'
-import { noise, Paint, tau, type XYZ } from './paint'
+import { noise, Paint, tau, treeFade, type XYZ } from './paint'
 import { starlightSet } from './starlightSet'
 import { campfire } from './campfire'
+import { paperLights } from './lanterns'
 import { cliffViews } from './cliffViews'
 import { canyonRail } from './canyonRail'
 import type { MeadowPlay } from './meadowPlay'
@@ -125,22 +126,30 @@ function balloonMesh(color: number, mat: T.Material) {
   return p.draw(mat)
 }
 
+// Share the real wire heights with the diffuse light baked into the snow.
+// The spans over the high route have a wider, fainter pool.
+const wires: { s: number; ceiling: number }[] = []
+for (let s = aurora.start + 45; s <= iceCave.start - 17; s += 46) {
+  const high = s > skyways[2].start - 72 && s < skyways[2].end + 44
+  wires.push({ s, ceiling: high ? 26 : 8.5 })
+}
+
 function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
   const mat = new T.ShaderMaterial({
     uniforms: { time: { value: 0 }, hearth: { value: light }, boots: { value: new T.Vector4() } },
     vertexShader: `
       attribute float ice, offset;
       varying float lane;
-      attribute float aurora;
+      attribute vec2 aurora;
       varying vec3 v, N;
-      varying float vIce, vAurora;
+      varying float vIce, vAurora, spill;
       void main(){
-        lane=offset; v = position; N = normal; vIce = ice; vAurora = aurora;
+        lane=offset; v = position; N = normal; vIce = ice; vAurora = aurora.x; spill=aurora.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(v, 1.);
       }`,
     fragmentShader: `
       varying vec3 v, N;
-      varying float vIce, vAurora;
+      varying float vIce, vAurora, spill;
       uniform float time; varying float lane;
       uniform vec4 hearth,boots;
       ${noise}
@@ -192,7 +201,8 @@ function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
           snow=mix(snow,vec3(.23,.12,.081),soot*.96);
           snow*=1.-.21*shade*(1.-smoothstep(121.,289.,d2));
         }
-        gl_FragColor = vec4(haze(snow, v), 1. - warmth*.79);
+        snow+=vec3(.18,.054,-.09)*spill;
+        gl_FragColor = vec4(haze(snow, v), 1. - warmth*.79 - spill*.18);
       }`
   })
 
@@ -214,12 +224,18 @@ function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
     const pos = g.getAttribute('position')
     const offset = new T.BufferAttribute(new Float32Array(pos.count), 1)
     const ice = new T.BufferAttribute(new Float32Array(pos.count), 1)
-    const veil = new T.BufferAttribute(new Float32Array(pos.count), 1)
+    const veil = new T.BufferAttribute(new Float32Array(pos.count * 2), 2)
     for (let r = 0; r < rows.length; r++) {
       const s = rows[r]
       const cx = trackCenter(s)
       const au =
         smooth(s, aurora.start, aurora.start + 110) * (1 - smooth(s, aurora.end + 42, finishLine + 20))
+      let pool = 0
+      for (const wire of wires) {
+        const distance = Math.abs(wire.s - s)
+        if (distance < wire.ceiling * 1.6)
+          pool += (8.5 / wire.ceiling) ** 2 * Math.exp(-2.2 * (distance / wire.ceiling) ** 2)
+      }
       for (let c = 0; c < cols; c++) {
         const idx = r * cols + c
         const off = slopeOffsets[c]
@@ -227,7 +243,7 @@ function buildSlopeFloor(scene: T.Scene, light: T.Vector4) {
         pos.setXYZ(idx, x, groundY(s, x), -s)
         offset.setX(idx, off)
         ice.setX(idx, lakeIceAt(s, off))
-        veil.setX(idx, au * (1 - smooth(Math.abs(off), 16, 26)))
+        veil.setXY(idx, au * (1 - smooth(Math.abs(off), 16, 26)), pool * (1 - smooth(Math.abs(off), 6, 21)))
       }
     }
     const indices = g.getIndex()!
@@ -263,11 +279,12 @@ export function buildSkyDome(scene: T.Scene) {
         wonder: { value: 0 },
         winter: { value: 0 },
         meteor: { value: -1 },
-        shower: { value: 0 }
+        shower: { value: 0 },
+        duet: { value: 0 }
       },
       vertexShader: `varying vec3 dir; void main(){ dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `
-        varying vec3 dir; uniform float time, night, veil, meteor,wonder,winter,shower;
+        varying vec3 dir; uniform float time, night, veil, meteor,wonder,winter,shower,duet;
         ${noise}
         void main(){
           vec3 d = normalize(dir); float h = d.y;
@@ -288,6 +305,15 @@ export function buildSkyDome(scene: T.Scene) {
           dark += vec3(.52,.36,1.15)*exp(-abs(twin)*11.)*beams*smoothstep(-.014,.034,twin)*smoothstep(.18,.67,wonder);
           float rose=line-.32+.08*sin(a*5.+time*.3+.71);
           dark+=mix(vec3(1.,.3,.54),vec3(1.,.74,.24),w)*exp(-abs(rose)*9.)*beams*smoothstep(.52,1.,wonder);
+          if(duet>.001){
+            // Two crossing silk ribbons lengthen with each exchange.
+            float span=(1.-smoothstep(duet*.89,duet*1.21,abs(a)))*smoothstep(.0,.22,duet);
+            float ridge=.15+.042*cos(a*4.+time*.23);
+            float braid=.063*sin(a*5.+time*.33);
+            float shimmer=.49+.51*beams;
+            dark+=span*shimmer*(vec3(.1,.51,1.4)*exp(-abs(h-ridge-braid)*53.)
+                           +vec3(1.45,.46,.07)*exp(-abs(h-ridge+braid)*53.));
+          }
           if(winter>.5) {
             float dust=brush(uv*vec2(11.,30.))+.36*brush(uv*vec2(39.,80.));
             float belt=exp(-abs(h-.16-.13*sin(a*3.+.84))*12.);
@@ -383,6 +409,8 @@ function buildDeerHerd(scene: T.Scene, mat: T.Material) {
   return (m: MeadowPlay) => {
     const sMid = m.progressS,
       t = m.run.time
+    const gathering = t - m.director.herdAt
+    const cross = smooth(gathering, 0, 0.83) * (1 - smooth(gathering, 2.16, 3.1))
     const d = sMid - m.director.deerS
     const active = d >= 0 && d < 80
     const show = (sMid > lake.start - 40 && sMid < lake.end + 10) || active
@@ -392,12 +420,17 @@ function buildDeerHerd(scene: T.Scene, mat: T.Material) {
       if (!show) continue
       // Trot briskly along the eastern lake bank alongside the skiers!
       const ds = active ? sMid + 7 + i * 3.9 : clamp(sMid + 14 + i * 5.2, lake.start + 48, lake.end - 65)
-      const x =
-        trackCenter(ds) + trackHalf(ds) - 3.2 + i * 2.2 - (active ? 12 * Math.sin((Math.PI * d) / 80) : 0)
-      const z = -ds
+      const ahead = mix(ds, sMid + 8 + i * 2.8, cross)
+      const bank = trackHalf(ds) - 3.2 + i * 2.2 - (active ? 12 * Math.sin((Math.PI * d) / 80) : 0)
+      const x = trackCenter(ahead) + mix(bank, (i % 2 ? -1 : 1) * i * 1.35, cross)
+      const z = -ahead
       const phase = t * 9.5 + i * 1.4
-      fig.position.set(x, groundY(ds, x) + 0.08 + (active ? 1.62 : 0.08) * Math.abs(Math.sin(phase)), z)
-      fig.rotation.y = Math.PI * 0.5
+      fig.position.set(
+        x,
+        groundY(ahead, x) + 0.08 + (active ? 1.62 : 0.08 + cross * 0.76) * Math.abs(Math.sin(phase)),
+        z
+      )
+      fig.rotation.y = Math.PI * 0.5 + (gathering < 1.5 ? 1 : -1) * 2.5 * cross * (1 - cross)
       legs.forEach((leg, j) => {
         leg.rotation.z = (j < 2 ? 1 : -1) * (j % 2 ? 1 : -1) * 0.5 * Math.sin(phase)
       })
@@ -415,7 +448,7 @@ function tunnelBank() {
   const zero = new T.BufferAttribute(new Float32Array(p.count), 1)
   snow.setAttribute('offset', offset)
   snow.setAttribute('ice', zero)
-  snow.setAttribute('aurora', zero)
+  snow.setAttribute('aurora', new T.BufferAttribute(new Float32Array(p.count * 2), 2))
   for (let i = 0; i <= rows; i++) {
     const s = trainCrossing.emerge - (i + 1.2)
     const edge = trackCenter(s) + trackHalf(s)
@@ -448,6 +481,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   // Overhead bunting strings (Act 1 & Act 3) + Warm hanging lantern wires across Aurora Corridor (Act 4) + Finish Arch (Act 5)
   const p = new Paint()
   const lampCoords: XYZ[] = []
+  const hangers: XYZ[] = []
 
   // Leave the high launch lanes clear of overhead strings.
   const colors = [0xe54635, 0xffc255, 0x397ea5, 0xfff2d3]
@@ -470,9 +504,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   }
 
   // Overhead warm lantern strings across Act 4 Aurora Corridor
-  for (let s = aurora.start + 45; s <= iceCave.start - 17; s += 46) {
-    // Leave room for the wide shot above the skiers at the apex.
-    const ceiling = s > skyways[2].start - 72 && s < skyways[2].end + 44 ? 26 : 8.5
+  for (const { s, ceiling } of wires) {
     const cx = trackCenter(s),
       hw = trackHalf(s) + 1
     const yL = groundY(s, cx - hw) + ceiling,
@@ -485,9 +517,7 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
         um = (i + 0.5) / 9
       const pt = (u: number): XYZ => [mix(cx - hw, cx + hw, u), mix(yL, yR, u) - 2.8 * u * (1 - u), -s]
       p.pole(pt(u0), pt(u1), 0.03, trim)
-      const c = pt(um)
-      p.oval([c[0], c[1] - 0.34, c[2]], [0.22, 0.28, 0.22], amber, [0, 0, 0], 8)
-      lampCoords.push([c[0], c[1] - 0.34, c[2]])
+      hangers.push(pt(um))
     }
   }
 
@@ -512,24 +542,23 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
   const fyTop = Math.max(fyL, fyR) + 9.2
   p.pole([fx - fw, fyL - 0.5, -finishLine], [fx - fw, fyTop, -finishLine], 0.34, wood)
   p.pole([fx + fw, fyR - 0.5, -finishLine], [fx + fw, fyTop, -finishLine], 0.34, wood)
-  p.curved(
-    [
-      [fx - fw, fyTop, -finishLine],
-      [fx, fyTop + 3.2, -finishLine],
-      [fx + fw, fyTop, -finishLine]
-    ],
-    0.26,
-    0xffca4b
-  )
+  const span: XYZ[] = [
+    [fx - fw, fyTop, -finishLine],
+    [fx, fyTop + 3.2, -finishLine],
+    [fx + fw, fyTop, -finishLine]
+  ]
+  p.curved(span, 0.26, 0xe8ad59)
+  const arch = new T.CatmullRomCurve3(span.map(([x, y, z]) => new T.Vector3(x, y, z)))
   for (let i = 0; i <= 10; i++) {
-    const u = i / 10
-    const lx = mix(fx - fw, fx + fw, u)
-    const ly = fyTop + 3.2 * 4 * u * (1 - u)
-    lampCoords.push([lx, ly, -finishLine])
+    const { x, y, z } = arch.getPointAt((i + 0.5) / 11)
+    hangers.push([x, y, z])
   }
 
+  const pendants = paperLights(scene, true, hangers.length)
+  hangers.forEach(([x, y, z], i) => pendants.set(i, x, y, z, z === -finishLine ? 0.92 : 0.67, i * 2.37))
+  pendants.show(hangers.length)
   scene.add(p.draw(mat))
-  return lampCoords
+  return { lampCoords, pendants }
 }
 
 export function buildForest(
@@ -537,25 +566,49 @@ export function buildForest(
   trees: { x: number; z: number; y: number; size: number }[],
   atlas: T.Texture
 ) {
+  // Draw all three atlas variants in one far-to-near pass. An atlas slice
+  // belongs to a tree, not to its changing position in the draw order.
+  const slices = [
+    [0, 588, 287],
+    [596, 952, 774],
+    [955, 1536, 1096]
+  ]
+  const order = trees.map((tree, i) => ({ tree, slice: slices[i % slices.length] }))
+  const g = new T.InstancedBufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3))
+  g.setIndex([0, 1, 2, 0, 2, 3])
+  const bases = new T.InstancedBufferAttribute(new Float32Array(trees.length * 4), 4)
+  const frames = new T.InstancedBufferAttribute(new Float32Array(trees.length * 3), 3)
+  g.setAttribute('tree', bases)
+  g.setAttribute('slice', frames)
   const mat = new T.ShaderMaterial({
+    transparent: true,
     uniforms: { atlas: { value: atlas }, eye: { value: new T.Vector3() } },
     vertexShader: `
+      attribute vec4 tree;
+      attribute vec3 slice;
       uniform vec3 eye;
       varying vec2 tex;
       varying vec3 v;
       varying float fade;
+      ${treeFade}
       void main(){
-        vec3 root = instanceMatrix[3].xyz;
-        float size = instanceMatrix[0].x;
+        vec3 root = tree.xyz;
+        float size = tree.w;
+        fade = treeOpacity(root);
+        if (fade <= 0.) {
+          gl_Position = vec4(2.,2.,2.,1.);
+          return;
+        }
         vec3 right = vec3(viewMatrix[0][0], 0., viewMatrix[2][0]);
-        v = root + size * (position.x * right + vec3(0., position.y, 0.));
-        tex = uv;
+        float px = mix(slice.x, slice.y, position.x);
+        v = root + size * ((px - slice.z) / 930. * right + vec3(0., position.y - .055, 0.));
+        tex = vec2(px / 1536., position.y);
         vec2 ray = eye.xz - cameraPosition.xz;
         float f = clamp(dot(root.xz - cameraPosition.xz, ray) / max(.01, dot(ray, ray)), 0., 1.);
         float radius = mix(1.4 + size * .32, .92 + size * .17, f);
         float clear = distance(root.xz, cameraPosition.xz + f * ray);
-        fade = step(radius, clear + step(.999, f) * radius);
-        fade *= 1. - smoothstep(130., 195., distance(root.xz, eye.xz));
+        fade *= max(smoothstep(radius, radius + .9, clear), smoothstep(.83, 1., f));
         gl_Position = projectionMatrix * viewMatrix * vec4(v, 1.);
       }`,
     fragmentShader: `
@@ -564,45 +617,26 @@ export function buildForest(
       ${noise}
       void main(){
         vec4 col = texture2D(atlas, tex);
-        if (col.a < .36 || fade < .03) discard;
-        col.rgb = mix(vec3(.88, .89, .96), col.rgb, smoothstep(.03, .92, fade));
-        gl_FragColor = vec4(haze(col.rgb * vec3(1., .986, 1.07) * (.87 + .17 * tex.y), v), 1.);
+        if (col.a <= .20 || fade <= 0.) discard;
+        vec3 rgb = haze(col.rgb * vec3(1., .986, 1.07) * (.87 + .17 * tex.y), v);
+        gl_FragColor = vec4(rgb, fade * smoothstep(.20, .52, col.a));
       }`
   })
-  const slices = [
-    [0, 588, 287],
-    [596, 952, 774],
-    [955, 1536, 1096]
-  ]
-  const groups = slices.map(([left, right, mid], index) => {
-    const g = new T.PlaneGeometry(1, 1, 1, 6)
-    const pos = g.getAttribute('position'),
-      uv = g.getAttribute('uv')
-    for (let i = 0; i < pos.count; i++) {
-      const pix = mix(left, right, uv.getX(i))
-      pos.setXY(i, (pix - mid) / 930, uv.getY(i) - 0.055)
-      uv.setX(i, pix / 1536)
-    }
-    const list = trees.filter((_, j) => j % 3 === index)
-    const mesh = new T.InstancedMesh(g, mat, list.length)
-    mesh.frustumCulled = false
-    scene.add(mesh)
-    return { list, mesh }
-  })
-  const m4 = new T.Matrix4()
+  const mesh = new T.Mesh(g, mat)
+  mesh.frustumCulled = false
+  mesh.renderOrder = -8 // above the sky, behind snow and lights
+  scene.add(mesh)
   return {
-    gather(az: number, bz: number) {
-      for (const { list, mesh } of groups) {
-        let j = 0
-        for (const t of list) {
-          if (Math.abs(t.z - az) > 195 && Math.abs(t.z - bz) > 195) continue
-          m4.makeTranslation(t.x, t.y, t.z)
-          m4.elements[0] = t.size
-          mesh.setMatrixAt(j++, m4)
-        }
-        mesh.count = j
-        mesh.instanceMatrix.needsUpdate = true
+    upload(origin = 0, originY = 0) {
+      order.sort((a, b) => a.tree.z - b.tree.z)
+      let i = 0
+      for (const { tree, slice } of order) {
+        if (!tree.size) continue
+        bases.setXYZW(i, tree.x, tree.y - originY, tree.z + origin, tree.size)
+        frames.setXYZ(i++, slice[0], slice[1], slice[2])
       }
+      g.instanceCount = i
+      bases.needsUpdate = frames.needsUpdate = true
     },
     focus(x: number, z: number) {
       mat.uniforms.eye.value.set(x, 0, z)
@@ -619,8 +653,9 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
   const tickTrain = canyonRail(scene, mat)
   const tickSet = starlightSet(scene, mat)
   const vistas = cliffViews(scene, mat)
-  const overheadLamps = buildLanternCorridor(scene, mat)
+  const { lampCoords: overheadLamps, pendants } = buildLanternCorridor(scene, mat)
   const grove = buildForest(scene, layout.trees, treeAtlas)
+  grove.upload()
 
   // Place cabins, snowmen, clocktower & floating hot-air balloons.
   for (const h of layout.cabins) {
@@ -672,15 +707,18 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
     grove,
     updateShared(model: MeadowPlay, low = false) {
       const t = model.run.time
+      pendants.time.value = low ? 0 : t
       fire.update(model.progressS, t, low)
       tickFloor(t, model)
       roofs.visible = model.progressS > 211 && model.progressS < 558
       tickDeer(model)
       skyDome.material.uniforms.wonder.value = model.wonder
+      const d = model.director
+      skyDome.material.uniforms.duet.value =
+        ((d.lights - (1 - smooth(t - d.ringAt, 0, 0.48))) / 3) * (1 - smooth(model.progressS, 1845, 1922))
       tickSet(model, low)
       vistas(model, low)
       tickTrain(model, low)
-      grove.gather(model.chuan.z, model.xiao.z)
       for (let i = 0; i < balloons.length; i++) {
         const b = balloons[i]
         const x = trackCenter(b.s) + b.off + Math.sin(t * 0.25 + i) * 6

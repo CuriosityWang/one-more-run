@@ -405,3 +405,24 @@ test('十二组种子的冬夜提前起跳，离崖前开启镜面，双板落�
       assert.equal(cues.filter((k) => k === 'ice_touch').length, 1)
     }
 })
+
+test('跳幕冲线时明信片兜底抓拍至少隔开 1.4 秒，不会连续两帧拍出重复画面', () => {
+  const m = new MeadowPlay(() => {})
+  m.soloAssist = true
+  m.jumpToAct(4)
+  const photos = Object.create(StarlightPostcard.prototype)
+  photos.taken = [false, false, false, false]
+  photos.reset()
+  const times = []
+  for (let i = 0; i < 1600 && !m.finished; i++) {
+    m.tick(1 / 120, { blue: { steer: 0, tuck: true }, orange: idle })
+    const slot = photos.next(m)
+    if (slot >= 0) {
+      photos.taken[slot] = true
+      times.push([slot, m.run.time])
+    }
+  }
+  const fallbacks = times.filter(([slot]) => slot === 1 || slot === 2)
+  assert.equal(fallbacks.length, 2)
+  assert.ok(Math.abs(fallbacks[1][1] - fallbacks[0][1]) >= 1.39, String(fallbacks))
+})

@@ -288,11 +288,10 @@ h1 {
   overflow-y: auto;
   touch-action: pan-y;
 }
-#app:not([data-scene='meadow']) #snow-choices,
-#app[data-scene='challenge'] #remember-choice {
+#app:is([data-scene='challenge'], [data-scene='meadow']) #remember-choice,
+#app[data-mode='race'] #settings {
   display: none;
 }
-#snow-choices,
 #open-letter {
   border-top: 1px solid #18395521;
 }
@@ -850,75 +849,117 @@ h1 {
     translate: 0 0;
   }
 }
+#app :is(#tools, #hud)[inert] {
+  display: none;
+}
 #veil {
   display: grid;
   place-items: center;
-  background: #102a4566;
-  backdrop-filter: blur(10px);
   z-index: 5;
 }
-#sheet {
+#veil,
+#partner::backdrop {
+  background: #102a453b;
+}
+#sheet,
+#partner {
   position: relative;
-  padding: 30px 32px 22px;
-  width: min(385px, 90vw);
+  width: min(312px, 90vw);
   max-height: 94dvh;
   overflow: auto;
   text-align: center;
   color: var(--deep);
-  border-radius: 25px;
-  background: var(--cream);
-  box-shadow: 0 17px 60px #061b374a;
+  border: 1px solid #fff9e8;
+  border-radius: 22px;
+  background: #fff9ebf5;
+  box-shadow: 0 12px 46px #1029404a;
+  touch-action: pan-y;
+  padding: 22px 24px 15px;
 }
-#close {
+#partner {
+  position: fixed;
+  padding-bottom: 25px;
+}
+#partner .ridge {
+  width: 65px;
+  height: 24px;
+  color: #2a526f;
+}
+#partner button:not(.orb) {
+  width: 100%;
+  margin-top: 14px;
+  border-radius: 13px;
+  min-height: 60px;
+  justify-content: space-between;
+  padding: 0 18px;
+  background: #1c506e;
+  color: var(--cream);
+  font-size: 18px;
+}
+#partner button#split-select {
+  background: #a84522;
+}
+#partner button:hover {
+  filter: brightness(1.12);
+}
+#partner small {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+#close,
+#partner-back {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 6px;
+  right: 6px;
   background: none;
   box-shadow: none;
-}
-.mark svg {
-  width: 68px;
-  height: 31px;
+  backdrop-filter: none;
 }
 h2 {
   font-size: 43px;
   margin-top: 0.28em;
 }
+#sheet h2,
+#partner h2 {
+  font: 700 25px/1.24 var(--serif);
+  letter-spacing: 0.16em;
+  margin: 4px 0;
+}
 #info {
-  font-size: 17px;
-  line-height: 1.7;
-  letter-spacing: 0.12em;
-  margin: 0.83em 0 1.36em;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  margin: 6px 0 16px;
 }
 #sheet .go {
-  font-size: 17px;
+  font-size: 16px;
 }
-#app:not([data-scene='meadow']) #outings {
-  display: none;
-}
-#outings {
-  margin: -12px auto 12px;
+#sheet details {
+  border-top: 1px solid #1e435d20;
   font-size: 14px;
   touch-action: pan-y;
 }
-#outings summary {
-  color: #a34221;
+#sheet summary,
+#souvenir summary {
   cursor: pointer;
-  line-height: 44px;
+  line-height: 40px;
+  color: #456077;
+}
+#adjust #options {
+  position: static;
+  width: 100%;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  max-height: none;
+  padding: 0;
 }
 #outings p {
   text-align: left;
   margin: 0.7em 0;
   line-height: 1.62;
 }
-#outings b {
-  color: #0a5880;
-}
-#sheet {
-  touch-action: pan-y;
-}
 #pauseLinks {
-  margin-top: 20px;
+  margin: 11px 0 8px;
   display: flex;
   gap: 16px;
   justify-content: center;
@@ -926,6 +967,14 @@ h2 {
 #pauseLinks button {
   font-size: 14px;
   letter-spacing: 0.06em;
+  min-height: 40px;
+}
+@media (min-width: 840px) {
+  #app:not(:has(#coop-hud:not([hidden], .merged, .shared-view))) #veil {
+    justify-items: end;
+    padding-right: 6%;
+    background: linear-gradient(90deg, transparent 30%, #102a4545);
+  }
 }
 #curtain {
   pointer-events: none;
@@ -1313,10 +1362,9 @@ h2 {
   left: var(--pad);
   bottom: max(4vh, env(safe-area-inset-bottom));
   border-radius: 3em;
-  background: #fff9eaeb;
-  box-shadow: 0 4px 14px #152a411c;
-  padding: 0.8em 1.25em;
-  font-size: 15px;
+  background: #fff9eaaa;
+  padding: 0.78em 1.16em;
+  font-size: 13px;
 }
 #open-letter {
   cursor: pointer;
@@ -1345,7 +1393,7 @@ h2 {
   background:
     linear-gradient(113deg, #d4deda88, #f3d8ad91),
     url(./art/alps.webp) center/cover;
-  padding: 5.6vmin;
+  padding: max(68px, 8vh) 5.6vmin 5.6vmin;
   overflow: auto;
   touch-action: pan-y;
 }
@@ -1585,19 +1633,46 @@ h2 {
 #post-years button {
   min-height: 44px;
 }
-#post-back {
+#post-back,
+#post-plain {
   position: absolute;
   top: 1.5vh;
-  left: 2vw;
   color: white;
   text-shadow: 0 1px 6px #19334b;
+}
+#post-back {
+  left: 2vw;
+}
+#post-plain {
+  right: 2vw;
+  letter-spacing: 0.06em;
+}
+#post-plain span {
+  font-size: 0.9em;
+  font-weight: 400;
+}
+#post-plain b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 600px) {
+  #post-plain {
+    flex-direction: column;
+    align-items: end;
+    gap: 1px;
+    font-size: 12px;
+  }
+}
+#post-plain svg {
+  width: 24px;
+  height: 17px;
 }
 #post-copy {
   max-width: 100%;
   padding: 8px;
 }
-#flurry-action,
-#field-action {
+#flurry-action {
   pointer-events: auto;
   position: absolute;
   display: flex;
@@ -1629,9 +1704,34 @@ h2 {
   padding: 3px 5px;
   font: 700 14px var(--type);
 }
-#field-action {
-  top: max(5vh, env(safe-area-inset-top));
+#winter-view {
+  position: absolute;
+  pointer-events: auto;
+  top: max(4.45vh, env(safe-area-inset-top));
   left: max(var(--pad), env(safe-area-inset-left));
+  color: var(--navy);
+}
+#app:not([data-winter]) #winter-view {
+  display: none;
+}
+#winter-view[aria-pressed='true'] {
+  background: #113756d9;
+  color: var(--cream);
+}
+#app[data-winter] :is(#hud, #tools) {
+  transition: opacity 0.55s, visibility 0.55s;
+}
+#app[data-quiet] :is(#hud, #tools) {
+  opacity: 0;
+  visibility: hidden;
+}
+#app[data-lift] :is(#winter-view, .field-pad, .pane-hint, #split-line) {
+  display: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  #winter-view {
+    top: max(3.65vh, env(safe-area-inset-top));
+  }
 }
 #app[data-touch] #flurry-action {
   right: auto;
@@ -1650,7 +1750,7 @@ h2 {
 }
 @media (max-width: 700px) and (orientation: portrait) {
   #album {
-    padding: max(56px, 7vh) 6vw 3vh;
+    padding: max(66px, 7vh) 6vw 3vh;
   }
   .paper {
     grid-template-columns: 1fr;
@@ -1686,7 +1786,8 @@ h2 {
   #postcard figcaption {
     padding-top: 8px;
   }
-  #post-back {
+  #post-back,
+  #post-plain {
     top: 7px;
   }
   #book {
@@ -1698,7 +1799,7 @@ h2 {
 }
 @media (max-height: 580px) and (orientation: landscape) {
   #album {
-    padding: 6px 4vw;
+    padding: 61px 4vw 6px;
   }
   .paper {
     grid-template-columns: 1fr 1.24fr;
@@ -1706,13 +1807,19 @@ h2 {
     gap: 4vw;
     width: min(95vw, 900px);
   }
-  #post-back {
+  #post-back,
+  #post-plain {
     top: 8px;
-    left: 5vw;
     background: #133652e6;
     border-radius: 30px;
     font-size: 12px;
     padding: 8px 12px;
+  }
+  #post-back {
+    left: 5vw;
+  }
+  #post-plain {
+    right: 5vw;
   }
   .post-mark {
     display: none;
@@ -1762,13 +1869,7 @@ h2 {
 #app:not([data-scene='meadow']) #field-photo {
   display: none;
 }
-#field-photo {
-  position: absolute;
-  pointer-events: auto;
-  right: calc(max(var(--pad), env(safe-area-inset-right)) + 114px);
-  top: max(env(safe-area-inset-top), 4.45vh);
-}
-#app[data-scene='meadow'] :is(#tools .orb, #field-photo, #close) {
+#app[data-scene='meadow'] :is(#tools .orb, #winter-view, #close) {
   min-width: 44px;
   min-height: 44px;
 }
@@ -1778,17 +1879,6 @@ h2 {
 #post-print:disabled {
   opacity: 0.5;
 }
-@media (max-width: 520px) {
-  #field-photo {
-    right: calc(max(var(--pad), env(safe-area-inset-right)) + 106px);
-    top: max(3.65vh, env(safe-area-inset-top));
-  }
-  #field-action {
-    font-size: 13px;
-    padding: 8px 12px;
-  }
-}
-
 @media (max-height: 690px) and (orientation: portrait) {
   #app:has(#book:not([hidden])) .mast {
     top: 68%;
@@ -1840,7 +1930,8 @@ h2 {
   border-radius: 2.5em;
   padding: 0.76em 1.21em;
   box-shadow: 0 2px 9px #70492621;
-  font-size: clamp(13px, 1.13vw, 20px);
+  font-size: clamp(16px, 1.27vw, 22px);
+  min-width: 10.6em;
   white-space: nowrap;
   letter-spacing: 0.04em;
 }
@@ -1851,10 +1942,6 @@ h2 {
 #app:not(.loaded) #outdoor-actions,
 [data-snow-start] #outdoor-actions {
   visibility: hidden;
-}
-#post-plain {
-  color: #925031;
-  letter-spacing: 0.01em;
 }
 #coop-hud {
   position: absolute;
@@ -1868,7 +1955,6 @@ h2 {
   background: #fffbe5aa;
   box-shadow: 0 0 7px #132c4670;
 }
-#field-modes,
 #valley-banner,
 .pane-hint {
   position: absolute;
@@ -1876,37 +1962,15 @@ h2 {
   transform: translateX(-50%);
   text-align: center;
 }
-#field-modes {
-  top: clamp(76px, 10vh, 130px);
-  display: flex;
-  pointer-events: auto;
-  background: #142d48e3;
-  border: 1px solid #ffedc788;
-  border-radius: 40px;
-  padding: 4px;
-  box-shadow: 0 4px 20px #14253e28;
-}
-#field-modes button {
-  color: #fcf3dd;
-  padding: 0.66em 1.25em;
-  font: 600 clamp(14px, 1.3vw, 19px) var(--serif);
-  border-radius: 36px;
-  white-space: nowrap;
-}
-#field-modes button[aria-pressed='true'],
-#field-modes button:hover {
-  background: var(--cream);
-  color: var(--navy);
-}
 #valley-banner {
-  top: 14%;
+  top: max(14%, 74px);
   white-space: nowrap;
   text-shadow:
     0 1px 5px #132b49,
     0 1px 12px #132b49;
   letter-spacing: 0.15em;
   color: #fff6dd;
-  font-size: clamp(18px, 1.7vw, 32px);
+  font-size: clamp(15px, 1.6vw, 28px);
   transition: opacity 0.35s;
 }
 .pane-hint {
@@ -1971,8 +2035,8 @@ h2 {
   background: #174269;
 }
 #coop-hud.merged :is(#split-line, .pane-hint.orange, .field-pad.orange),
-#coop-hud.finishing :is(.pane-hint, .field-pad, #field-modes, .beacon),
-#app:has(#coop-finish:not([hidden])) :is(#field-action, #field-photo, #tools) {
+#coop-hud.finishing :is(.pane-hint, .field-pad, .beacon),
+#app:has(#coop-finish:not([hidden])) :is(#tools, #valley-banner) {
   display: none;
 }
 .merged .pane-hint.blue {
@@ -2011,17 +2075,18 @@ h2 {
   position: absolute;
   inset: 0;
   display: flex;
+  gap: clamp(18px, 4vw, 68px);
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: clamp(10px, 2vh, 24px);
   background: linear-gradient(#122c4655, #0e2039b5);
-  backdrop-filter: blur(4px);
   animation: rise 0.72s both;
   pointer-events: auto;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 14px;
 }
 #four-prints {
-  width: min(86vw, 83dvh, 850px);
+  width: min(50vw, 102dvh, 860px);
   transform: rotate(-2deg);
   box-shadow: 0 16px 42px #10223685;
 }
@@ -2033,21 +2098,42 @@ h2 {
 }
 .coop-finish-actions {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 0 6px;
+  gap: 6px;
+  text-align: center;
+  font-size: clamp(14px, 1.3vw, 20px);
+  color: var(--cream);
+  text-shadow: 0 2px 7px #092441;
+  width: min(38vw, 440px);
+  max-height: 91dvh;
 }
-.coop-finish-actions .link {
-  color: white;
-  text-shadow: 0 1px 5px #052242;
+#camp-invite {
+  margin: 0 0 0.65em;
+  font-size: 1.12em;
+}
+.coop-finish-actions .link,
+#souvenir summary {
+  color: inherit;
+  text-shadow: inherit;
 }
 .coop-finish-actions .go {
-  font-size: clamp(14px, 1.25vw, 20px);
-  min-width: auto;
-  padding: 0.75em 1.32em;
-  letter-spacing: 0.03em;
+  font-size: inherit;
+  letter-spacing: 0.08em;
+}
+#souvenir {
+  width: 100%;
+  border-top: 1px solid #fff7d944;
+  border-radius: 0 0 12px 12px;
+  font-size: 14px;
+  padding-bottom: 10px;
+}
+#souvenir[open] {
+  background: #102940cc;
+}
+#coop-snap {
+  padding: 10px;
+  margin-bottom: 8px;
 }
 #toggle-solo {
   display: block;
@@ -2068,117 +2154,37 @@ h2 {
   .pane-hint {
     bottom: 13%;
   }
-  #field-modes {
-    top: 19%;
-  }
-  #four-prints {
-    width: min(62vw, 86dvh);
-  }
 }
 @media (max-width: 550px) {
-  #field-modes {
-    top: 16%;
-  }
   #outdoor-actions {
     margin-top: 10px;
   }
   #outdoor-actions .link {
-    font-size: 14px;
-  }
-  #coop-finish {
-    gap: 26px;
-  }
-  .coop-finish-actions {
-    width: min(320px, 94%);
-  }
-  .coop-finish-actions .go {
-    margin: 0 15%;
+    font-size: 15px;
   }
   .pane-hint {
     font-size: 12px;
     padding: 8px;
   }
 }
-
-#coop-hud.rescuing :is(#split-line, .pane-hint, .beacon) {
+@media (max-aspect-ratio: 1/1) {
+  #coop-finish {
+    flex-direction: column;
+    justify-content: safe center;
+    gap: 22px;
+  }
+  #four-prints {
+    width: min(84vw, 58dvh);
+  }
+  .coop-finish-actions {
+    width: min(90vw, 380px);
+  }
+}
+#coop-finish > * {
+  flex-shrink: 0;
+}
+#coop-hud.shared-view :is(#split-line, .pane-hint, .beacon) {
   display: none;
-}
-
-#app:not([data-mode='title']) #winter-now,
-#app[data-winter] #outings {
-  display: none;
-}
-#winter-now {
-  display: flex;
-  justify-content: flex-start;
-  min-height: 48px;
-  border-top: 1px solid #18395521;
-  width: 100%;
-  font: inherit;
-  color: var(--navy);
-  letter-spacing: 0;
-}
-#winter-now:before {
-  content: '';
-  width: 14px;
-  height: 14px;
-  background: transparent;
-  box-shadow: -4px 4px 0 1px #385e75;
-  border-radius: 50%;
-  margin: -4px 10px 0 5px;
-}
-#outdoor-actions #winter {
-  background: #172f51eb;
-  color: #fff9e9;
-  letter-spacing: 0.08em;
-}
-#post-winter,
-#pause-winter {
-  color: #2e5b78;
-  letter-spacing: 0.01em;
-}
-.post-actions:has(#post-winter:not([hidden])) {
-  gap: 8px;
-}
-.post-actions:has(#post-winter:not([hidden])) .go {
-  flex: 1 0 auto;
-  min-width: max-content;
-  max-width: 10.6em;
-  padding-inline: 0.8em;
-}
-#pause-winter {
-  display: block;
-  margin: auto;
-}
-#app[data-winter] #field-photo {
-  background: #fff9ebbb;
-}
-@media (max-width: 900px) and (orientation: landscape) {
-  #outdoor-actions {
-    gap: 5px;
-  }
-  #outdoor-actions .link {
-    font-size: 12px;
-    padding: 0.72em 0.8em;
-  }
-  #outdoor-actions svg {
-    width: 16px;
-  }
-}
-@media (max-width: 650px) and (orientation: landscape) {
-  .mast:has(#winter:not([hidden])) {
-    left: max(21.7%, 140px);
-  }
-}
-@media (max-width: 400px), (max-width: 720px) and (orientation: landscape) {
-  .post-actions:has(#post-winter:not([hidden])) .link {
-    font-size: 13px;
-    padding: 0.64em 0.25em;
-  }
-  .post-actions:has(#post-winter:not([hidden])) .go {
-    font-size: 14px;
-    padding-inline: 0.56em;
-  }
 }
 @media (max-height: 346px) and (orientation: landscape) {
   #post-title {
@@ -2202,15 +2208,6 @@ h2 {
     padding-top: 5px;
   }
 }
-@media (max-width: 370px) {
-  #outdoor-actions .link {
-    font-size: 13px;
-    padding: 0.74em 0.7em;
-  }
-  #outdoor-actions svg {
-    width: 17px;
-  }
-}
 
 .pane-hint:empty {
   visibility: hidden;
@@ -2222,20 +2219,21 @@ h2 {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 5px;
-  width: min(94%, 440px);
+  width: 100%;
   font-size: clamp(12px, 1.2vw, 16px);
 }
 #send-trail > div {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 #send-trail button {
   font: 600 1em var(--serif);
   color: var(--deep);
   letter-spacing: 0.025em;
-  padding: 0.72em 1.3em;
+  padding: 0.62em 0.78em;
   background: #fff9e8ed;
   border-radius: 30px;
   min-height: 42px;
@@ -2258,64 +2256,4 @@ h2 {
 }
 #app[data-from-trail='36'] #beacon-blue {
   color: #277ed8;
-}
-#app[data-from-trail] #outings {
-  display: none;
-}
-#coop-finish:has(#send-trail:not([hidden])) #four-prints {
-  width: min(87vw, 78dvh, 810px);
-}
-@media (max-height: 610px) {
-  #coop-finish:has(#send-trail:not([hidden])) {
-    flex-direction: row;
-    display: grid;
-    grid-template-columns: minmax(0, min(50%, 95dvh)) minmax(170px, min(43%, 333px));
-    grid-template-rows: 1fr 1fr;
-    gap: 10px clamp(12px, 4vw, 56px);
-    padding: 5px;
-  }
-  #coop-finish:has(#send-trail:not([hidden])) #four-prints {
-    width: 100%;
-    grid-row: 1/3;
-  }
-  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions {
-    display: grid;
-    grid-template-columns: repeat(2, max-content);
-    align-self: end;
-    gap: 3px 10px;
-  }
-  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions .go {
-    grid-column: span 2;
-    margin: 0 auto 6px;
-  }
-  #send-trail {
-    align-self: start;
-    justify-self: center;
-    width: 100%;
-    gap: 4px;
-  }
-  #send-trail > div {
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-  #send-trail button {
-    padding: 0.5em 0.96em;
-  }
-}
-@media (max-width: 450px) {
-  #coop-finish:has(#send-trail:not([hidden])) {
-    display: flex;
-    flex-direction: column;
-    padding: 5vw;
-    gap: 18px;
-  }
-  #coop-finish:has(#send-trail:not([hidden])) #four-prints {
-    width: min(86vw, 61dvh);
-  }
-  #send-trail {
-    align-self: center;
-  }
-  #coop-finish:has(#send-trail:not([hidden])) .coop-finish-actions {
-    align-self: center;
-  }
 }

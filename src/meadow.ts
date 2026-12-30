@@ -9,6 +9,7 @@ import type { GhostTape } from './memories'
 import { MeadowPlay, type DualInput, type MeadowAction } from './meadowPlay'
 import { StarlightPostcard, savePicture } from './starlightPostcard'
 import { movingProps } from './starlightSet'
+import { owlPass } from './snowyOwls'
 import { buildStarlightWorld, snowmanMesh } from './starlightScenery'
 import { buildInteractiveVisuals, skiTrail } from './starlightEffects'
 import {
@@ -119,15 +120,24 @@ export function meadow(
       at
     )
     const contactAge = run.time - model.director.cliffFiveAt
-    if (contactAge < 0.84 && at.cliff && !at.spinSide) {
+    const final = model.saluting
+    if (contactAge < 1 && at.cliff && (final || !at.spinSide)) {
       // Work in the shoulder's local frame so a pitched ski and a
       // turning torso never swing the pole basket through the other face.
       const mate = blue ? model.xiao : model.chuan
-      const side = mate.x > at.x ? 1 : -1
+      const side = final ? model.director.gloveSide * at.side : mate.x > at.x ? 1 : -1
       const pole = person.pole(side)
       const arm = pole.parent!
-      const strength = smooth(contactAge, 0, 0.22) * (1 - smooth(contactAge, 0.43, 0.84))
-      point.set((at.x + mate.x) / 2, (at.y + mate.y) / 2 + 1.55, (at.z + mate.z) / 2 - 0.12)
+      const strength = smooth(contactAge, 0, 0.24) * (1 - smooth(contactAge, 0.57, 1))
+      point.set((at.x + mate.x) / 2, (at.y + mate.y) / 2, (at.z + mate.z) / 2)
+      if (final) {
+        // Close the airborne pose around its moving centre. The recording,
+        // landing and simulation retain both skiers' actual trajectories.
+        person.root.position.lerp(proj.copy(point).setX(point.x - side * 0.95), strength)
+        person.root.rotation.y = mix(person.root.rotation.y, -side * 0.14, strength)
+      }
+      point.y += 1.55
+      point.z -= 0.12
       arm.parent!.worldToLocal(point).sub(arm.position).normalize()
       arm.quaternion.slerp(aim.setFromUnitVectors(grip.copy(pole.position).normalize(), point), strength)
       point
@@ -215,6 +225,12 @@ export function meadow(
     const jolt = 1 - smooth(run.time - me.stompAt, 0, 0.26)
     if (!low) cam.position.y -= jolt * (0.36 + 0.085 * Math.sin(57 * run.time))
     cam.lookAt(look)
+    // Ease back along the lens axis, including through the landing blend.
+    if (aspect < 0.84 && model.director.owlS >= 0) {
+      const pass = model.progressS - model.director.owlS
+      const glide = smooth(pass, 0, 36) * (1 - smooth(pass, 65, owlPass))
+      cam.translateZ(7.6 * (1 - smooth(aspect, 0.4, 0.84)) * glide)
+    }
     if (!low) cam.rotateZ(-0.042 * r.lean)
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
     cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst + 6.5 * weight)
@@ -243,6 +259,32 @@ export function meadow(
     post.u.travel.value = rider.s
     post.u.glow.value = smooth(rider.pose.lift, 0.3, 2.5) * 0.28
     post.u.powder.value = lowMotion ? 0 : rider.powder
+  }
+
+  // The pole origin sits at the centre of the mitten. After the shoulder
+  // rotations, close the remaining gap equally without stretching an arm.
+  function touchGloves() {
+    const t = run.time - model.director.finaleAt
+    const side = model.director.gloveSide
+    const weight = smooth(t, 0, 0.24) * (1 - smooth(t, 0.57, 1))
+    const delta = b.pole(-side).getWorldPosition(point).sub(a.pole(side).getWorldPosition(grip))
+    delta.x -= side * 0.17
+    a.root.position.addScaledVector(delta, weight * 0.5)
+    b.root.position.addScaledVector(delta, -weight * 0.5)
+  }
+
+  function aimSalute(cam: T.PerspectiveCamera, aspect: number) {
+    const centre = point.lerpVectors(a.root.position, b.root.position, 0.5)
+    const phase = run.time - model.director.finaleAt
+    const pull = lowMotion ? 0 : smooth(phase, 0.64, 1.18)
+    const span = Math.abs(a.root.position.x - b.root.position.x)
+    const distance = Math.max(5.4 + 4 * pull, (span + 2.7) / aspect + 0.75)
+    cam.position.set(centre.x - 0.65, centre.y + 2.6 + 1.5 * pull, centre.z + distance)
+    cam.lookAt(centre.x, centre.y + 1.42, centre.z)
+    cam.aspect = aspect
+    cam.fov = 52
+    cam.updateProjectionMatrix()
+    cam.updateMatrixWorld()
   }
 
   function aimRescue(cam: T.PerspectiveCamera, aspect: number) {
@@ -321,7 +363,8 @@ export function meadow(
     const { chuan: left, xiao: right } = model
     const mid = model.progressS
     const x = (left.x + right.x) / 2
-    if (model.rescued) aimRescue(portrait, 1.6)
+    if (model.saluting) aimSalute(portrait, 1.6)
+    else if (model.rescued) aimRescue(portrait, 1.6)
     else if (slot === 3) aimFinishCamera(portrait, 1.6)
     else {
       const dy = Math.abs(left.y - right.y)
@@ -385,6 +428,7 @@ export function meadow(
 
     poseRider(a, me, true)
     poseRider(b, pal, false)
+    if (model.saluting) touchGloves()
     shadowA(me)
     shadowB(pal)
     world.light.value = 0.14 + 0.08 * (model.litCount / Math.max(1, model.totalLamps))
@@ -396,7 +440,8 @@ export function meadow(
 
     if (model.mergedView) {
       if (postBlue.target.width !== width || postBlue.target.height !== height) postBlue.resize(width, height)
-      if (model.rescued) aimRescue(viewBlue, aspect)
+      if (model.saluting) aimSalute(viewBlue, aspect)
+      else if (model.rescued) aimRescue(viewBlue, aspect)
       else aimFinishCamera(viewBlue, aspect)
       world.sky.position.copy(viewBlue.position)
       scenery.grove.focus((me.x + pal.x) * 0.5, (me.z + pal.z) * 0.5)
@@ -491,7 +536,7 @@ export function meadow(
       return model.finished
     },
     get banner() {
-      return model.run.time < model.bannerUntil ? model.banner : ''
+      return model.run.time < model.bannerUntil ? model.banner : model.invitation
     },
     get litCount() {
       return model.litCount
@@ -505,17 +550,11 @@ export function meadow(
     photos,
     model,
     save() {
-      savePicture(photos.paper, model.replay ? '星光长坡·跨时空合拍' : '星光长坡·双人明信片')
+      savePicture(photos.paper, model.replay ? '一起滑雪·跨时空合拍' : '一起滑雪·双人明信片')
     },
     get beacons() {
       return beacons
     },
-    toggleSoloAssist: () => model.toggleSoloAssist(),
-    jumpToAct: (i: number) => {
-      photos.reset()
-      model.jumpToAct(i)
-      trailA.reset()
-      trailB.reset()
-    }
+    toggleSoloAssist: () => model.toggleSoloAssist()
   }
 }

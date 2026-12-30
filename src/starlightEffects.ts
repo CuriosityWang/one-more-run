@@ -2,10 +2,14 @@ import * as T from 'three'
 import { clamp, mix, random, smooth } from './course'
 import { Paint, tau, type XYZ } from './paint'
 import type { FieldSkier } from './fieldSkier'
+import type { Pelt } from './snowball'
 import type { MeadowPlay } from './meadowPlay'
 import {
   finishLine,
   trainSteam,
+  ringOffset,
+  ringRadius,
+  auroraRings,
   railPose,
   baseHeight,
   lake,
@@ -26,6 +30,22 @@ const wood = 0x6b3e2e,
   orangeCol = 0xed6226,
   gold = 0xffca4b,
   dimCap = 0x4c6078
+
+export function snowballs(scene: T.Scene, mat: T.Material) {
+  const pelt = new Paint().oval([0, 0, 0], [0.28, 0.28, 0.28], 0xf6feff)
+  const mesh = new T.InstancedMesh(pelt.geometry(), mat, 16)
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  const matrix = new T.Matrix4()
+  return (pelts: Pelt[]) => {
+    let count = 0
+    for (const p of pelts) {
+      if (!p.hit) mesh.setMatrixAt(count++, matrix.makeTranslation(p.x, p.y, p.z))
+    }
+    mesh.count = count
+    mesh.instanceMatrix.needsUpdate = true
+  }
+}
 
 // Continuous twin ski tracks carved behind each skier.
 export function skiTrail(scene: T.Scene, color: number) {
@@ -172,34 +192,51 @@ export function buildPartnerRibbon(scene: T.Scene) {
   }
 }
 
-function buildLampPair(kind: LampKind, mat: T.Material) {
+// The emissive centre fades to honey along the rim. The six copper bars
+// meet the matching corners of the glass instead of crossing its faces.
+function post(p: Paint, y: number, size: number, lit: boolean) {
+  const metal = 0x56382a
+  const lower = y - 0.41 * size,
+    upper = y + 0.41 * size
+  p.pole([0, -0.16, 0], [0, lower, 0], 0.153 * size, metal, 0.102 * size, 8)
+  p.pole([0, -0.1, 0], [0, 0.45 * size, 0], 0.32 * size, metal, 0.205 * size, 8)
+  p.pole([0, lower - 0.2 * size, 0], [0, lower, 0], 0.11 * size, metal, 0.408 * size, 8)
+  const g = new T.CylinderGeometry(0.49 * size, 0.335 * size, 0.82 * size, 6, 6)
+  const pos = g.getAttribute('position')
+  const dye = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
+  for (let i = 0; i < pos.count; i++) {
+    const core = 1 - smooth(Math.abs(pos.getY(i) / size + 0.063), 0, 0.48)
+    if (lit) dye.setXYZ(i, 1, 0.65 + 0.27 * core, 0.09 + 0.32 * core)
+    else dye.setXYZ(i, 0.28 + 0.22 * core, 0.35 + 0.23 * core, 0.455 + 0.24 * core)
+  }
+  g.setAttribute('color', dye)
+  p.add(g.translate(0, y, 0), 0xffffff)
+  for (let i = 0; i < 6; i++) {
+    const x = size * Math.sin((tau * i) / 6),
+      z = size * Math.cos((tau * i) / 6)
+    p.pole([0.34 * x, lower, 0.34 * z], [0.5 * x, upper, 0.5 * z], 0.037 * size, metal, 0.037 * size, 5)
+  }
+  p.pole([0, upper, 0], [0, upper + 0.32 * size, 0], 0.63 * size, metal, 0.14 * size, 6)
+  p.pole([0, upper + 0.063 * size, 0], [0, upper + 0.39 * size, 0], 0.59 * size, cream, 0.087 * size, 6)
+  p.oval([0, upper + 0.397 * size, 0], [0.088 * size, 0.133 * size, 0.088 * size], gold, undefined, 7)
+}
+function lampFixture(kind: LampKind) {
+  const height = kind === 'crystal' ? 2.1 : kind === 'aurora' ? 4.45 : kind === 'plaza' ? 4.62 : 3.11
   const make = (lit: boolean) => {
     const p = new Paint()
     if (kind === 'crystal') {
       p.pole([0, 0, 0], [0, 0.7, 0], 0.48, lit ? gold : 0x3b5878, 0.36, 8)
       p.add(
-        new T.OctahedronGeometry(0.86, 0).scale(0.82, 2.25, 0.82).translate(0, 2.1, 0),
+        new T.OctahedronGeometry(0.86, 0).scale(0.82, 2.25, 0.82).translate(0, height, 0),
         lit ? 0x9ef4ff : 0x5c84a8
       )
     } else if (kind === 'aurora') {
       p.pole([0, 0, 0], [0, 4.1, 0], 0.12, wood, 0.08, 7)
-      p.add(new T.OctahedronGeometry(0.54, 0).translate(0, 4.45, 0), lit ? 0x7bffd6 : dimCap)
-    } else if (kind === 'plaza') {
-      p.pole([0, 0, 0], [0, 4.4, 0], 0.16, wood, 0.12, 8)
-      p.oval([0, 4.75, 0], [0.46, 0.56, 0.46], lit ? 0xffe066 : dimCap, [0, 0, 0], 10)
-    } else {
-      p.pole([0, 0, 0], [0, 3.3, 0], 0.12, wood, 0.09, 7)
-      p.box([0, 3.45, 0], [0.7, 0.14, 0.7], wood)
-      p.oval([0, 3.12, 0], [0.34, 0.42, 0.34], lit ? 0xffd25a : dimCap, [0, 0, 0], 9)
-    }
-    return p.draw(mat)
+      p.add(new T.OctahedronGeometry(0.54, 0).translate(0, height, 0), lit ? 0x7bffd6 : dimCap)
+    } else post(p, height, kind === 'plaza' ? 1 : 0.78, lit)
+    return p.geometry()
   }
-  const dim = make(false)
-  const lit = make(true)
-  lit.visible = false
-  const root = new T.Group()
-  root.add(dim, lit)
-  return { root, dim, lit }
+  return { height, dim: make(false), lit: make(true) }
 }
 
 // Reuse two geometry strips for the entire run. Each ring stays at
@@ -257,12 +294,24 @@ export function buildInteractiveVisuals(
 ) {
   const rand = random(8812)
 
-  // 1. 52 Scenic Lamps.
+  // Each type shares its two meshes' geometry along the entire route.
+  const village = lampFixture('village')
+  const shapes = {
+    village,
+    banner: village,
+    crystal: lampFixture('crystal'),
+    aurora: lampFixture('aurora'),
+    plaza: lampFixture('plaza')
+  }
   const lampVisuals = model.lamps.map((l) => {
-    const item = buildLampPair(l.kind, mat)
-    item.root.position.set(l.x, l.y, l.z)
-    scene.add(item.root)
-    return { ...item, l }
+    const shape = shapes[l.kind]
+    const root = new T.Group()
+    const dim = new T.Mesh(shape.dim, mat),
+      lit = new T.Mesh(shape.lit, mat)
+    root.add(dim, lit)
+    root.position.set(l.x, l.y, l.z)
+    scene.add(root)
+    return { root, dim, lit, height: shape.height, l }
   })
 
   // 2. 4 Partner Star Gates + Golden Boost Corridors.
@@ -318,11 +367,34 @@ export function buildInteractiveVisuals(
     return { g, cx, yTop, boostMesh }
   })
 
+  // Two routes through the aurora. Coloured hoops sit on the lower
+  // snow surface, below the existing upper skyway and its own stars.
+  const hoops = auroraRings.flatMap((s, index) =>
+    [1, -1].map((side) => {
+      const x = trackCenter(s) - side * ringOffset
+      const y = groundY(s, x) + 2.28
+      const p = new Paint()
+      const color = side > 0 ? blueCol : orangeCol
+      p.add(new T.TorusGeometry(ringRadius, 0.14, 5, 40), color)
+      for (let i = 0; i < 9; i++) {
+        const angle = (i * Math.PI) / 8
+        p.oval(
+          [ringRadius * Math.cos(angle), ringRadius * Math.sin(angle), 0],
+          [0.11, 0.16, 0.11],
+          cream,
+          undefined,
+          6
+        )
+      }
+      const hoop = p.draw(mat)
+      hoop.position.set(x, y, -s)
+      scene.add(hoop)
+      return { hoop, x, y, s, index, side }
+    })
+  )
+
   // 3. Thrown snowballs (instanced spheres).
-  const pelt = new Paint().oval([0, 0, 0], [0.28, 0.28, 0.28], 0xf6feff)
-  const peltMesh = new T.InstancedMesh(pelt.geometry(), mat, 20)
-  peltMesh.frustumCulled = false
-  scene.add(peltMesh)
+  const drawPelts = snowballs(scene, mat)
   const dummy = new T.Object3D()
 
   // One pool of camera-facing streaks. Width is in world space with
@@ -511,12 +583,11 @@ export function buildInteractiveVisuals(
       lv.lit.visible = l.lit
       if (l.lit) {
         const age = t - l.litAt
-        const pop = 1 + 0.28 * Math.exp(-4.5 * age) * Math.sin(age * 16)
-        lv.root.scale.setScalar(pop)
-        const ly = l.y + (l.kind === 'crystal' ? 2.2 : l.kind === 'aurora' ? 4.4 : 3.4)
-        if (l.kind === 'crystal') addGlow(l.x, ly, l.z, 0.45, 0.94, 1, 4.4)
-        else if (l.kind === 'aurora') addGlow(l.x, ly, l.z, 0.35, 1, 0.78, 4.8)
-        else addGlow(l.x, ly, l.z, 1, 0.78, 0.32, 4.6)
+        const bloom = reduced ? 1 : 1 + 0.56 * Math.exp(-4.5 * age)
+        const ly = l.y + lv.height
+        if (l.kind === 'crystal') addGlow(l.x, ly, l.z, 0.45, 0.94, 1, 4.4 * bloom)
+        else if (l.kind === 'aurora') addGlow(l.x, ly, l.z, 0.35, 1, 0.78, 4.8 * bloom)
+        else addGlow(l.x, ly, l.z, 1, 0.66, 0.23, 5.4 * bloom)
         // Fresh burst sparkle on light-up!
         if (age < 0.85) {
           const u = age / 0.85
@@ -549,7 +620,27 @@ export function buildInteractiveVisuals(
       }
     }
 
-    // Overhead warm corridor lanterns & finish arch glow.
+    const d = model.director
+    for (const ring of hoops) {
+      const { x, y, s, index, side, hoop } = ring
+      hoop.visible =
+        d.auroraAt < 0 && Math.abs(s - model.progressS) < 155 && index > d.lastRing && side !== d.lastSide
+      if (!hoop.visible) continue
+      for (let j = 0; j < 10; j++) {
+        const theta = (j * tau) / 10
+        addGlow(
+          x + Math.cos(theta) * ringRadius,
+          y + Math.sin(theta) * ringRadius,
+          -s,
+          side > 0 ? 0.2 : 1,
+          side > 0 ? 0.67 : 0.5,
+          side > 0 ? 1 : 0.12,
+          1.45
+        )
+      }
+    }
+
+    // Paired rings at the end of the forest.
     for (const [lx, ly, lz] of overheadLamps) {
       if (Math.abs(lz - az) < 185 || Math.abs(lz - bz) < 185) {
         addGlow(lx, ly, lz, 1, 0.74, 0.3, 3.3)
@@ -582,7 +673,39 @@ export function buildInteractiveVisuals(
       }
     }
 
-    const d = model.director
+    // Collecting a partner's light pulls a pair of sparks up the ribbon.
+    const response = t - Math.max(d.roofAt, d.ringAt, d.starAt)
+    if (response < 1.2) {
+      for (const f of model.pair)
+        for (let n = 0; n < (reduced ? 8 : 30); n++) {
+          const [u, v] = seeds[n]
+          const angle = u * tau + response * 2
+          addGlow(
+            f.x + 1.5 * Math.cos(angle),
+            f.y + v * 3 + response,
+            f.z + 1.5 * Math.sin(angle),
+            1,
+            0.78,
+            0.25,
+            (1 - response / 1.2) * 1.12
+          )
+        }
+    }
+    for (const p of model.pelts) {
+      if (p.hit) continue
+      for (let j = 1; j < 7; j++) {
+        const age = j * 0.012
+        addGlow(
+          p.x - age * p.vx,
+          p.y - age * p.vy,
+          p.z - age * p.vz,
+          p.owner === 1 ? 0.24 : 1,
+          0.65,
+          p.owner === 1 ? 1 : 0.18,
+          1.05 - age * 11
+        )
+      }
+    }
     const shock = t - d.burstAt
     if (shock >= 0 && shock < 0.86) {
       const dist = 18 * smooth(shock, 0, 0.63)
@@ -669,6 +792,26 @@ export function buildInteractiveVisuals(
         addGlow(x, h, z, 1, 0.61 + b * 0.28, 0.19, 1.45 * Math.sin(Math.PI * age))
       }
     }
+    // An extra pair of adjacent blue and orange crowns over the final
+    // high-five. Unlike the ambient fireworks these follow the riders.
+    const finale = (t - d.finaleAt) / 1.68
+    if (finale < 1) {
+      const x = (model.chuan.x + model.xiao.x) / 2
+      const y = (model.chuan.y + model.xiao.y) / 2 + 3.1
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < (reduced ? 12 : 36); j++) {
+          const angle = (j * tau) / (reduced ? 12 : 36)
+          const radius = 4.55 * (1 - (1 - finale) ** 4)
+          const px = x + side * 4.9 + radius * Math.sin(angle)
+          const py = y + radius * Math.cos(angle) - 4 * finale * finale
+          const pz = -model.progressS - 4.6
+          const red = side < 0 ? 0.25 : 1,
+            blue = side < 0 ? 1 : 0.16
+          addGlow(px, py, pz, red, 0.74, blue, 2.3 * (1 - finale))
+          ray(px, py, pz, Math.sin(angle) * 1.35, Math.cos(angle) * 1.35, 0, red, 0.78, blue, 1 - finale)
+        }
+      }
+    }
     if (model.progressS > 1888 && model.progressS < 2047) {
       for (let j = 0; j < 5; j++) {
         const age = (t * 0.52 + 0.2 * j) % 1
@@ -736,17 +879,7 @@ export function buildInteractiveVisuals(
     glowGeo.setDrawRange(0, k)
 
     // Update thrown snowballs & white snow spray.
-    let pn = 0
-    for (const p of model.pelts) {
-      if (p.hit || pn >= 20) continue
-      dummy.position.set(p.x, p.y, p.z)
-      dummy.scale.setScalar(1)
-      dummy.updateMatrix()
-      peltMesh.setMatrixAt(pn++, dummy.matrix)
-    }
-    peltMesh.count = pn
-    peltMesh.instanceMatrix.needsUpdate = true
-
+    drawPelts(model.pelts)
     let dn = 0
     for (const p of model.pelts) {
       if (!p.hit || t - p.burstAt > 0.55 || dn > MAX_DUST - 22) continue
@@ -768,6 +901,19 @@ export function buildInteractiveVisuals(
           const s = at.stompS + Math.sin(tau * b) * radius + impact * 4
           dPos.setXYZ(dn, x, groundY(s, x) + 0.14 + impact * (1 - impact) * c * 8, -s)
           dSz.setX(dn++, (0.093 + 0.3 * d) * (1 - impact))
+        }
+      }
+      const sprayAge = (t - at.lastBump) / 0.48
+      if (sprayAge < 1) {
+        for (let j = 0; j < (reduced ? 8 : 30) && dn < MAX_DUST; j++) {
+          const [u, v, w] = dustSeeds[j]
+          dPos.setXYZ(
+            dn,
+            at.x + (u - 0.5) * (1 + 6 * sprayAge),
+            at.y + v * 6.5 * sprayAge * (1 - sprayAge),
+            at.z + w * (1 + 4 * sprayAge)
+          )
+          dSz.setX(dn++, (0.13 + v * 0.22) * (1 - sprayAge))
         }
       }
       const burst = t - at.freeAt

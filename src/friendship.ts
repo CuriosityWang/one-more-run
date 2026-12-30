@@ -197,7 +197,7 @@ export class SnowPrank {
     if (this.throwing) {
       if (this.since < 0.12) return ''
       if (this.surface === 'water') return '溅了他一身水！'
-      return run.memories.prankCount === 1 ? '小满记住了！' : '正中帽子！'
+      return run.remember && run.memories.prankCount === 1 ? '小满记住了！' : '正中帽子！'
     }
     if (this.manual) {
       if (this.since < 0) return '他要还手，横移躲开！'
@@ -298,7 +298,7 @@ export class SnowPrank {
     const { blue: me, orange: pal, gap } = run
     const dx = me.x - pal.x
     if (!this.active) {
-      const warning = run.memories.prankCount === 1 ? 1.08 : 0.84
+      const warning = !run.remember || run.memories.prankCount === 1 ? 1.08 : 0.84
       // He can carry a grudge around a fork or over a jump. Only answer
       // when together on snow again; never launch across the trees.
       // Leave the splash through the shallow water up to the player.

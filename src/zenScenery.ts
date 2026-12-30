@@ -1,11 +1,13 @@
 import * as T from 'three'
 import { random, smooth } from './course'
-import { Paint, noise, tau, type XYZ } from './paint'
+import { Paint, enamel, noise, type XYZ } from './paint'
 import { cloudSea, iceFalls } from './iceFalls'
 import { steamTrain } from './railway'
 import { buildForest, buildSkyDome, iceDeer } from './starlightScenery'
+import { winterForest } from './zenForest'
+import { paperLights } from './lanterns'
 import {
-  lanternAt,
+  archSpacing,
   lakeGrade,
   iceFall,
   lightAt,
@@ -50,10 +52,13 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
       lakeStart: { value: 0 },
       polish: { value: 0 }
     },
-    vertexShader: `attribute vec4 trail; varying vec4 path; varying vec3 at, screen;
+    vertexShader: `attribute vec4 trail; varying vec4 path; varying vec3 at, screen; varying float spill;
       void main(){path=trail; at=position; gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
+        float gap=mod(trail.y+${archSpacing / 2},${archSpacing}.0)-${archSpacing / 2};
+        spill=exp(-.042*gap*gap)*smoothstep(.26,.76,trail.w)*(1.-smoothstep(6.,20.,abs(trail.x)));
         screen=gl_Position.xyw;}`,
     fragmentShader: `varying vec4 path; varying vec3 at, screen; uniform float clock,dusk,night,polish,lakeStart;
+      varying float spill;
       uniform sampler2D mirror;
       ${noise}
       void main(){
@@ -100,6 +105,7 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
           glass=mix(glass,grains,.18*frost+.11*smoothstep(.24,.54,abs(path.x)*.01));
           grains=mix(grains,glass,icy*.93);
         }
+        grains+=vec3(.19,.063,-.105)*spill;
         float far=smoothstep(71.,308.,r);
         vec3 mist=mix(vec3(.88,.925,.982),vec3(1.,.87,.69),dusk);
         gl_FragColor=vec4(mix(grains,mist,far),1.);
@@ -166,80 +172,42 @@ function birch() {
   return p.geometry()
 }
 
+const wireHeight = (x: number) => 7.46 + x * x * 0.0094
 function lanternArch() {
   const p = new Paint()
   for (const sign of [-1, 1]) {
     p.pole([sign * 18, -0.75, 0], [sign * 18, 10.7, 0], 0.17, 0x664533, 0.11)
     p.oval([sign * 18, 10.72, 0], [0.3, 0.17, 0.32], 0xf5faff)
   }
-  const pt = (x: number): XYZ => [x, 7.46 + x * x * 0.0094, 0]
-  for (let j = -6; j <= 6; j++) {
-    const x = 3 * j,
-      stem = pt(x),
-      h = stem[1] - 0.85
-    if (j < 6) p.pole(stem, pt(x + 3), 0.034, 0x43304c)
-    p.pole(stem, [x, h, 0], 0.043, 0x413748)
-    p.oval([x, h, 0], [0.32, 0.47, 0.32], j % 2 ? 0xffb52e : 0xffda63, undefined, 9)
-    for (const s of [-1, 1]) p.oval([x, h + 0.43 * s, 0], [0.21, 0.075, 0.21], 0x973a27, undefined, 7)
-    p.pole([x, h - 0.4, 0], [x, h - 0.76, 0], 0.061, 0xe45f29, 0.036)
-  }
+  const pt = (x: number): XYZ => [x, wireHeight(x), 0]
+  for (let x = -18; x < 18; x += 3) p.pole(pt(x), pt(x + 3), 0.034, 0x43304c)
   return p.geometry()
 }
 
 function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPlay) {
   const c = m.course
-  const trees = Array.from({ length: 352 }, () => ({ x: 0, y: 0, z: 0, size: 0 }))
+  const { trees, rows, update } = winterForest(c)
   const grove = buildForest(scene, trees, atlas)
-  const trunks = new T.InstancedMesh(birch(), mat, 176)
+  const bark = enamel()
+  bark.defines.TREE_LINE = true
+  bark.transparent = true
+  bark.side = T.FrontSide
+  const trunks = new T.InstancedMesh(birch(), bark, rows.length * 2)
+  trunks.renderOrder = -7
   const arches = new T.InstancedMesh(lanternArch(), mat, 20)
   const transform = new T.Object3D()
-  const halo = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(20 * 13 * 3), 3)
-  halo.setAttribute('position', pos)
-  const pools = new T.Points(
-    halo,
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      uniforms: { riderZ: { value: 0 } },
-      vertexShader: `varying float strength;uniform float riderZ;void main(){
-      vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p;
-      float glow=1.-smoothstep(0.,12.,abs(position.z-riderZ));
-      gl_PointSize=clamp((2300.+820.*glow)/-p.z,1.,271.);
-      strength=(1.+.45*glow)*smoothstep(.9,6.,-p.z)*(1.-smoothstep(80.,192.,-p.z));}`,
-      fragmentShader: `varying float strength;void main(){
-      float d=length(gl_PointCoord-.5);gl_FragColor=vec4(1.,.61,.17,strength*exp(-d*7.));}`
-    })
-  )
-  trunks.frustumCulled = arches.frustumCulled = pools.frustumCulled = false
-  scene.add(trunks, arches, pools)
-  let last = -Infinity,
-    origin = 0
-  function regenerate() {
-    pools.material.uniforms.riderZ.value = m.origin - m.progressS
-    const cell = Math.floor(m.progressS / 5)
-    if (last === cell && origin === m.origin) return
-    last = cell
-    origin = m.origin
+  const lights = paperLights(scene, true, 20 * 13)
+  trunks.frustumCulled = arches.frustumCulled = false
+  scene.add(trunks, arches)
+  function regenerate(t: number) {
+    lights.time.value = t
+    if (!update(m.progressS)) return
     let j = 0,
       k = 0,
       q = 0
-    for (const tree of trees) tree.z = 1000
-    for (let step = cell - 16; step < cell + 72; step++) {
-      const s = step * 5
-      let n = 4 * (((step % 88) + 88) % 88)
-      // An object derives from its permanent course address, never its slot.
-      const rng = random(c.seed + Math.imul(step, 31051))
-      const dawn = lightAt(s, 0),
-        cloud = lightAt(s, 1)
-      const off = c.width(s)
-      const cx = c.center(s)
-      const profile = c.shape(sector(s))
-      const clear =
-        (Math.abs(s - profile.lip) < 66 && cloud > 0.6) ||
-        (season(sector(s)) === 2 && Math.abs(s - profile.iceLip) < 48)
-      if (lanternAt(s)) {
+    for (const { s, birches, arch } of rows) {
+      if (arch) {
+        const cx = c.center(s)
         const y = c.height(s) - m.originY
         transform.position.set(cx, y, m.origin - s)
         transform.rotation.set(0, 0, 0)
@@ -248,36 +216,22 @@ function winterGrove(scene: T.Scene, mat: T.Material, atlas: T.Texture, m: ZenPl
         arches.setMatrixAt(k++, transform.matrix)
         for (let i = -6; i <= 6; i++) {
           const x = i * 3
-          pos.setXYZ(q++, cx + x, y + 6.61 + x * x * 0.0094, m.origin - s + 0.15)
+          lights.set(q++, cx + x, y + wireHeight(x), m.origin - s, 0.79, s * 0.139 + i * 1.73)
         }
       }
-      for (const side of [-1, 1]) {
-        if (clear) continue
-        if (rng() < dawn * 0.73) {
-          const x = side * (off + 1.29 + 4 * rng())
-          transform.position.set(cx + x, c.surface(s, x) - m.originY, m.origin - s)
-          transform.rotation.set(0, tau * rng(), rng() * 0.11 - 0.055)
-          transform.scale.setScalar(0.76 + 0.51 * rng())
-          transform.updateMatrix()
-          trunks.setMatrixAt(j++, transform.matrix)
-        }
-        for (let layer = 0; layer < 2; layer++) {
-          const u = s + rng() * 4.8
-          const x = side * (off + 4.7 + 12 * layer + 8.2 * rng() + dawn * 5)
-          const place = trees[n++]
-          place.x = c.center(u) + x
-          place.z = m.origin - u
-          place.y = c.surface(u, x) - m.originY
-          place.size = (9.7 + 10 * rng()) * (1 - cloud * 0.57)
-        }
+      for (const b of birches) {
+        transform.position.set(b.x, b.y - m.originY, m.origin - s)
+        transform.rotation.set(0, b.yaw, b.tilt)
+        transform.scale.setScalar(b.size)
+        transform.updateMatrix()
+        trunks.setMatrixAt(j++, transform.matrix)
       }
     }
     trunks.count = j
     arches.count = k
     trunks.instanceMatrix.needsUpdate = arches.instanceMatrix.needsUpdate = true
-    halo.setDrawRange(0, q)
-    pos.needsUpdate = true
-    grove.gather(m.chuan.z, m.xiao.z)
+    lights.show(q)
+    grove.upload(m.origin, m.originY)
   }
   return { regenerate, focus: grove.focus }
 }
@@ -377,11 +331,11 @@ function fallingSnow(scene: T.Scene) {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { clock: { value: 0 }, weight: { value: 0 } },
-    vertexShader: `varying float fade;uniform float clock;void main(){
+    uniforms: { clock: { value: 0 }, weight: { value: 0 }, drift: { value: 0 } },
+    vertexShader: `varying float fade;uniform float clock, drift;void main(){
       vec3 p=position;
       p.y=mod(p.y-clock*(1.8+.042*position.x),26.)-8.;
-      p.x+=.71*sin(p.z+clock*.7);
+      p.x=mod(p.x+34.-drift,68.)-34.+.71*sin(p.z+clock*.7);
       vec4 v=modelViewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*v;
       gl_PointSize=clamp(45./max(.01,-v.z),.9,7.);
@@ -398,7 +352,8 @@ function fallingSnow(scene: T.Scene) {
   return (m: ZenPlay, t: number, low: boolean) => {
     points.position.set(m.chuan.x, m.chuan.y, -m.progressS + m.origin)
     material.uniforms.clock.value = t
-    material.uniforms.weight.value = (low ? 0.18 : 0.62) * (0.38 + 0.62 * lightAt(m.progressS, 3))
+    material.uniforms.drift.value = low ? 0 : m.drift
+    material.uniforms.weight.value = (low ? 0.18 : 0.62) * (0.38 + 0.62 * lightAt(m.progressS, 3) + 0.6 * m.breeze)
   }
 }
 
@@ -453,7 +408,7 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
       light.shower.value = m.meteorShower
       light.meteor.value = low ? -1 : ((t % 17) - 3) / 2.82
       sky.visible = light.night.value > 0.005
-      grove.regenerate()
+      grove.regenerate(t)
       ground(t, light.night.value, dusk)
       train(t)
       const lakeIndex = sector(s + 300)

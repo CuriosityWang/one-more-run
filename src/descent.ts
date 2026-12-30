@@ -7,9 +7,7 @@ import { enamel, vignette } from './paint'
 import { clearNightSnow, nightPass, pairFraming, pairWeight } from './framing'
 import { relayScene } from './relayScene'
 import { disposeViews } from './fieldView'
-import type { GhostTape } from './memories'
-import type { meadow } from './meadow'
-import type { zenMode } from './zenMode'
+import type { snowfield, Leg } from './snowfield'
 import type { MeadowAction } from './meadowPlay'
 import { snowFan } from './snowFan'
 import { Run, type Skier } from './race'
@@ -267,9 +265,10 @@ function effects(stage: T.Object3D, rnd: () => number) {
     const ice = contact * Math.max(tier === 3 ? 0.92 : 0, smooth(run.ice, 0.18, 0.88))
     // The outside edge catches the light first. Two bright scratches mark
     // the actual release or powered landing, even with motion effects off.
-    const load = contact * smooth(run.carveLoad, 0.62, 1)
+    const load = contact && run.carvingLine ? contact * smooth(run.carveLoad, 0.62, 1) : 0
     const push =
       contact *
+      (1 - run.impact) *
       Math.max(
         tier >= 2 ? 0.52 : 0,
         run.slingshot,
@@ -685,7 +684,7 @@ export async function slope(canvas: HTMLCanvasElement) {
     companion.rotation.y += palLaunch * (side ? 0.61 * side : 0.29)
     if (!low && run.remember && run.copiedLip && run.copiedLip === orange.launchS && orange.airDuration)
       companion.rotation.y += Math.PI * 2 * smooth(orange.airTime, 0.035, orange.airDuration - 0.14)
-    if (!low && run.last && run.memories.signature === 'jump' && orange.launchS === memoryJumps[2].s)
+    if (!low && run.last && run.rememberedMove === 'jump' && orange.launchS === memoryJumps[2].s)
       companion.rotation.y +=
         Math.PI * 2 * smooth(orange.airTime, 0.08, orange.airDuration - 0.25) * Number(!!orange.airDuration)
     // Choose a consistent camera side at the lip. Never move either skier
@@ -1270,8 +1269,8 @@ export async function slope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     project()
   }
-  function clearing(create: typeof meadow | typeof zenMode, action: MeadowAction, tape?: GhostTape) {
-    return create(renderer, sky, evergreen, action, tape)
+  function clearing(create: typeof snowfield, action: MeadowAction, leg: Leg) {
+    return create(renderer, sky, evergreen, action, leg)
   }
   function photograph(shot: Exposure) {
     const tape = (shot.blue ?? shot.orange)!

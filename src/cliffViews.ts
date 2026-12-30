@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mix, random } from './course'
-import { Paint, noise, tau, type XYZ } from './paint'
+import { Paint, noise, type XYZ } from './paint'
 import { cloudSea, iceFalls } from './iceFalls'
 import {
   baseHeight,
@@ -241,36 +241,8 @@ function festivalGate(scene: T.Scene, mat: T.Material) {
   p.add(carpet, 0xc33957)
   const gate = p.draw(mat)
   scene.add(gate)
-  const lamp = new Paint()
-  lamp.pole([0, 0, 0], [0, 0.96, 0], 0.34, 0xffb04f, 0.44, 8)
-  lamp.pole([0, 0.97, 0], [0, 1.11, 0], 0.44, 0xff6b33, 0.23, 8)
-  lamp.oval([0, 0.24, 0], [0.26, 0.31, 0.26], 0xffeb89)
-  const count = 56
-  const lanterns = new T.InstancedMesh(lamp.geometry(), mat, count)
-  lanterns.frustumCulled = false
-  const matrix = new T.Matrix4()
-  const rng = random(1922)
-  const marks = Array.from({ length: count }, (_, i) => {
-    const s = 1944 + rng() * 146
-    return [
-      trackCenter(s) + (i % 2 ? 1 : -1) * (19 + rng() * 34),
-      baseHeight(s) + 4 + rng() * 32,
-      -s,
-      0.75 + rng() * 1.36,
-      rng() * tau
-    ]
-  })
-  scene.add(lanterns)
-  return (s: number, t: number) => {
-    lanterns.visible = gate.visible = s > 1748
-    if (!gate.visible) return
-    marks.forEach(([x, y, z, size, phase], j) => {
-      matrix
-        .makeScale(size, size, size)
-        .setPosition(x + 1.6 * Math.sin(t * 0.24 + phase), y + 2 * Math.sin(t * 0.46 + phase), z)
-      lanterns.setMatrixAt(j, matrix)
-    })
-    lanterns.instanceMatrix.needsUpdate = true
+  return (s: number) => {
+    gate.visible = s > 1748
   }
 }
 
@@ -287,6 +259,6 @@ export function cliffViews(scene: T.Scene, mat: T.Material) {
     cascade(t, falls.s - s, trackCenter(falls.s), baseHeight(falls.s), -falls.s)
     gondola(s, t, low)
     grotto(s, t)
-    festival(s, t)
+    festival(s)
   }
 }

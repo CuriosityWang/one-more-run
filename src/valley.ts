@@ -253,13 +253,17 @@ function spruce(column: number) {
 }
 function woodlands(map: T.Texture, visibility?: { value: number }) {
   return new T.ShaderMaterial({
-    transparent: !!visibility,
-    uniforms: { evergreen: { value: map }, visibility: visibility ?? { value: 1 } },
+    transparent: true,
+    uniforms: { evergreen: { value: map }, visibility: visibility ?? { value: 1 }, rider: { value: 0 } },
     side: T.DoubleSide,
     vertexShader: `
-   varying vec2 tex; varying vec3 world;varying float tint;
+   varying vec2 tex; varying vec3 world;varying float tint,cover;
+   uniform float rider,visibility;
    void main(){
     vec3 base=(modelMatrix*instanceMatrix[3]).xyz;
+    // The 65 m chunks switch at 237 m from the skier. Use each tree's
+    // own position inside that window. The story pine has its own cue.
+    cover=${visibility ? 'visibility' : '1.-smoothstep(112.,190.,abs(base.z+rider))'};
     vec3 right=vec3(viewMatrix[0][0],0.,viewMatrix[2][0]);
     float size=length(instanceMatrix[1].xyz);
     world=base+(position.x*right+vec3(0.,position.y,0.)+cross(right,vec3(0.,1.,0.))*position.z)*size;
@@ -268,19 +272,19 @@ function woodlands(map: T.Texture, visibility?: { value: number }) {
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
    }`,
     fragmentShader: `
-   varying vec2 tex;varying vec3 world;varying float tint;
-   uniform sampler2D evergreen;uniform float visibility;
+   varying vec2 tex;varying vec3 world;varying float tint,cover;
+   uniform sampler2D evergreen;
    ${noise}
    void main(){
     vec4 col=texture2D(evergreen,tex);
-    if(col.a<.35)discard;
+    if(col.a<.35 || cover<=0.)discard;
     vec3 rgb=col.rgb*vec3(.92,1.,1.08)*(tint+.21*tex.y);
-    gl_FragColor=vec4(haze(rgb,world),visibility);
+    gl_FragColor=vec4(haze(rgb,world),cover);
    }`
   })
 }
 
-function chalet(lit: boolean) {
+export function chalet(lit: boolean) {
   const b = new Paint()
   b.box([0, -2.52, 0], [6.57, 4.1, 4.8], 0x615858)
   b.box([0, 0.83, 0], [6.3, 4.4, 4.5], wood)
@@ -311,7 +315,7 @@ function chalet(lit: boolean) {
   b.box([-1.8, 5.52, -0.94], [0.962, 0.24, 0.984], snow)
   return b.geometry()
 }
-function gondola() {
+export function gondola() {
   const b = new Paint()
   b.curved(
     [
@@ -893,27 +897,6 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       stage.add(ribbon)
       own.push(ribbon.geometry)
     }
-    if (run.last) {
-      // Two little flags and an open arch on the left, well clear of the racing line.
-      const gate = new Paint()
-      for (const s of [472, 514]) {
-        const x = centre(s, i) - 6.63, y = height(s, i)
-        for (const side of [-1, 1]) {
-          gate.pole([x + side * 1.72, y - 0.3, -s], [x + side * 1.72, y + 3.2, -s], 0.068, wood)
-          gate.box([x + side * 1.72, y + 1.45, -s], [0.21, 2.6, 0.183], side < 0 ? navy : vermilion)
-          gate.oval([x + side * 1.72, y + 3.16, -s], [0.15, 0.15, 0.15], amber)
-        }
-        for (let k = -3; k <= 3; k++) {
-          const u = k * 0.46
-          gate.add(new T.ConeGeometry(0.2, 0.67, 3).rotateZ(Math.PI).translate(x+u,y+2.48+u*u*.16,-s),
-            [navy, snow, vermilion, 0xffbf28][k + 3 & 3])
-        }
-        gate.curved([ -1.72,-0.8,0,0.8,1.72 ].map(u=>[x+u,y+2.74+u*u*.14,-s]), 0.026, wood)
-      }
-      const mesh = gate.draw(paint)
-      own.push(mesh.geometry)
-      stage.add(mesh)
-    }
     const glow: XYZ[] = []
     const { creek, bridge, cloud } = crossings[i]
     const surfaces: { mesh: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>; s: number }[] = []
@@ -927,7 +910,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
     if (train) stage.add(train.group)
     const crownLight = { value: 1 }
     const canopy =
-      i === 0 || (run.last && run.memories.canopy11)
+      i === 0 || (run.last && run.remember && run.memories.canopy11)
         ? new T.Mesh(birchCrown(run.last), enamel(false, crownLight))
         : null
     if (canopy) {
@@ -1285,6 +1268,8 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
       }
       treesAt.forEach((points, n) => {
         const batch = new T.InstancedMesh(trees[n], needles, points.length)
+        batch.renderOrder = -8
+        points.sort((a, b) => a.elements[14] - b.elements[14])
         points.forEach((m, k) => batch.setMatrixAt(k, m))
         group.add(batch)
         instances.push(batch)
@@ -1428,6 +1413,7 @@ export function courseBuilder(paint: T.Material, map: T.Texture) {
             c.group.position.set(0, downhill.grade * offset, -offset)
           }
         }
+        needles.uniforms.rider.value = run.blue.s
         for (const c of chunks) c.group.visible = Math.abs(c.z - c.group.position.z - run.blue.s) < 237
         if (obstacle && crown) {
           const s = run.obstacleTreeS

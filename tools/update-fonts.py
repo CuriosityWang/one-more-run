@@ -14,7 +14,7 @@ root = Path(__file__).resolve().parents[1]
 art = root / 'src/art'
 files = [root / 'index.html', *(root / 'src').glob('*.ts')]
 text = '\n'.join(re.sub(r'//[^\n]*', '', p.read_text(encoding='utf-8')) for p in files)
-required = {ord(c) for c in re.findall(r'[\u3400-\u9fff\u2190-\u21ff·×…「」？！‘’“”，。、￥—]', text)}
+required = {ord(c) for c in re.findall(r'[\u3400-\u9fff\u2190-\u21ff·×…「」？！‘’“”，。、￥—：]', text)}
 required.update(range(32, 127))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('serif', nargs='?', type=Path)
@@ -22,7 +22,7 @@ parser.add_argument('--brush', type=Path, help='Full Ma Shan Zheng font for new 
 parser.add_argument('--check', action='store_true')
 args = parser.parse_args()
 
-handwritten = set(map(ord, '星光长坡再来一次'))
+handwritten = set(map(ord, '一起滑雪再来一次'))
 for tag, path, family, needed in [('serif', args.serif, 'Noto Serif SC', required),
                                   ('brush', args.brush, 'Ma Shan Zheng', handwritten)]:
     if not path or args.check:

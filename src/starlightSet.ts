@@ -1,7 +1,8 @@
 import * as T from 'three'
-import { clamp, mix, random, smooth } from './course'
+import { random, smooth } from './course'
 import { Paint, tau, noise, type XYZ } from './paint'
-import { hearth } from './campfire'
+import { snowyOwls } from './snowyOwls'
+import { festivalLanterns } from './lanterns'
 import type { MeadowPlay } from './meadowPlay'
 import {
   baseHeight,
@@ -14,7 +15,6 @@ import {
   skyHeight,
   skyOffset,
   skyways,
-  towerS,
   trackCenter
 } from './starlightCourse'
 
@@ -244,98 +244,11 @@ function lakeRings(scene: T.Scene, mat: T.Material) {
   scene.add(p.draw(mat))
 }
 
-function owls(scene: T.Scene, mat: T.Material) {
-  const p = new Paint(),
-    wing = new Paint()
-  p.oval([0, 0, 0], [0.33, 0.32, 0.66], snow)
-  p.oval([0, 0.16, -0.48], [0.39, 0.35, 0.31], 0xe6fbff)
-  wing.oval([0.68, 0, 0], [0.84, 0.1, 0.4], snow, [0, 0.17, 0])
-  for (let j = 0; j < 5; j++)
-    wing.oval(
-      [1.33 + 0.067 * j, 0, j * 0.14 - 0.27],
-      [0.61 - 0.05 * j, 0.066, 0.095],
-      j % 2 ? 0x6584ad : snow,
-      [0, -0.33, 0]
-    )
-  for (const sign of [-1, 1]) {
-    p.oval([sign * 0.152, 0.19, -0.762], [0.064, 0.082, 0.066], amber)
-  }
-  wing.oval([1.73, 0.022, -0.06], [0.25, 0.043, 0.087], 0xffd575)
-  const birds = [-1, 1].map((side) => {
-    const body = p.draw(mat),
-      left = wing.draw(mat),
-      right = wing.draw(mat)
-    left.scale.x = -1
-    body.add(left, right)
-    scene.add(body)
-    return { body, left, right, side }
-  })
-  return (m: MeadowPlay, low: boolean) => {
-    const u = clamp((m.progressS - m.director.owlS) / 108, 0, 1)
-    for (const { body, left, right, side } of birds) {
-      body.visible = u > 0 && u < 1
-      if (!body.visible) continue
-      const clock = Math.abs(m.director.owlS - towerS) < 24
-      const depart = clock ? smooth(u, 0, 0.255) : 1
-      const s = mix(towerS, m.progressS + 8 + side * 2.47, depart)
-      const spread = clock ? 4.35 + 11 * smooth(u, 0.53, 1) : 3.1 + 15 * (1 - Math.sin(u * Math.PI))
-      const x = mix(trackCenter(towerS) - 21.8 + side * 0.8, trackCenter(s) + side * spread, depart)
-      const level = clock
-        ? mix((m.xiao.y + m.chuan.y) / 2 + 1.3, baseHeight(s) + 6.2, smooth(u, 0.48, 1))
-        : baseHeight(s) + 3.1 + 10 * (1 - Math.sin(u * Math.PI))
-      const y = mix(baseHeight(towerS) + 21.3, level, depart)
-      body.position.set(x, y, -s)
-      body.scale.setScalar(clock ? 1.17 : 1)
-      body.rotation.z = side * 0.35 * Math.cos(Math.PI * u)
-      left.rotation.z = -(right.rotation.z = low ? 0.1 : 0.38 * Math.sin(m.run.time * 9))
-    }
-  }
-}
-
-function skyLanterns(scene: T.Scene, mat: T.Material) {
-  const lantern = new Paint()
-  const { x, y, z } = hearth
-  lantern.pole([0, 0, 0], [0, 0.96, 0], 0.244, 0xff993b, 0.41, 8)
-  lantern.oval([0, 1, 0], [0.41, 0.19, 0.41], 0xffcf66, undefined, 8)
-  lantern.oval([0, 0, 0], [0.236, 0.16, 0.236], 0xffeb81, undefined, 8)
-  const lamps = new T.InstancedMesh(lantern.geometry(), mat, 60),
-    rnd = random(932)
-  const layout = Array.from({ length: 60 }, () => [
-    rnd() * 78 - 39,
-    rnd() * 25,
-    rnd() * 40,
-    1.2 + rnd() * 2.5
-  ])
-  const tmp = new T.Object3D()
-  lamps.frustumCulled = false
-  scene.add(lamps)
-  return (m: MeadowPlay, low: boolean) => {
-    const t = low ? 0 : m.run.time
-    lamps.visible = m.finished
-    if (!lamps.visible) return
-    tmp.scale.setScalar(1.24)
-    lamps.count = m.director.lanterns
-    for (let j = 0; j < lamps.count; j++) {
-      const [dx, h, dz, speed] = layout[j]
-      const age = m.run.time - m.finishedAt
-      tmp.position.set(
-        x + dx + Math.sin(t * 0.55 + j),
-        y + ((h + age * speed) % 36) * smooth(age, 0, 5.8),
-        z - 1 - dz
-      )
-      tmp.rotation.z = 0.13 * Math.sin(t * 0.69 + j)
-      tmp.updateMatrix()
-      lamps.setMatrixAt(j, tmp.matrix)
-    }
-    lamps.instanceMatrix.needsUpdate = true
-  }
-}
-
 export function starlightSet(scene: T.Scene, mat: T.Material) {
   const lanes = highLanes(scene, mat),
     bridge = thinBridge(scene, mat),
-    birds = owls(scene, mat),
-    lanterns = skyLanterns(scene, mat)
+    birds = snowyOwls(scene),
+    lanterns = festivalLanterns(scene)
   lakeRings(scene, mat)
   return (m: MeadowPlay, low: boolean) => {
     lanes(m)

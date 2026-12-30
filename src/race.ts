@@ -329,6 +329,9 @@ export class Run {
     const t = this.time - this.canopyAt
     return smooth(t, 0, 0.22) * (1 - smooth(t, 1.22, 1.63))
   }
+  get rememberedMove() {
+    return this.remember ? this.memories.signature : undefined
+  }
   get oldWave() {
     if (!this.last || !this.remember || !this.memories.airTrick11) return 0
     return smooth(this.orange.s, 349, 359) * (1 - smooth(this.orange.s, 372, 382))
@@ -348,11 +351,23 @@ export class Run {
   private trickUntil = -10
   private nearAt = -10
   private carveSign = 0
+  // An edge can bite on packed snow, on the inside of a bend or in the
+  // leader's track. A sideways traverse through powder stores no thrust.
+  get carvingLine() {
+    if (this.last || this.ice > 0.42 || this.draft > 0.52) return true
+    const { s, x } = this.blue
+    const i = this.index
+    // Settle on the axis of the next kicker before its uphill face.
+    if (jumps(i).some((lip) => lip.s > s && lip.s - s < 2 * lip.runup && Math.abs(lip.x - x) < 2)) return true
+    const turn = centre(s - 12, i) + centre(s + 12, i) - 2 * centre(s, i)
+    return this.powder < 0.3 && this.carveSign * x > 1.6 && Math.sign(x) * turn > 0.4
+  }
   calling = false
   private nextChallenge = 0
   private turnedAt = -10
   private lastCall = -10
   private slippedAt = -10
+  private easingAt = -10
   private lookedAt = -10
   waited = false
   private rejoinedAt = -10
@@ -366,8 +381,7 @@ export class Run {
   readonly salute = new PoleSalute()
   private recognitionAt = -1
   private handSide = 0
-  // Remember the side of an actual childhood hit, or a successful
-  // rescue. This is a pose only. It cannot move a rival or win a race.
+  // The old snow-in-the-hat joke changes his pose, never his line.
   get recognition() {
     if (
       this.recognitionAt < 0 ||
@@ -450,7 +464,9 @@ export class Run {
   get lanterns() {
     if (this.index === 2) return this.lampPause
     const s = this.blue.s
-    return this.last && this.memories.waited ? smooth(s, 75, 106) * (1 - smooth(s, 145, 180)) : 0
+    return this.last && this.remember && this.memories.waited
+      ? smooth(s, 75, 106) * (1 - smooth(s, 145, 180))
+      : 0
   }
   private releaseX = 0
   private releaseSledX = 0
@@ -511,9 +527,6 @@ export class Run {
     if (!this.obstacleTreeS) return 0
     return 1 - smooth(this.obstacleTreeS - this.blue.s, 90, 107)
   }
-  get snowfieldExit() {
-    return this.last && !this.cutin && this.blue.s >= 440 && this.blue.s <= 530
-  }
   get kick() {
     return this.sprintAt < 0 ? 0 : 1 - smooth(this.time - this.sprintAt, 0.07, 0.68)
   }
@@ -556,6 +569,19 @@ export class Run {
     const t = f.airTime - f.airDuration * 0.4
     return smooth(t, -0.15, -0.055) * (1 - smooth(t, 0.065, 0.16))
   }
+  get canWait() {
+    return (
+      this.index === 2 &&
+      !this.retries &&
+      !this.mirror &&
+      !this.waited &&
+      this.slippedAt >= 0 &&
+      this.time - this.slippedAt < 2 &&
+      !this.blue.airDuration &&
+      this.gap < -0.3 &&
+      this.gap >= -5
+    )
+  }
   get stumble() {
     const t = this.time - this.slippedAt
     return smooth(t, 0, 0.13) * (1 - smooth(t, 0.29, 0.84))
@@ -571,6 +597,11 @@ export class Run {
   get waitLook() {
     const t = this.time - this.lookedAt
     return smooth(t, 0, 0.24) * (1 - smooth(t, 0.99, 1.36)) * (1 - smooth(this.gap, 0, 1))
+  }
+  get beckon() {
+    return this.index === 2 && this.calling && this.orange.s < nightJump.s && !this.prank.active
+      ? this.glance * (1 - this.orange.tuck)
+      : 0
   }
   get wave() {
     const t = this.time - this.lookedAt
@@ -694,20 +725,20 @@ export class Run {
     const previousLift = me.lift
     this.technique(dt, input, steer, emit)
     this.race(dt, emit)
-    if (!this.memories.skipHabits && !this.mirror && !this.retries && this.recognitionAt < 0) {
+    if (this.remember && this.recognitionAt < 0) {
       if (this.index === 1 && this.memories.prankSide && this.prank.available(this))
         this.handSide = this.memories.prankSide
       if (
         this.last &&
-        this.memories.sharedPole &&
+        this.memories.prankSide &&
         me.s > 460 &&
-        me.s < 674 &&
+        me.s < 524 &&
         !this.prank.active &&
         !me.airDuration &&
         !pal.airDuration &&
         Math.abs(this.gap) < 5.6
       )
-        this.handSide = Math.sign(me.x - pal.x) || 1
+        this.handSide = this.memories.prankSide
       if (this.handSide) this.recognitionAt = this.time
     }
     if (this.mirror) this.echoSpray(emit)
@@ -785,7 +816,7 @@ export class Run {
   }
 
   private learn(move: RunMemories['signature']) {
-    if (this.memories.signature || this.mirror || !this.racing || this.retries) return
+    if (!this.remember || this.memories.signature || !this.racing) return
     this.memories.signature = move
     this.learnedAt = this.time
   }
@@ -795,6 +826,7 @@ export class Run {
       pal = this.orange
     if ((input.released || (this.held && !input.tuck)) && me.tuck > 0.5) {
       this.releasedAt = this.time
+      if (this.canWait) this.easingAt = this.time
       if (me.release(this.index)) {
         if (this.canopyJump) me.reachCanopy()
         if (this.index === 1 && me.launchS === cliffs[1][1].s) this.mistJump = true
@@ -829,7 +861,9 @@ export class Run {
       this.carveLoad = Math.min(1, this.carveLoad + dt / 0.45)
       if (this.carveLoad > 1 - 1e-9) this.carveLoad = 1
     } else if (edge < 0.24) {
-      if (this.carveLoad >= 1) {
+      // Releasing the edge (including groove assist) lets the skis run.
+      // Pushing straight into opposing pressure spends the stored energy.
+      if (this.carveLoad >= 1 && (this.last || (Math.abs(steer) < 0.55 && this.carvingLine))) {
         if (!this.retries) this.flow.hit('carve')
         this.carveBoost = this.flow.tier === 3 ? 1.08 : 0.9
         if (++this.watchedCarves >= 2) this.learn('carve')
@@ -989,13 +1023,13 @@ export class Run {
       if (this.remember && this.memories.sameFork24)
         line -= 1.4 * smooth(p, 630, 645) * (1 - smooth(p, 658, 675))
       // The last curve still belongs to Xiaoman. The way he enters it is Chuan's.
-      if (this.memories.signature === 'carve') {
+      if (this.rememberedMove === 'carve') {
         line -= 2.6 * smooth(p, 628, 646) * (1 - smooth(p, 656, 675))
-      } else if (this.memories.signature === 'draft' && gap < 0) {
+      } else if (this.rememberedMove === 'draft' && gap < 0) {
         const wake = smooth(p, 575, 605) * (1 - smooth(p, 653, 679))
         line = mix(line, me.x, wake)
       }
-      if (this.memories.waited) {
+      if (this.remember && this.memories.waited) {
         // The lanterns echo the pause made in the night race.
         const look = smooth(p, 113, 121) * (1 - smooth(p, 140, 147))
         this.glance = Math.max(this.glance, look)
@@ -1073,8 +1107,8 @@ export class Run {
         const relaxing = this.time < this.reserveUntil && this.momentum > this.draft * me.tuck
         if (!relaxing)
           this.momentum = damp(this.momentum, this.draft * me.tuck, this.draft > 0.27 ? 0.65 : 0.14, dt)
-        // Reward drafting and carving through the trees across the full finish straight.
-        if (s < 370) this.banked += dt * (this.draft + slant) * me.tuck
+        // Through the trees only time in the moving wake builds reserve.
+        if (s < 370) this.banked += dt * this.draft * me.tuck
         // A rolling restart skips the whole approach, so start it at full reserve.
         const reserve = this.retries ? 1 : smooth(this.banked, 6.5, 10)
         this.ice = nightWater(s, me.x)
@@ -1094,6 +1128,7 @@ export class Run {
             me.speed *= 0.91
             me.lateral = -log.side * 3.4
             this.impact = 1
+            this.carveBoost = this.nearMiss = 0
             this.flow.hit('brush')
             emit('brush')
           }
@@ -1146,7 +1181,7 @@ export class Run {
         dt,
         t,
         i,
-        this.last && this.memories.signature === 'jump' && pal.s >= memoryJumps[2].s - 2,
+        this.last && this.rememberedMove === 'jump' && pal.s >= memoryJumps[2].s - 2,
         i !== 2
       )
       if (jumped && this.remember && this.trickLip && pal.launchS > this.trickLip) {
@@ -1224,13 +1259,13 @@ export class Run {
     if (this.slippedAt >= 0 && this.gap < -0.36 && this.gap >= -5 && !me.airDuration) {
       const recovery = this.time - this.slippedAt
       if (this.lookedAt < 0 && recovery >= 0.83 && recovery < 1.65) this.lookedAt = this.time
-      // Allow an early response to the stumble as well as a lift during
-      // the look back. Coasting into the jump doesn't count as waiting.
-      if (recovery < 1.65 || this.waitLook > 0.15)
-        this.waited ||= this.releasedAt >= this.slippedAt && !this.held && me.tuck < 0.24
     }
     if (this.index === 2 && !this.mirror) {
-      if (this.waited) this.memories.waited = true
+      // A release at the end of the invitation can finish as he draws
+      // level. Scrubbing the tuck for a frame does not count as waiting.
+      if (this.held) this.easingAt = -10
+      if (this.time - this.easingAt < 0.3 && me.tuck < 0.24) this.waited = true
+      if (this.waited && this.remember) this.memories.waited = true
       if (this.banked > 7 && this.draft > 0.55) this.learn('draft')
     }
     if (this.racing && this.gap > 1.1) this.overtaken = false

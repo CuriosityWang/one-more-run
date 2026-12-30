@@ -236,16 +236,16 @@ test('B04　少年从哪侧扬中过，青年首次可交手才护哪侧，关�
   assert.equal(newMemories().prankSide, undefined)
 })
 
-test('B04　雪原互助过才伸杖回望。第五场两条时间线和胜负不变', () => {
+test('B04　童年主动扬雪过才朝那一侧伸杖回望。第五场两条时间线和胜负不变', () => {
   let pose = 0
-  const compare = (sharedPole) => {
+  const compare = (prankSide) => {
     const m = newMemories()
-    m.sharedPole = sharedPole
+    m.prankSide = prankSide || undefined
     const { run } = slide(
       4,
       (r) => {
         if (r.recognition) {
-          assert.ok(r.blue.s > 460 && !r.cutin && !r.prank.active && sharedPole)
+          assert.ok(r.blue.s > 460 && !r.cutin && !r.prank.active && Math.sign(r.recognition) === prankSide)
           pose++
         }
         return {}
@@ -255,6 +255,6 @@ test('B04　雪原互助过才伸杖回望。第五场两条时间线和胜负�
     )
     return [run.blue.finishTime, run.orange.finishTime, run.delta]
   }
-  assert.deepEqual(compare(false), compare(true))
+  assert.deepEqual(compare(0), compare(-1))
   assert.ok(pose > 52 && pose < 108)
 })

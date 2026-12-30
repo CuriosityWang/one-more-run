@@ -110,6 +110,14 @@ export const noise = `
   }
 `
 
+// The winter slope blends into the horizon by 308 m. Fade into the actual
+// backdrop first, well inside the 360 m window that supplies the next trees.
+export const treeFade = `
+  float treeOpacity(vec3 root){
+    return 1. - smoothstep(145., 300., distance(root.xz, cameraPosition.xz));
+  }
+`
+
 export function enamel(people = false, visibility?: { value: number }, fire?: T.Vector4) {
   return new T.ShaderMaterial({
     vertexColors: true,
@@ -137,7 +145,15 @@ export function enamel(people = false, visibility?: { value: number }, fire?: T.
     uniform float grey,visibility;
     ${fire ? 'uniform vec4 hearth;' : ''}
     ${noise}
+    #ifdef TREE_LINE
+      ${treeFade}
+    #endif
     void main(){
+      float cover=visibility;
+      #ifdef TREE_LINE
+        cover*=treeOpacity(world);
+        if(cover<=0.)discard;
+      #endif
       vec3 N=normalize(n),V=normalize(cameraPosition-world);
       float light=dot(N,normalize(vec3(-.78,.64,-.29)));
       float ink=abs(dot(V,N));
@@ -176,7 +192,6 @@ export function enamel(people = false, visibility?: { value: number }, fire?: T.
           : ''
       }
       if(base.r>.99 && base.g>.63 && base.b<.44)c=base;
-      float cover=visibility;
       ${
         fire
           ? `

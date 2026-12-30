@@ -486,7 +486,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     plow = 0,
     sledRoot?: T.Group,
     activeBlue = run.mirror ? !blue : blue,
-    field?: FieldSkier
+    field?: FieldSkier,
+    point = field?.point ?? 0
   ) {
     const rider = activeBlue ? run.blue : run.orange
     const { lean: turn, speed, trick, landing } = rider
@@ -529,7 +530,7 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const followLook = look * (1 - peek)
     const side = counter || prank.throwing ? -prank.fanSide : prank.side
     const sign = activeBlue ? -side : run.salute.watch ? run.salute.orange.side : side
-    const wavePole = activeBlue ? 0 : Math.max(run.wave, run.oldWave)
+    const wavePole = activeBlue ? 0 : Math.max(run.wave, run.oldWave, run.beckon)
     const watching = activeBlue ? run.waitLook : wavePole
     const carve = activeBlue ? 0 : run.finalCarve
     const sweep = cut * (feature ? 0.932 : 0.64) + stumble * 0.59 + carve * 0.25
@@ -732,9 +733,9 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         )
         head.rotation.set(0.06, -field.reaching * (field.lending ? 1.32 : 0.36), 0)
       }
-      if (Math.abs(field.point) > 0.01) {
-        upper.rotation.y -= 0.31 * field.point
-        head.rotation.y = mix(head.rotation.y, -1.05 * Math.sign(field.point), Math.abs(field.point))
+      if (Math.abs(point) > 0.01) {
+        upper.rotation.y -= 0.31 * point
+        head.rotation.y = mix(head.rotation.y, -1.05 * Math.sign(point), Math.abs(point))
       }
       // The bindings follow the bank. Keep the shoulders balanced over
       // the boots, particularly when reaching into the snowball chute.
@@ -972,8 +973,8 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         arm.quaternion.slerp(reach.setFromUnitVectors(hand, lift), Math.abs(tap))
         posePole(arm, stick, s, Math.abs(tap), h + 2.1, 0.67, -0.12)
       }
-      if (field && field.point * s > 0.01) {
-        const amount = Math.abs(field.point)
+      if (field && point * s > 0.01) {
+        const amount = Math.abs(point)
         const hand = axis.copy(stick.position).normalize()
         const target = folded
           .set(0.48 * s, 0.04, -0.25)
@@ -1000,7 +1001,32 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       wave(t, speed, turn)
     }
   }
-  return { root, pose, skis, head, pole: (side: number) => legs[side > 0 ? 0 : 1].stick }
+  function sit(t: number, glance: number) {
+    // Seat level is y = 0, with the cable in the vertical plane of the
+    // hanger. Link hip, knee and boot in the same local frame as the skis.
+    const leg = 0.064 * Math.sin(t * 1.9 + (blue ? 0 : 0.83))
+    pelvis.position.set(0, 0.14, 0)
+    upper.rotation.set(-0.04 + 0.019 * Math.sin(t * 1.7), glance * 0.12, 0)
+    head.rotation.set(-0.075 + 0.039 * Math.sin(t * 2.1), glance * 0.85, -glance * 0.13)
+    smile.visible = true
+    smile.scale.set(1, 0.54 + Math.abs(glance) * 0.41, 1)
+    eyes.scale.y = 1 - Math.abs(glance) * 0.36
+    skis.rotation.set(-0.14 + leg, 0, 0)
+    skis.position.set(0, -0.63, -0.51 - leg)
+    for (const { s, arm, thigh, knee, shin, stick } of legs) {
+      knee.position.set(0.193 * s, 0.11, -0.414)
+      bone(thigh, a.set(s * 0.15, 0.14, 0), knee.position)
+      b.set(s * 0.22, 0.284, 0.026).applyQuaternion(skis.quaternion).add(skis.position)
+      bone(shin, knee.position, b)
+      arm.rotation.set(0.23, 0, -0.13 * s)
+      stick.visible = false
+    }
+    for (const { mesh, wave } of streamers) {
+      mesh.rotation.x = 0.05
+      wave(t, 9, 0)
+    }
+  }
+  return { root, pose, sit, skis, head, pole: (side: number) => legs[side > 0 ? 0 : 1].stick }
 }
 const slateMetal = 0x586579
 

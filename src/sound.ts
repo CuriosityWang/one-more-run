@@ -9,6 +9,7 @@ import { funeral } from './funeral'
 type Cue =
   | 'cover'
   | 'zen'
+  | 'lift'
   | 'slope'
   | 'win'
   | 'snow'
@@ -124,13 +125,10 @@ export class Score {
   preload(...families: string[]) {
     void this.load(families).catch((error) => console.error('声音加载或解码失败', error))
   }
-  prepareWinter() {
-    const notes = ['piano', 'soft', 'cello', 'pluck', 'bow', 'laugh_warm']
-    if (!this.enabled) return this.preload(...notes)
-    return this.load(notes)
-  }
   prepareField() {
     const sounds = [
+      'piano',
+      'soft',
       'pluck',
       'bow',
       'horn',
@@ -509,7 +507,8 @@ export class Score {
               : white
                 ? 0.012
                 : 0.034
-    this.song.gain.setTargetAtTime(rest ? 0 : next === 'victory' ? 0.97 : 1.22, t, white ? 0.012 : 0.06)
+    const lift = next === 'lift'
+    this.song.gain.setTargetAtTime(rest || lift ? 0 : next === 'victory' ? 0.97 : 1.22, t, lift ? 0.95 : white ? 0.012 : 0.06)
     if (next === 'return') this.next = t + 0.75
     this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
     this.snowContact.gain.setValueAtTime(1, t)
@@ -701,10 +700,9 @@ export class Score {
   }
   // Music and the two continuous wind/edge layers are shared with the
   // race. Only cut short, locally scheduled effects when leaving the park.
-  enterField(standalone: boolean, winter = false) {
+  enterField(winter: boolean) {
     this.fieldSources = new Set()
-    if (winter) this.play('zen')
-    else if (standalone) this.play('return')
+    this.play(winter ? 'zen' : 'return')
   }
   private trackEffect(source: AudioScheduledSourceNode) {
     const sources = this.fieldSources
@@ -1210,6 +1208,11 @@ export class Score {
     if (!this.live || this.paused) return
     const t = this.ac!.currentTime,
       age = t - this.started
+    if (this.cue === 'lift') {
+      this.air.gain.setTargetAtTime(0.112 + 0.037 * Math.sin(age * 1.14), t, 0.43)
+      this.rumble.frequency.setTargetAtTime(350 + 125 * Math.sin(age * 0.78), t, 0.65)
+      return
+    }
     if (this.cue === 'zen') {
       if (run) this.winterSong(run, t)
       return
@@ -1354,7 +1357,7 @@ export class Score {
     this.air.gain.setTargetAtTime(0.032 + effort * 0.089, t, 0.3)
     this.sides.pan.setTargetAtTime(-0.23 * f.lean, t, 0.16)
     this.rumble.frequency.setTargetAtTime(216 + 414 * effort, t, 0.24)
-    this.snowContact.gain.setTargetAtTime(f.airDuration ? 0 : 1, t, 0.03)
+    this.snowContact.gain.setTargetAtTime(f.airDuration ? 0 : smooth(f.speed, 0, 8), t, 0.03)
     this.carve.gain.setTargetAtTime(0.024 + 0.043 * effort + 0.021 * run.ice, t, 0.066)
     this.edge.frequency.setTargetAtTime(762 + effort * 920 + run.ice * 740, t, 0.12)
     this.song.gain.setTargetAtTime(0.94, t, 0.36)

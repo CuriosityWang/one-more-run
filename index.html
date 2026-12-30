@@ -45,6 +45,15 @@
         <symbol id="print" viewBox="0 0 24 24">
           <path d="M3 6l15-3 3 15-15 3zM6 16l4-6 4 3 2-2 4 3"/><circle cx="14" cy="8" r="1"/>
         </symbol>
+        <symbol id="camera" viewBox="0 0 24 24">
+          <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </symbol>
+        <symbol id="vista" viewBox="0 0 24 24">
+          <path d="m2 19 8-13 5 8 3-5 5 10H2ZM8 10l2 1 2-1"/>
+          <circle cx="16.5" cy="5" r="1.8"/>
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24"><path d="M7 4v16l12-8Z" fill="currentColor" /></symbol>
         <symbol id="wind" viewBox="0 0 24 24">
           <path d="M3 9h8a3 3 0 1 0-3-3M2 13h16a2.6 2.6 0 1 0-2.4-2.6M4 17h9a2.5 2.5 0 1 1-2.5 2.5" />
         </symbol>
@@ -60,10 +69,6 @@
             fill="currentColor"
             stroke="none"
           />
-        </symbol>
-        <symbol id="crescent" viewBox="0 0 24 24">
-          <path d="M10 3a9.2 9.2 0 1 0 11 11C14 17 7 10 10 3Z"/>
-          <path d="M17 3v5m-2.5-2.5h5"/>
         </symbol>
       </defs>
     </svg>
@@ -85,8 +90,7 @@
             <span>准备雪道…</span><svg><use href="#arrow" /></svg>
           </button>
           <div id="outdoor-actions">
-            <button id="starlight" class="link"><svg><use href="#peak"/></svg>去星光长坡（双人）</button>
-            <button id="winter" class="link" hidden><svg><use href="#crescent"/></svg>无尽冬夜</button>
+            <button id="starlight" class="link"><svg><use href="#peak"/></svg>一起滑雪</button>
           </div>
         </div>
         <button id="book" class="link" hidden><svg><use href="#print"/></svg>老友相册</button>
@@ -110,7 +114,7 @@
             <h2 id="post-name"></h2>
             <h3 id="post-title"></h3>
             <p id="post-story"></p>
-            <div class="post-actions"><button id="post-race" class="go"></button><button id="post-plain" class="link">再去星光长坡</button><button id="post-winter" class="link" hidden>无尽冬夜</button></div>
+            <div class="post-actions"><button id="post-race" class="go"></button></div>
             <div id="bookmark" hidden>
               <button id="pick-move" aria-expanded="false" aria-controls="post-tricks">给他留一招</button>
               <div id="post-tricks" hidden></div>
@@ -125,14 +129,21 @@
           </div>
         </div>
         <button class="link" id="post-back"><svg><use href="#again"/></svg>回到封面</button>
+        <button class="link" id="post-plain" hidden>
+          <span>今天不比赛了。我们去滑雪吧。</span>
+          <b><svg><use href="#peak"/></svg>一起滑雪</b>
+        </button>
       </section>
+      <dialog id="partner" aria-labelledby="partner-title">
+        <button class="orb" id="partner-back" aria-label="返回"><svg><use href="#cross"/></svg></button>
+        <svg class="ridge"><use href="#peak"/></svg>
+        <h2 id="partner-title">一起滑雪</h2>
+        <button id="solo-select" autofocus><strong>和小满滑</strong><small>独自玩</small></button>
+        <button id="split-select"><strong>和朋友滑</strong><small>同机双人</small></button>
+      </dialog>
       <section id="hud">
         <div id="coop-hud" hidden>
           <div id="split-line" aria-hidden="true"></div>
-          <div id="field-modes" aria-label="选择同滑方式">
-            <button id="split-select" aria-pressed="true">双人分屏</button>
-            <button id="solo-select" aria-pressed="false">单人伴滑</button>
-          </div>
           <div id="valley-banner" aria-live="polite"></div>
           <div class="pane-hint blue" id="hint-blue"></div>
           <div class="pane-hint orange" id="hint-orange"></div>
@@ -147,14 +158,18 @@
           <div id="coop-finish" hidden>
             <div id="four-prints"></div>
             <div class="coop-finish-actions">
-              <button id="coop-snap" class="go"><svg><use href="#print" /></svg>存为明信片</button>
-              <button id="coop-again" class="link">再来一趟</button>
-              <button id="coop-home" class="link">返回封面</button>
-            </div>
-            <div id="send-trail" hidden>
-              <div><button id="trail-file">寄出这趟雪迹</button><button id="trail-link">复制合拍链接</button></div>
-              <input id="trail-copy" hidden readonly aria-label="合拍链接"/>
-              <output id="trail-status" aria-live="polite"></output>
+              <p id="camp-invite">小满：还早呢，再滑一会儿？</p>
+              <button id="coop-again" class="go">再滑一会儿</button>
+              <button id="coop-home" class="link">回到封面</button>
+              <details id="souvenir">
+                <summary>存图与雪迹</summary>
+                <button id="coop-snap"><svg><use href="#print" /></svg>存为明信片</button>
+                <div id="send-trail" hidden>
+                  <div><button id="trail-file">寄出这趟雪迹</button><button id="trail-link">复制合拍链接</button></div>
+                  <input id="trail-copy" hidden readonly aria-label="合拍链接"/>
+                  <output id="trail-status" aria-live="polite"></output>
+                </div>
+              </details>
             </div>
           </div>
         </div>
@@ -163,8 +178,9 @@
         <button id="flurry-action" hidden aria-keyshortcuts="Q" aria-label="向小满扬雪">
           <svg><use href="#flurry"/></svg><b>扬雪</b><kbd>Q</kbd>
         </button>
-        <button id="field-photo" class="orb" aria-label="保存雪原合影" aria-keyshortcuts="C"><svg><use href="#print"/></svg></button>
-        <button id="field-action" hidden>去雪原玩</button>
+        <button id="winter-view" class="orb" aria-label="观景" title="观景（V）" aria-keyshortcuts="V" aria-pressed="false">
+          <svg><use href="#vista"/></svg>
+        </button>
         <button id="grip" class="control" hidden aria-keyshortcuts="E" aria-label="按住 E 抓住铜把手">
           <span class="grip-verb">按住</span><kbd>E</kbd><strong>抓住</strong>
         </button>
@@ -207,12 +223,12 @@
               <svg aria-hidden="true"><use href="#again"/></svg>记住这趟习惯
               <input id="habits" type="checkbox" role="switch" checked />
             </label>
-            <button id="winter-now">开启无尽冬夜</button>
             <label id="open-letter"><svg><use href="#print"/></svg>打开好友雪迹<input id="letter" type="file" accept=".snow" /></label>
             <output id="mail-error" hidden>无法读取这条雪迹，请选择游戏导出的 .snow 文件。</output>
             <output id="screen-note" hidden></output>
           </div>
         </details>
+        <button id="field-photo" class="orb" aria-label="拍照" title="拍照（C）" aria-keyshortcuts="C"><svg><use href="#camera"/></svg></button>
         <button id="pause" class="orb" aria-label="暂停" title="暂停（Esc）">
           <svg><use href="#hold" /></svg>
         </button>
@@ -222,28 +238,31 @@
           <button id="close" class="orb" aria-label="关闭">
             <svg><use href="#cross" /></svg>
           </button>
-          <div class="mark">
-            <svg><use href="#peak" /></svg>
-          </div>
           <h2 id="heading">暂停</h2>
           <p id="info"></p>
-          <details id="outings">
-            <summary>一起滑的小窍门</summary>
-            <p><b>蓝衣</b>　A / D 转向，按空格俯身，松开起跳。W 或左 Shift 也能俯身。Q 扔雪球。</p>
-            <p><b>橙衣</b>　左右键转向，按 ↑ 或右 Shift 俯身，松开起跳，/ 或回车扔雪球。</p>
-            <p>手机在各自半屏横拖，用「俯身」「雪球」。手柄用左摇杆、A 和 X。</p>
-            <p><b>空中转体</b>　冲出雪坡前松开俯身，空中按住左或右转身，落地前按住俯身加速。</p>
-            <p><b>拉起丝带</b>　并肩向同一侧压弯，等丝带变金再一起回正。想飞上天路，就俯身往外拉，丝带绷紧变金时松开俯身。搭子直滑也行。</p>
-            <p><b>互相搭把手</b>　被裹进雪球就左右摇。搭子从后面推，从侧面撞碎。冰湖上试试把他撞进星环。</p>
-            <p>按 Tab 切换到单人伴滑后，短按空格扔球，按住再松开一起跳。按 C 留影，R 重滑，G 返回。</p>
-          </details>
-          <button id="pause-winter" class="link" hidden>去无尽冬夜</button>
-          <button id="toggle-solo" class="link" hidden></button>
           <button class="go" id="resume">继续滑雪</button>
           <div id="pauseLinks">
-            <button class="link" id="restart">再滑这一段</button
-            ><button class="link" id="menu">回到封面</button>
+            <button class="link" id="restart">重新出发</button>
+            <button class="link" id="menu">回到封面</button>
           </div>
+          <details id="adjust">
+            <summary>操作与设置</summary>
+            <button id="toggle-solo" class="link" hidden></button>
+            <div id="outings">
+              <div id="story-help">
+                <p>左右键或 A / D 转向，空格俯身，松开起跳。Q 扬雪，E 抓住。手机上横拖转向，按画面提示操作。</p>
+              </div>
+              <div id="pair-help">
+                <p id="controls-blue">蓝衣用 A / D 转向，空格、W 或左 Shift 俯身，Q 扔雪球。</p>
+                <p id="controls-orange">橙衣用左右键转向，↑ 或右 Shift 俯身，/ 或回车扔雪球。</p>
+                <p id="controls-alone">左右键或 A / D 转向，空格俯身，Q 扔雪球。</p>
+                <p>触屏横拖转向，双人各用半屏。手柄用左摇杆、A 和 X。松开俯身起跳，C 拍照。</p>
+                <p id="walk-help">V 停下观景或继续滑。跟着右侧旗子滑进缆车站就能上山，直走还能继续看风景。</p>
+                <p id="descent-help">空中转向能转体，落地前俯身加速。并肩压弯，等丝带变金再一起回正。俯身向外拉，丝带绷紧再松手就能飞上天路。被裹进雪球就左右摇，搭档能从侧面撞碎雪球。</p>
+                <p id="partner-help">滑行时按 Tab 可以换同伴。</p>
+              </div>
+            </div>
+          </details>
         </section>
       </div>
       <div id="curtain" aria-hidden="true"></div>

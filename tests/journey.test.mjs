@@ -831,13 +831,16 @@ test('再次点俯身触发转体，落地有力，松开不摔，爆冲不污�
 })
 
 test('压刃蓄力必须持续，回正触发真实加速，按死在雪道边不会反复得利', () => {
+  // Start outside and carve into the first patch of blue ice. The
+  // opposite edge at this landmark is deep powder, not a launch line.
   const run = new Run(0)
+  run.blue.x = 2.32
   let peak = 0,
     kicks = 0,
     speedGain = 0
   for (let n = 0; n < 570; n++) {
     const speed = run.blue.speed
-    run.tick(1 / 120, { steer: n >= 279 && n < 361 ? 1 : 0, tuck: true }, (e) => {
+    run.tick(1 / 120, { steer: n >= 279 && n < 361 ? -1 : 0, tuck: true }, (e) => {
       if (e === 'carve') kicks++
     })
     peak = Math.max(peak, run.carveLoad)

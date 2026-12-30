@@ -23,6 +23,9 @@ export class FieldSkier {
   overIce = false
   cliff?: StarlightCliff
   cliffAt = -100
+  steeredS = -100
+  releaseAt = -100
+  hitAt = -100
   flightGravity = 0
   landedAt = -100
   stompAt = -100

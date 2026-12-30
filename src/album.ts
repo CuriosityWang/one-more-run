@@ -252,13 +252,15 @@ export function album(play: (t: GhostTape) => void, show: () => void, shoot: (sh
 
   function record(tape: GhostTape, run: Run, photo: string) {
     const note =
-      run.index === 2 && run.memories.waited
+      run.index === 2 && !run.memories.skipHabits && run.memories.waited
         ? '“我看路灯呢。”'
         : run.index === 1 && run.relay.flight
           ? '我们借着彼此的风，飞过了列车。'
-          : run.index === 0 && run.memories.childhood === 'dodge'
-            ? '你一回头，我就知道。'
-            : notes[run.index]
+          : run.index === 0 && !run.memories.skipHabits && run.memories.prankSide
+            ? '“还记得灌我那一脖子雪吗？”'
+            : run.index === 0 && !run.memories.skipHabits && run.memories.childhood === 'dodge'
+              ? '你一回头，我就知道。'
+              : notes[run.index]
     const marks = run.memories.skipHabits
       ? []
       : stamps.filter(([name, stage]) => stage === run.index && run.memories[name]).map(([name]) => name)

@@ -3,15 +3,20 @@ import type { GhostTape } from './memories.ts'
 import { gesture, TrailPartner, TrailRecorder } from './starlightTape.ts'
 import { Run, type Change } from './race.ts'
 import { StarlightDirector } from './starlightDirector.ts'
+import { launchPelt, movePelt, type Pelt } from './snowball.ts'
 import { FieldSkier } from './fieldSkier.ts'
 import {
   actAt,
+  auroraRings,
+  ringOffset,
+  ringRadius,
   starlightCliffs,
   iceCave,
   towerS,
   type StarlightCliff,
   snowBarrier,
   slingLead,
+  slingTarget,
   buildScenicLamps,
   breakaway,
   bridgeTile,
@@ -85,19 +90,6 @@ export interface LampState extends ScenicLamp {
   lit: boolean
   litAt: number
   byRibbon: boolean
-}
-
-export interface Pelt {
-  owner: 1 | -1
-  x: number
-  y: number
-  z: number
-  vx: number
-  vy: number
-  vz: number
-  at: number
-  burstAt: number
-  hit: boolean
 }
 
 export interface HighFiveBurst {
@@ -188,7 +180,9 @@ export class MeadowPlay {
   soloAssist = false
   litCount = 0
   syncedJumps = 0
-  snowballHits = 0
+  get snowballHits() {
+    return this.director.snowHits
+  }
   ribbonActive = true
   ribbonSpan = 6.5
   ribbonStrength = 1
@@ -215,6 +209,7 @@ export class MeadowPlay {
   private lastIce = -100
   private shownTurn = false
   private shownSling = false
+  private trainBoost = false
 
   constructor(action: MeadowAction, tape?: GhostTape) {
     this.action = action
@@ -223,7 +218,7 @@ export class MeadowPlay {
   }
 
   restart() {
-    this.run.time = this.litCount = this.syncedJumps = this.snowballHits = this.noteIndex = 0
+    this.run.time = this.litCount = this.syncedJumps = this.noteIndex = 0
     this.pelts.length = 0
     this.gatesLit.fill(false)
     this.lamps.forEach((l) => {
@@ -245,7 +240,7 @@ export class MeadowPlay {
     this.lastCrack = -1
     this.lastLaunchBlue = this.lastLaunchOrange = this.lastSyncedAt = -10
     this.currentActName = actAt(villageStart.s).name
-    this.shownTurn = this.shownSling = false
+    this.shownTurn = this.shownSling = this.trainBoost = false
     Object.assign(this.director, new StarlightDirector())
     this.remainder = 0
     this.bannerUntil = -1
@@ -298,15 +293,14 @@ export class MeadowPlay {
   get rescued() {
     return this.run.time - this.director.ropeAt < 1.12
   }
+  get saluting() {
+    return this.run.time - this.director.finaleAt < 1.18
+  }
   get mergedView() {
-    return this.finished || this.rescued
+    return this.finished || this.rescued || this.saluting
   }
   get nearby() {
-    return (
-      actAt(this.progressS).name +
-      '　·　' +
-      (this.replay ? '跨时空合拍' : this.soloAssist ? '小满陪滑' : '双人同滑')
-    )
+    return actAt(this.progressS).name
   }
   get wonder() {
     return this.director.wonder
@@ -361,7 +355,8 @@ export class MeadowPlay {
     const gap = a.s - b.s
     const side = b.offset > a.offset ? 1 : -1
     const jump = starlightCliffs.some((c) => a.s >= c.s - 39 && a.s < c.s + c.span)
-    const aim = clamp(a.offset + side * (jump ? 1.54 : 5.7), -13, 13)
+    const staging = b.s > 1845 && b.s < 1922
+    const aim = clamp(a.offset + side * (jump || staging ? 1.54 : 5.7), -13, 13)
     let steer = clamp((aim - b.offset) * 0.38, -1, 1)
     let tuck = input.tuck
     if (a.state === 'snowball') {
@@ -369,6 +364,17 @@ export class MeadowPlay {
       tuck = gap > 0
     } else if (b.state === 'snowball') {
       steer = Math.cos(this.run.time * 12) > 0 ? 1 : -1
+    } else if (a.s > 290 && a.s < 427 && (a.upper === 0 || a.flyingTo === 0)) {
+      steer = clamp((7.5 - b.offset) * 0.38, -1, 1)
+    } else if (a.s > 560 && a.s < 790 && a.steeredS > 510) {
+      // Keep the far gate open until Chuan has cleared his own. Aim
+      // inside after the crossing so a real inward turn reunites them.
+      const line = this.gatesLit[0] && this.gatesLit[1] ? 1.6 : 10
+      steer = clamp((line - b.offset) * 0.35 - b.vx * 0.08, -1, 1)
+    } else if (a.s > 1008 && b.s < 1215 && a.steeredS > 937) {
+      steer = clamp((9.3 - b.offset) * 0.38, -1, 1)
+    } else if (b.s > 1400 && b.s < 1837 && a.steeredS > 1365 && a.flyingTo < 0 && a.upper < 0) {
+      steer = clamp((ringOffset - b.offset) * 0.38, -1, 1)
     } else if (a.slingUntil >= this.run.time && input.tuck) {
       // Keep the anchor on its edge when the guest releases steer first.
       steer = side * 0.58
@@ -380,8 +386,6 @@ export class MeadowPlay {
       if (outside) tuck = false
     } else if (this.charge > 0.4 || this.straightenAt >= 0) {
       steer = 0
-    } else if (starGates.some((g) => g.side === b.side && b.s > g.s - 47 && b.s < g.s)) {
-      steer = clamp((8 - b.offset) * 0.3, -1, 1)
     }
     if (gap > 5) tuck = true
     return {
@@ -517,7 +521,7 @@ export class MeadowPlay {
     f.slingUntil = anchor.slingUntil = -1
     this.tension = 0
     f.slung = true
-    f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
+    f.flyingTo = slingTarget(f.s)
     if (f !== this.recordingSkier) {
       f.pose.speed = Math.min(39, f.pose.speed + 5.5)
       this.launch(f, 7.36 + 8.8, true)
@@ -540,6 +544,7 @@ export class MeadowPlay {
       air = f.airborne
     const t = this.run.time
     const flags = trail.place(t, f)
+    if (Math.abs(f.pose.lean) > 0.25) f.steeredS = f.s
     f.heading = damp(heading, f.heading, 10, dt)
     f.powder = Math.max(0, f.powder - dt * 1.15)
     f.reaching = damp(f.reaching, 0, 3, dt)
@@ -597,7 +602,7 @@ export class MeadowPlay {
     if (flags & gesture.throw) this.throwSnowball(f, this.player, t)
     if (flags & gesture.sling) {
       if (this.ribbonActive) this.sling(f, this.player)
-      else f.flyingTo = skyways.findIndex((w) => f.s >= w.start - 68 && f.s < w.end - 45)
+      else f.flyingTo = slingTarget(f.s)
     }
     if (flags & gesture.five && !f.cliff && this.ribbonSpan < 8 && t - this.highFive.at > 1.3) this.five()
     if (f.upper >= 0 || f.flyingTo >= 0) this.sweepSky(f, this.player, oldS)
@@ -609,6 +614,8 @@ export class MeadowPlay {
     const ghost = this.recordingSkier
     if (this.replay && ghost) this.playback(ghost, this.replay, dt)
     this.ribbon(dt)
+    if (a !== ghost && Math.abs(inBlue.steer) > 0.18) a.steeredS = a.s
+    if (b !== ghost && Math.abs(inOrange.steer) > 0.18) b.steeredS = b.s
     this.teamwork(dt, inBlue, inOrange)
     if (a !== ghost) this.stepSkier(a, b, dt, inBlue, this.pendingBlue)
     if (b !== ghost) this.stepSkier(b, a, dt, inOrange, this.pendingOrange)
@@ -640,10 +647,13 @@ export class MeadowPlay {
         d.gateAt = t
         d.add(0.051)
         this.action('zone_lit', run, g.side > 0 ? -0.35 : 0.35, 0.85)
-        if (t > this.bannerUntil) this.announce(g.label)
+        if (g.id < 2 && this.gatesLit[0] && this.gatesLit[1]) this.announce('往中间靠，一起追鹿！', 2.3)
+        else if (g.id >= 2) this.announce('搭档走金色雪道，一起飞！', 2.3)
+        else this.announce(g.label)
       }
     }
 
+    this.pairMoments()
     if (d.tollAt < 0 && this.progressS >= towerS - 19 && this.progressS < towerS + 15) {
       d.tollAt = t
       d.owlS = this.progressS
@@ -666,6 +676,18 @@ export class MeadowPlay {
       ) {
         d.cliffFiveAt = t
         d.cliffFiveId = a.cliff.id
+        // There is no release bit on an old trail. Ordinary high fives
+        // still play, but a photo of a deliberate duet needs two releases.
+        if (
+          a.cliff.id === 5 &&
+          Math.min(a.releaseAt, b.releaseAt) > 0 &&
+          Math.abs(a.releaseAt - b.releaseAt) <= 0.65
+        ) {
+          d.finaleAt = t
+          d.gloveSide = b.x >= a.x ? 1 : -1
+          this.announce('这一下，拍到了！')
+          this.action('festival', run)
+        }
         d.add(0.12)
         this.five()
       } else if (
@@ -678,12 +700,12 @@ export class MeadowPlay {
         this.five()
     }
 
-    if (!this.shownTurn && t >= 1.65 && this.progressS < 76) {
-      this.shownTurn = true
-      this.announce('一起压弯，变金就回正！', 1.97)
-    } else if (!this.shownSling && this.approachingSkyway && !d.throws && t > this.bannerUntil) {
+    if (!this.shownSling && this.progressS > 224 && this.progressS < 282 && !d.throws) {
       this.shownSling = true
-      this.announce('俯身往外拉，变金就松手！', 2.03)
+      this.announce('上屋顶！俯身往外拉，变金松手', 2.55)
+    } else if (!this.shownTurn && this.progressS >= 502 && this.progressS < 530) {
+      this.shownTurn = true
+      this.announce('一起压弯，变金就回正！', 2.15)
     }
     const act = actAt(this.progressS)
     if (this.currentActName !== act.name) {
@@ -720,6 +742,90 @@ export class MeadowPlay {
       // Look at each other, but leave the inside gloves free to meet.
       run.salute.blue.lift = run.salute.orange.lift = 0
     }
+  }
+
+  private pairMoments() {
+    const { chuan: a, xiao: b, director: d, run } = this
+    const t = run.time
+    const s = this.progressS
+    if (
+      d.herdAt < 0 &&
+      this.gatesLit[0] &&
+      this.gatesLit[1] &&
+      s < 800 &&
+      Math.abs(a.offset) < 4 &&
+      Math.abs(b.offset) < 4 &&
+      this.ribbonSpan < 8
+    ) {
+      d.herdAt = t
+      this.announce('看，冰鹿跟上来了！')
+      this.action('zone_lit', run)
+    }
+    if (s >= 1072 && s < 1340) {
+      if (!this.trainBoost) {
+        for (const f of this.pair) {
+          if (f.skiing && f.steeredS > 937 && this.inBoostLane(f, true)) {
+            this.trainBoost = true
+            this.announce('接住了！飞过列车！')
+            break
+          }
+        }
+      } else if (d.relayAt < 0 && a.cliff?.id === 4 && a.cliff === b.cliff && Math.abs(a.s - b.s) < 30) {
+        d.relayAt = t
+        if (d.trainLitAt < 0) d.trainLitAt = t
+        this.announce('整列车都为我们亮了！')
+        this.action('zone_lit', run)
+      }
+    }
+    if (s < 1390 || s > 1862 || d.auroraAt >= 0) return
+    for (const f of this.pair) {
+      if (
+        f.side === d.lastSide ||
+        f.steeredS < 1365 ||
+        f.upper >= 0 ||
+        f.pose.lift > 5 ||
+        f.wrapped ||
+        Math.abs(f.offset + ringOffset * f.side) > ringRadius
+      )
+        continue
+      const index = auroraRings.findIndex((mark) => Math.abs(f.s - mark) < 1.4)
+      if (index <= d.lastRing) continue
+      d.lastRing = index
+      d.lastSide = f.side
+      d.lights++
+      d.ringAt = t
+      this.action('sky_ring', run, -0.38 * f.side)
+      if (d.lights === 3) {
+        d.auroraAt = t
+        this.announce('我们的极光！')
+        this.action('aurora_burst', run)
+      } else this.announce(f.side > 0 ? '橙衣，接右边！' : '蓝衣，接左边！')
+      break
+    }
+  }
+
+  // A gate on one side lights only the other rider's marked track.
+  private inBoostLane(f: FieldSkier, canyon = false) {
+    return (
+      Math.abs(f.offset + 9.2 * f.side) < 3.8 &&
+      starGates.some(
+        (g) =>
+          (!canyon || g.id >= 2) &&
+          g.boostSide === f.side &&
+          this.gatesLit[g.id] &&
+          f.s >= g.boostStart &&
+          f.s <= g.boostEnd
+      )
+    )
+  }
+
+  get invitation() {
+    const s = this.progressS
+    if (s >= 567 && s < 670) return '分头穿星门，蓝左橙右'
+    if (s >= 963 && s < 1069) return '穿过外侧星门，给搭档开路'
+    if (s >= 1372 && s < 1453) return '轮流穿灯环，蓝左橙右'
+    if (!this.replay && s >= 1820 && s < 1923) return '靠近俯身，出洞一起松手！'
+    return ''
   }
 
   private five() {
@@ -896,6 +1002,13 @@ export class MeadowPlay {
       const release =
         pulse.jump && starlightCliffs.find((c) => c.s >= oldS && c.s - oldS <= a.speed * 0.22 + 1e-8)
       const charge = f.charge
+      if (
+        pulse.jump &&
+        charge >= 0.18 &&
+        oldS >= starlightCliffs[4].s - a.speed * 1.42 &&
+        oldS < starlightCliffs[4].s
+      )
+        f.releaseAt = t
       f.charge = tuck && !f.airborne ? f.charge + dt : 0
       a.tuck = damp(a.tuck, +tuck, f.airborne ? 6 : 9, dt)
       a.lean = damp(a.lean, axis * (f.airborne ? 0.5 : 1) * (1 - brake), 9, dt)
@@ -916,14 +1029,12 @@ export class MeadowPlay {
             f.s < g.s + 29 &&
             Math.abs(f.offset - g.offset) < (g.wide ? 7 : 3.6)
         )
-      const gate = starGates.some(
-        (g) =>
-          this.gatesLit[g.id] &&
-          g.boostSide === f.side &&
-          f.s >= g.boostStart &&
-          f.s <= g.boostEnd &&
-          Math.abs(f.offset + 9.2 * f.side) < 3.8
-      )
+      if (pad && f.s < skyways[0].end + 8 && d.roofAt < 0 && f.steeredS >= skyways[0].start - 68) {
+        d.roofAt = t
+        this.announce('风铃给咱们铺了条金路！')
+        this.action('zone_lit', this.run)
+      }
+      const gate = this.inBoostLane(f)
       const gold = pad ? 5.5 : gate || f.boost > 0 ? 4.8 : 0
       const impulse = t < f.impulseUntil ? f.impulse : 0
       const burst = t - d.burstAt <= 1.8 ? 7.2 : 0
@@ -1033,6 +1144,7 @@ export class MeadowPlay {
           if (oldS < ramp.s && f.s >= ramp.s && Math.abs(f.offset - ramp.offset) <= 3.3) {
             this.launch(f, 13.6, true)
             d.starAt = t
+            this.announce('正中星环！')
             d.deerS = f.s
             d.add(0.07)
             this.action('sky_ring', this.run)
@@ -1123,11 +1235,12 @@ export class MeadowPlay {
       const strip = this.golden[this.nextRail++]
       Object.assign(strip, {
         s: partner.s + 12,
-        offset: partner.offset,
+        offset: i === 0 ? -7.5 * partner.side : partner.offset,
         wide: i === 2,
         side: partner.side,
         at: t
       })
+      if (i === 0 && n === 0) this.announce('下面的，接住金光！', 2.1)
       if (i === 1) {
         d.train(this.progressS)
         if (this.upperLights[i].every((v) => v >= 0)) {
@@ -1153,7 +1266,8 @@ export class MeadowPlay {
       if (f.state === 'snowball' && mate.skiing && t - f.stateAt > 0.17 && t - f.lastPush > 0.72) {
         if (mate.s < f.s - 1.1 && Math.abs(dx) < 1.4 && f.lastPush < f.stateAt) {
           d.pushes++
-          d.mishapAt = f.lastPush = t
+          d.pushAt = d.mishapAt = f.lastPush = t
+          this.announce('再推一把！')
           mate.pushing = 1
           this.action('snowball_push', this.run)
         } else {
@@ -1247,6 +1361,8 @@ export class MeadowPlay {
     }
     if (help) {
       this.director.saves++
+      this.director.savedAt = t
+      this.announce('撞开了！一起走！')
       this.director.add(0.08)
     }
     this.action(help ? 'snowball_save' : 'break_free', this.run, -0.5 * f.side)
@@ -1309,6 +1425,7 @@ export class MeadowPlay {
       f.pose.speed = mate.pose.speed
       f.pose.landing = 1
       f.pose.lift = 0
+      this.announce('拉住你了！', 2)
       this.action('land', this.run, -0.28 * f.side)
     }
   }
@@ -1328,23 +1445,20 @@ export class MeadowPlay {
     const dx = partner.x - from.x,
       dz = partner.z - from.z
     const d = Math.hypot(dx, dz)
-    const flight = clamp(d / 26, 0.14, 1.32)
+    const flight = clamp(d / 16, 0.19, 1.32)
     const goal = partner.s + partner.pose.speed * flight
     const aimX = trackCenter(goal) + partner.offset + partner.vx * flight * 0.64
-    const aimY = groundY(goal, aimX) + Math.max(0, partner.pose.lift)
+    // Project the remaining arc at throw time. A skier who is still
+    // rising will be above the current lift when the snow reaches them.
+    const ground = groundY(goal, aimX)
+    let aimY = ground + Math.max(0, partner.pose.lift)
+    if (partner.airborne && partner !== this.recordingSkier) {
+      const acceleration = partner.cliff ? partner.flightGravity : gravity
+      const slope = partner.cliff ? 0 : baseHeight(goal) - baseHeight(partner.s)
+      aimY = Math.max(ground, partner.y + slope + partner.vy * flight - 0.5 * acceleration * flight * flight)
+    }
     const targeted = d < 36
-    this.pelts.push({
-      owner: from.side,
-      x: from.x,
-      y: from.y + 1.45,
-      z: from.z,
-      vx: targeted ? (aimX - from.x) / flight : Math.sin(from.heading) * 24,
-      vy: targeted ? (aimY - from.y - 0.15) / flight + 6.75 * flight : 3.7,
-      vz: targeted ? (-goal - from.z) / flight : -from.pose.speed - 24,
-      at: t,
-      burstAt: -100,
-      hit: false
-    })
+    this.pelts.push(launchPelt(from, flight, aimX, aimY, -goal, targeted))
     if (this.pelts.length > 16) this.pelts.shift()
     this.action('snowball_throw', this.run, from.side > 0 ? -0.35 : 0.35, 1)
   }
@@ -1352,24 +1466,15 @@ export class MeadowPlay {
   private stepPelts(dt: number, t: number) {
     for (const p of this.pelts) {
       if (p.hit) continue
-      if (t - p.at > 2.0) {
-        p.hit = true
-        p.burstAt = t
-        continue
-      }
-      p.x += p.vx * dt
-      p.y += p.vy * dt
-      p.z += p.vz * dt
-      p.vy -= 13.5 * dt
-
       const target = p.owner > 0 ? this.xiao : this.chuan
-      if (Math.hypot(p.x - target.x, p.z - target.z) < 1.55 && p.y >= target.y && p.y <= target.y + 2.3) {
-        p.hit = true
-        p.burstAt = t
+      const contact = movePelt(p, target, dt, t)
+      if (contact === 'expired') continue
+      if (contact === 'hit') {
         if (target.state === 'snowball') this.free(target, true)
         target.powder = 1
         target.buriedAt = t
-        this.snowballHits++
+        this.director.snowHits++
+        this.director.snowHitAt = target.hitAt = t
         if (target === this.recordingSkier) this.action('chuckle', this.run, -target.side * 0.5)
         this.action('snowball_hit', this.run, target.side > 0 ? -0.45 : 0.45, 1)
         continue

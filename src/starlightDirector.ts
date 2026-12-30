@@ -18,6 +18,20 @@ export class StarlightDirector {
   cliffFiveAt = -100
   cliffFiveId = 0
   gateAt = -100
+  roofAt = -100
+  herdAt = -100
+  relayAt = -100
+  lastRing = -1
+  lastSide = 0
+  lights = 0
+  ringAt = -100
+  auroraAt = -100
+  finaleAt = -100
+  gloveSide = 1
+  snowHitAt = -100
+  snowHits = 0
+  savedAt = -100
+  pushAt = -100
   mishapAt = -100
   ropeAt = -100
   ropeSide = 1
@@ -63,7 +77,7 @@ export class StarlightDirector {
   }
 
   get playCount() {
-    return this.tumbles + this.pushes
+    return this.snowHits + this.pushes
   }
 
   get lanterns() {

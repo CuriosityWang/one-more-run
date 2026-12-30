@@ -143,6 +143,9 @@ export const skyways = [
   canyonRoof,
   { start: 1568, end: 1810, offset: -11.6, nodes: [1628, 1709, 1792] }
 ]
+export function slingTarget(s: number) {
+  return skyways.findIndex((way) => s >= way.start - 68 && s < way.end - 45)
+}
 export const ramps = [
   { s: 565, offset: -13.3 },
   { s: 630, offset: 0 },
@@ -278,6 +281,11 @@ export function groundY(s: number, worldX: number) {
   return snow - Math.max(0, snow - (railHeight(s) - 2.5)) * cut
 }
 
+// Both rows offer a turn. After the first light, the other bib goes next.
+export const auroraRings = [1452, 1518, 1584, 1650, 1716, 1782, 1834]
+export const ringOffset = 7.6
+export const ringRadius = 2.8
+
 // Partner Star Gates: passing your color gate unlocks a golden boost lane + jump for your partner!
 export interface StarGate {
   id: number
@@ -295,8 +303,8 @@ export const starGates: StarGate[] = [
   {
     id: 0,
     s: 675,
-    offset: -8.5,
-    half: 5.5,
+    offset: -10,
+    half: 3.5,
     side: 1,
     boostStart: 687,
     boostEnd: 766,
@@ -306,8 +314,8 @@ export const starGates: StarGate[] = [
   {
     id: 1,
     s: 675,
-    offset: 8.5,
-    half: 5.5,
+    offset: 10,
+    half: 3.5,
     side: -1,
     boostStart: 687,
     boostEnd: 766,
@@ -317,8 +325,8 @@ export const starGates: StarGate[] = [
   {
     id: 2,
     s: 1072,
-    offset: -8,
-    half: 5.5,
+    offset: -9.5,
+    half: 3.25,
     side: 1,
     boostStart: 1080,
     boostEnd: 1210,
@@ -328,8 +336,8 @@ export const starGates: StarGate[] = [
   {
     id: 3,
     s: 1072,
-    offset: 8,
-    half: 5.5,
+    offset: 9.5,
+    half: 3.25,
     side: -1,
     boostStart: 1080,
     boostEnd: 1210,

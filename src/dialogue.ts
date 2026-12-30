@@ -96,6 +96,9 @@ export class RaceDialogue {
     const { time: t, blue: chuan, orange: xiaoman } = run
     if (run.retries || run.done || run.chase || run.cutin) return
 
+    if (Math.abs(run.recognition) > 0.05)
+      return { text: run.last ? '这边！还记得吗？' : '别想再偷袭我！', blue: false, voice: undefined }
+
     if (run.last) {
       // Let the actual landing close the exchange before the last carve.
       if (chuan.launchS !== memoryJumps[2].s || !chuan.airDuration) return
@@ -142,7 +145,7 @@ export class RaceDialogue {
       // off the childhood exchange or repeating Xiaoman's line.
       if (run.prank.throwing && run.prank.result && run.prank.storyResult !== 'counter' && chuan.s < rail - 75)
         this.retortAt ??= Math.max(t + 0.4, run.prank.storyAt + 5.1)
-      const reply = this.snowReply(run)
+      const reply = run.remember ? this.snowReply(run) : undefined
       if (reply) return reply
       if (this.retortAt !== undefined && t >= this.retortAt && t < this.retortAt + 1.4)
         return orange('嘿！偷学我的！', 'xm24_move')

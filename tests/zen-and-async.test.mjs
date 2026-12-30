@@ -16,6 +16,7 @@ import {
   sectionLength,
   winterRail
 } from '../src/zenCourse.ts'
+import { winterForest } from '../src/zenForest.ts'
 
 const lengths = runs.map((r) => r.length)
 const idle = { steer: 0, tuck: false }
@@ -54,6 +55,37 @@ test('冬夜的 25 段地形连续。一阶、二阶接缝和四时天光与取�
   assert.notEqual(c.center(155), new ZenCourse(36).center(155))
   assert.ok(c.height(c.shape(1).lip) - c.height(c.shape(1).lip + 13) > 14)
   assert.ok(c.ice(sectionLength * 2.5, 2) > 0.98)
+})
+
+test('冬夜每过 5 米只补最远一排，已有的树不重新采样或换位置', () => {
+  const course = new ZenCourse(35)
+  const forest = winterForest(course)
+  forest.update(100)
+  const oldTrees = structuredClone(forest.trees)
+  const oldBirches = forest.rows.slice(0, -1).flatMap((row) => row.birches)
+  assert.ok(oldBirches.length > 0)
+  assert.equal(forest.update(104.99), false)
+  assert.ok(forest.update(105))
+  const changed = forest.trees.filter((tree, i) => tree.z !== oldTrees[i].z)
+  assert.equal(changed.length, 4)
+  assert.ok(changed.every((tree) => -tree.z >= 100 + range.ahead))
+  const kept = forest.rows.slice(1).flatMap((row) => row.birches)
+  assert.equal(kept.length, oldBirches.length)
+  kept.forEach((b, i) => assert.equal(b, oldBirches[i]))
+})
+
+test('冬夜林线跨断崖、冰瀑和坐标回折后，与直接到达同一位置完全一致', () => {
+  const course = new ZenCourse(36)
+  const forest = winterForest(course)
+  const visible = (f) => f.trees.map((tree) => (tree.size ? tree : null))
+  for (const s of [0, 440, course.shape(1).lip, course.shape(2).iceLip, 2200, 3999.9, 4000, 4850]) {
+    forest.update(s)
+    const fresh = winterForest(course)
+    fresh.update(s)
+    assert.deepEqual(visible(forest), visible(fresh))
+    assert.deepEqual(forest.rows, fresh.rows)
+    assert.ok(forest.rows.every((r, i, rows) => !i || rows[i - 1].s === r.s + 5))
+  }
 })
 
 test('冬夜 1 小时物理推演，回折只换坐标原点，绝对位置、速度、计时和同行都不跳', () => {
@@ -199,8 +231,10 @@ function send(tape, late = false) {
     // A long letter should exercise the recorder past 90 seconds:
     // coast on the outside through the next two cooperative boosts.
     if (late && m.player.s > 438 && m.player.s < 1210) steer = -1
-    if (late && m.player.s > finishLine - 53 && m.player.s < finishLine - 44) {
-      steer = -1
+    // The companion may come out of the ice tunnel on either side.
+    // Pull outwards from the actual skier to get a sling across the line.
+    if (late && m.player.s > finishLine - 61 && m.player.s < finishLine - 44) {
+      steer = Math.sign(m.player.offset - m.companion.offset)
       tuck = true
     }
     m.tick(1 / 60, {

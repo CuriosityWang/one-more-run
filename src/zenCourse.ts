@@ -1,9 +1,19 @@
 import { clamp, damp, mix, random, smooth } from './course.ts'
+import { launchPelt, movePelt, type Pelt } from './snowball.ts'
 import { FieldSkier } from './fieldSkier.ts'
 import type { DualInput, MeadowAction, PlayerInput } from './meadowPlay.ts'
 import { Run } from './race.ts'
 
 export const sectionLength = 600
+export const stationMetres = 520
+export const summitTime = 12
+export const rideDuration = summitTime + 2.4
+const invitation = [
+  '小满：看见那座山了吗？',
+  '阿川：怎么？',
+  '小满：敢从上面滑下来吗？',
+  '阿川：你先别摔了。'
+]
 export const originSpacing = 4000
 export const range = { behind: 80, ahead: 360 }
 export const zenNames = ['晨雾白桦林', '落日金云岭', '星夜蓝冰湖', '极光破晓谷'] as const
@@ -197,6 +207,7 @@ export class ZenPlay {
   readonly chuan = new FieldSkier(1, this.run.blue, -1.85)
   readonly xiao = new FieldSkier(-1, this.run.orange, 1.85)
   readonly pair = [this.chuan, this.xiao]
+  readonly pelts: Pelt[] = []
   soloAssist = true
   origin = 0
   originY = 0
@@ -205,6 +216,53 @@ export class ZenPlay {
   private remainder = 0
   private carve = 0
   private sign = 0
+  viewing = false
+  liftTime = -1
+  get riding() {
+    return this.liftTime >= 0
+  }
+  get atSummit() {
+    return this.liftTime >= summitTime
+  }
+  get disembark() {
+    return this.liftTime >= rideDuration
+  }
+  get station() {
+    return sector(this.progressS) * sectionLength + stationMetres
+  }
+  get boarding() {
+    if (this.viewing || this.riding) return false
+    const gate = this.station
+    const entered = (f: FieldSkier) =>
+      gate - f.s <= 10 &&
+      gate - f.s >= -5 &&
+      f.offset >= this.course.width(f.s) - 8 &&
+      f.steeredS >= gate - 130
+    return entered(this.chuan) || (!this.soloAssist && entered(this.xiao))
+  }
+  get peakGesture() {
+    const s = this.progressS
+    return this.soloAssist && !this.viewing && this.run.time - this.waveAt > 1.5
+      ? smooth(s, 222, 229) * (1 - smooth(s, 250, 261))
+      : 0
+  }
+  get banner() {
+    if (this.viewing || this.riding) return ''
+    const s = this.progressS
+    if (s >= 222 && s < 378) return invitation[Math.floor((s - 222) / 39)]
+    const ahead = this.station - s
+    if (ahead > 130 || ahead < 3) return ''
+    return s < sectionLength ? '向右滑进缆车站　→' : '缆车站　→'
+  }
+  private braking = false
+  panorama = 0
+  breeze = 0
+  drift = 0
+  glance = 0
+  private lastControl = 0
+  private sideBySide = 0
+  private pointedSector = -1
+  private pointAt = -10
   private waveAt = -10
   private iceAt = -10
   private turnAt = -10
@@ -214,13 +272,15 @@ export class ZenPlay {
   private action: MeadowAction
   private left = motion()
   private right = motion()
-  constructor(action: MeadowAction, seed?: number) {
+  constructor(action: MeadowAction, seed?: number, section = 0) {
     this.course = new ZenCourse(seed)
     this.action = action
-    this.originY = this.course.height(0)
+    const start = section * sectionLength + 8
+    this.origin = originAt(start)
+    this.originY = this.course.height(this.origin)
     for (const f of this.pair) {
-      f.pose.speed = 20
-      f.s = f.pose.s = 8
+      f.pose.speed = section === 0 ? 17 : 20
+      f.s = f.pose.s = start
       f.x = this.course.center(f.s) + f.offset
       f.z = this.origin - f.s
       f.y = f.ground = this.course.surface(f.s, f.offset) - this.originY
@@ -239,6 +299,30 @@ export class ZenPlay {
     const minutes = Math.floor((this.run.time + step / 2) / 60)
     return minutes ? '这一趟，陪你滑了 ' + minutes + ' 分钟' : '这一趟，陪你滑了不到一分钟'
   }
+  get stopped() {
+    return this.chuan.rest && this.xiao.rest
+  }
+  toggleView() {
+    this.viewing = !this.viewing
+    this.braking = false
+    this.resetControls()
+    this.lastControl = this.run.time
+    this.chuan.rest = this.xiao.rest = false
+  }
+
+  // Never interrupt a solved flight or lose the speed needed to cross
+  // the rail / ice falls. Wait for both boards to reach an open runout.
+  private clearToStop(f: FieldSkier) {
+    if (f.airborne) return false
+    const i = sector(f.s)
+    const shape = this.course.shape(i)
+    const ahead = (s: number) => s > f.s && s - f.s < 34
+    if (season(i) === 0) return !shape.hops.some((h) => ahead(h + i * sectionLength))
+    if (season(i) === 1) return !ahead(shape.lip)
+    if (season(i) === 2) return !ahead(shape.iceLip)
+    return true
+  }
+
   toggleSoloAssist() {
     this.resetControls()
     return (this.soloAssist = !this.soloAssist)
@@ -246,9 +330,25 @@ export class ZenPlay {
   resetControls() {
     clear(this.left)
     clear(this.right)
+    this.chuan.steeredS = this.xiao.steeredS = -100
     this.carve = this.chuan.charge = this.xiao.charge = 0
   }
   tick(dt: number, input: DualInput) {
+    if (this.riding) {
+      this.liftTime += dt
+      return
+    }
+    if (
+      input.blue.steer ||
+      input.blue.tuck ||
+      input.blue.action ||
+      input.blue.released ||
+      input.orange.steer ||
+      input.orange.tuck ||
+      input.orange.action ||
+      input.orange.released
+    )
+      this.lastControl = this.run.time
     this.remainder += dt
     capture(this.left, input.blue)
     capture(this.right, input.orange)
@@ -264,18 +364,37 @@ export class ZenPlay {
     run.time += dt
     const t = run.time
     const startS = this.progressS
+    this.breeze = smooth(Math.sin(t * 0.33 - 1.05), 0.08, 0.92)
+    this.drift += this.breeze * dt * 5.6
+    const wide = this.stopped || t - this.lastControl >= 7.5
+    this.panorama = damp(this.panorama, +wide, wide ? 0.73 : 4, dt)
+    if (this.viewing) {
+      this.braking ||= this.clearToStop(a) && this.clearToStop(b)
+      this.left.steer = this.right.steer = 0
+      this.left.tuck = this.right.tuck = this.left.released = this.right.released = false
+    }
+    // Only a player's right-hand turn on this approach counts. The guide
+    // may line up under the flags without booking the other skier a ride.
+    if (this.left.steer > 0.18) a.steeredS = a.s
+    if (!this.soloAssist && this.right.steer > 0.18) b.steeredS = b.s
     if (this.soloAssist) {
       const side = b.offset >= a.offset ? 1 : -1
       const edge = course.width(b.s) - 1.6
-      const target = clamp(a.offset + side * 3.64, -edge, edge)
-      this.right.steer = clamp(this.left.steer * 0.91 + (target - b.offset) * 0.29, -1, 1)
+      const target = clamp(a.offset + side * (3.64 - 1.55 * this.breeze), -edge, edge)
+      const ahead = this.station - this.progressS
+      const follow = clamp(this.left.steer * 0.91 + (target - b.offset) * 0.29, -1, 1)
+      const guide = smooth(ahead, 0, 15) * (1 - smooth(ahead, 78, 130))
+      const approach = edge - 1.6 - 2.4 * smooth(a.offset, edge - 4, edge - 1)
+      this.right.steer = mix(follow, clamp((approach - b.offset) * 0.38, -1, 1), guide)
       this.right.tuck = this.left.tuck
       this.right.pressed = this.left.pressed
       this.right.released = this.left.released
+      if (this.viewing) this.right.steer = 0
     }
     if ((this.left.action || this.right.action) && t - this.waveAt > 1.5) {
       this.waveAt = t
       this.initiator = this.left.action ? 1 : -1
+      this.pointAt = -10
       this.action('winter_wave', run, -0.45 * this.initiator)
     }
     this.ski(a, b, this.left, dt)
@@ -295,6 +414,10 @@ export class ZenPlay {
         f.y += this.originY - y
         f.ground += this.originY - y
       }
+      for (const p of this.pelts) {
+        p.z += origin - this.origin
+        p.y += this.originY - y
+      }
       this.originY = y
       this.origin = origin
     }
@@ -303,8 +426,53 @@ export class ZenPlay {
       f.z = this.origin - f.s
       f.pose.x = f.offset
     }
+    if (this.left.action) this.toss(a, b)
+    if (this.soloAssist ? b.hitAt > b.thrownAt && t - b.hitAt > 1.07 : this.right.action) this.toss(b, a)
+    for (const f of this.pair) {
+      const side = (b.x < a.x ? -1 : 1) * f.side
+      f.tap = side * Math.sin(Math.PI * clamp((t - f.thrownAt) / 0.5, 0, 1))
+    }
+    for (let i = this.pelts.length - 1; i >= 0; i--) {
+      const p = this.pelts[i]
+      if (p.hit) {
+        if (t - p.burstAt > 0.55) this.pelts.splice(i, 1)
+        continue
+      }
+      const mate = p.owner === 1 ? b : a
+      const contact = movePelt(p, mate, dt, t)
+      if (contact === 'hit') {
+        mate.buriedAt = mate.hitAt = t
+        this.action('snowball_hit', run, -0.45 * mate.side)
+      } else {
+        const s = this.origin - p.z
+        if (p.y + this.originY <= course.surface(s, p.x - course.center(s)) + 0.12) {
+          p.hit = true
+          p.burstAt = t
+        }
+      }
+    }
     const span = Math.hypot(b.x - a.x, b.y - a.y, a.s - b.s)
     this.ribbonStrength = damp(this.ribbonStrength, (1 - smooth(span, 10, 17)) * 0.86, 5, dt)
+    // The glance follows time spent side by side. A sighting belongs
+    // to its actual section, even if we stop here or change cameras.
+    this.sideBySide = this.soloAssist && span < 6 && Math.abs(a.s - b.s) < 2.5 ? this.sideBySide + dt : 0
+    const glanceAge = this.sideBySide % 12
+    this.glance = smooth(glanceAge, 6.1, 6.6) * (1 - smooth(glanceAge, 7.4, 8))
+    const section = sector(this.progressS)
+    const sight = course.shape(section).wonder
+    const metres = this.progressS % sectionLength
+    if (
+      this.soloAssist &&
+      this.pointedSector !== section &&
+      t - this.waveAt > 1.8 &&
+      ((sight === 'herd' && metres >= 184 && metres < 385) ||
+        (sight === 'shower' && this.meteorShower > 0.56))
+    ) {
+      this.pointedSector = section
+      this.pointAt = t
+    }
+    const pointing = t - this.pointAt
+    b.point = this.soloAssist ? smooth(pointing, 0, 0.36) * (1 - smooth(pointing, 1, 1.45)) : 0
     const together = a.pose.lean * b.pose.lean > 0.21 && span < 13
     this.charge = damp(this.charge, +together, 3, dt)
     if (together && this.charge > 0.9 && t - this.linkedAt > 3.8) {
@@ -334,7 +502,7 @@ export class ZenPlay {
     const gate = Math.floor(this.progressS / archSpacing) * archSpacing
     if (startS < gate && lanternAt(gate)) this.playNote('winter_arch', clamp(a.offset / 18, -0.6, 0.6), 1)
     const ice = (!a.airborne && a.ice > 0.62) || (!this.soloAssist && !b.airborne && b.ice > 0.62)
-    if (ice && t - this.iceAt > 2.05) {
+    if (ice && !this.viewing && t - this.iceAt > 2.05) {
       this.iceAt = t
       this.playNote('winter_ice', a.ice >= b.ice ? -0.31 : 0.31, 3)
     }
@@ -345,6 +513,22 @@ export class ZenPlay {
     run.salute.orange.pose(t - this.waveAt, this.initiator === -1 ? 0 : 0.42, 1)
   }
 
+  private toss(from: FieldSkier, mate: FieldSkier) {
+    const t = this.run.time
+    if (t - from.thrownAt < 0.72) return
+    from.thrownAt = t
+    const distance = Math.hypot(mate.x - from.x, mate.z - from.z)
+    const flight = clamp(distance / 18, 0.42, 1.5)
+    const s = mate.s + mate.pose.speed * flight
+    const offset = mate.offset + mate.vx * flight * 0.65
+    const x = this.course.center(s) + offset
+    const ground = this.course.surface(s, offset) - this.originY
+    const y = mate.airborne
+      ? Math.max(ground, mate.y + mate.vy * flight - 0.5 * gravity * flight ** 2)
+      : ground
+    this.pelts.push(launchPelt(from, flight, x, y, this.origin - s, distance < 36))
+    this.action('snowball_throw', this.run, -0.35 * from.side)
+  }
   private playNote(cue: 'winter_ice' | 'winter_carve' | 'winter_arch', pan: number, step: number) {
     this.action(cue, this.run, pan, this.degree)
     this.degree = (this.degree + step) % 5
@@ -361,22 +545,30 @@ export class ZenPlay {
     a.stomp = Math.max(0, a.stomp - dt)
     const wind = r.flow.tier * 0.46 + 2.4 * smooth(a.stomp, 0, 1.2)
     const together = this.soloAssist && f === this.xiao
+    // Keep enough momentum to glide away after stopping, then ease into
+    // the birches. The approach to the railway retains its original speed.
+    const morning = (3 + 4.25 * smooth(f.s, 56, 110)) * (1 - smooth(f.s, 482, 595))
     const speed = together
       ? partner.pose.speed + clamp((gap + 0.48) * 1.86, -5, 5)
-      : 20 +
+      : 20 -
+        morning +
         6.7 * a.tuck +
         wind +
         2.15 * f.ice +
         clamp(gap * 0.76, -3.4, 5.6) +
         0.64 * Math.sin(r.time * 0.7 + f.side * 0.43)
-    if (!f.airborne) a.speed = damp(a.speed, speed, together ? 6.2 : 2.94, dt)
+    if (this.braking) {
+      a.speed = Math.max(0, a.speed - 26 * dt)
+      f.rest = a.speed === 0
+    } else if (!f.airborne) a.speed = damp(a.speed, speed, together ? 6.2 : 2.94, dt)
     a.lean = damp(a.lean, input.steer, 7.9, dt)
     f.vx = damp(f.vx, input.steer * (f.airborne ? 4.7 : 10.6), f.airborne ? 4.8 : 9.1 - 3.2 * f.ice, dt)
+    if (f.rest) f.vx = 0
     const edge = c.width(f.s) - 0.92
     f.offset = clamp(f.offset + f.vx * dt, -edge, edge)
     if (Math.abs(f.offset) >= edge && f.vx * f.offset > 0) f.vx = 0
     a.lateral = f.vx
-    f.heading = damp(f.heading, Math.atan(angle + f.vx / a.speed), 10, dt)
+    f.heading = damp(f.heading, Math.atan(angle + f.vx / Math.max(1, a.speed)), 10, dt)
     f.s = a.s = prev + a.speed * dt
     const ground = c.surface(f.s, f.offset) - this.originY
     const i = sector(prev)

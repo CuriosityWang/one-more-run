@@ -1,4 +1,5 @@
 import './style.css'
+import type { Leg } from './snowfield'
 import { activeInput, fieldControls, tuckHeld } from './fieldControls'
 import { album, Film, printCard, download } from './album'
 import { newMemories, Recorder, type GhostTape, encodeTape, isFieldStage } from './memories'
@@ -25,10 +26,8 @@ const screenSwitch = el('fullscreen') as HTMLInputElement
 const remember = el('habits') as HTMLInputElement
 const coopHud = el('coop-hud'),
   valleyBanner = el('valley-banner'),
-  modeBar = el('field-modes'),
+  partner = el('partner') as HTMLDialogElement,
   coopFinish = el('coop-finish'),
-  hintBlue = el('hint-blue'),
-  hintOrange = el('hint-orange'),
   beaconBlue = el('beacon-blue'),
   beaconOrange = el('beacon-orange')
 const still = el('still'),
@@ -40,7 +39,8 @@ const button = el('continue'),
   tuck = el('tuck'),
   grip = el('grip'),
   flurry = el('flurry-action') as HTMLButtonElement,
-  exit = el('field-action'),
+  winterView = el('winter-view'),
+  viewIcon = winterView.querySelector('use')!,
   words = el('words')
 const touch = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -65,9 +65,11 @@ let recorder: Recorder
 let film: Film
 let playSnow = false
 let field: ReturnType<Awaited<ReturnType<typeof slope>>['clearing']> | undefined
-const fieldExit = { title: '封面', album: '返回相册', race: '继续比赛' }
-let fieldFrom: keyof typeof fieldExit
-let leftMeadow = false
+let fieldFrom: 'title' | 'album'
+let landscapeSeed = 0
+let nextSection = 0
+let awakeUntil = 0
+let shownControls = false
 const book = album(playAsFriend, showAlbum, (exposure) => world.photograph(exposure))
 let glimpse: Run
 let launchAge = -1
@@ -76,20 +78,19 @@ let gripping = false
 let tuckDown = false,
   tuckUp = false
 const fieldPads = fieldControls()
-let fieldPreview = 0
+let letterPreview = 0
 let pressing = false,
   buffering = false
 let tuckFinger: number | undefined
 let pendingField: symbol | undefined
 type FieldModule = typeof import('./snowfield')
-type FieldKind = keyof FieldModule
+let outing: FieldModule
 let fieldCode: Promise<FieldModule> | undefined
 let drag: { id: number; lastX: number; target: number } | undefined
 type Effect = 'fog' | 'dim' | Chapter['effect']
 let cue: Chapter | undefined
 let transition:
-  | { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void }
-  | undefined
+  { age: number; duration: number; effect: Effect; changed: boolean; swap: () => void } | undefined
 let activeStill: Frame | undefined, activeInsert: Frame | undefined
 const keyHeld = () => pressing || tuckHeld(keys)
 
@@ -101,7 +102,7 @@ void Promise.all([
 ]).then(
   ([scene]) => {
     world = scene
-    startButton.querySelector('span')!.textContent = snowStart ? '去雪原玩' : '开始滑雪'
+    startButton.querySelector('span')!.textContent = snowStart ? '一起滑雪' : '开始故事'
     startButton.disabled = false
     app.classList.add('loaded')
     music.preload('piano', 'laugh_tease', 'timpani')
@@ -252,35 +253,8 @@ function respond() {
   begin(story.again.next, 0, glimpse)
   music.kickOff()
 }
-const zenKey = 'one-more-run/winter'
-let winterOpened = false
-try {
-  winterOpened = localStorage.getItem(zenKey) === '1'
-} catch (e) {
-  console.warn('无法读取冬夜偏好', e)
-}
-function winterAccess() {
-  const open = winterOpened || !el('book').hidden
-  el('winter').hidden = el('post-winter').hidden = !open
-  el('winter-now').textContent = open ? '去无尽冬夜' : '开启无尽冬夜'
-}
-function enterWinter(from: keyof typeof fieldExit) {
-  settings.open = false
-  if (paused) dialog(false)
-  if (!winterOpened && el('book').hidden) {
-    winterOpened = true
-    try {
-      localStorage.setItem(zenKey, '1')
-    } catch (e) {
-      console.warn('本次开启无尽冬夜，下次可从设置进入', e)
-    }
-  }
-  winterAccess()
-  enterField(from, 'zen')
-}
 function title() {
   clearInput()
-  winterAccess()
   showMode('title', 'cover')
   music.play('cover')
 }
@@ -288,14 +262,13 @@ function start() {
   if (mode !== 'title' || transition || buffering || startButton.disabled) return
   memories = newMemories()
   memories.skipHabits = !remember.checked
-  if (snowStart) enterField('title')
+  if (snowStart) choosePartner()
   else enter(0)
 }
 
 function showAlbum() {
   clearInput()
   useFrame(still, undefined)
-  winterAccess()
   showMode('album', 'album')
   music.stopSpeech()
   music.play('cover')
@@ -305,7 +278,8 @@ function showAlbum() {
 function playAsFriend(tape: GhostTape) {
   if (transition) return
   if (isFieldStage(tape.stage)) {
-    enterField('title', 'starlight', tape)
+    // A recorded partner already supplies all of their own movements.
+    enterField(false, tape)
     return
   }
   clearInput()
@@ -336,9 +310,15 @@ function closeLoading() {
   clearInput()
 }
 
-function enterField(from: keyof typeof fieldExit, kind: FieldKind = 'starlight', tape?: GhostTape) {
+function choosePartner() {
+  if (transition || buffering) return
+  partner.showModal()
+  el('solo-select').focus({ preventScroll: true })
+}
+function enterField(solo: boolean, tape?: GhostTape) {
   if (transition || paused || field || buffering) return
   clearInput()
+  partner.close()
   const screen = el('load-field'),
     text = screen.querySelector('output')!,
     retry = el('retry-field')
@@ -352,13 +332,18 @@ function enterField(from: keyof typeof fieldExit, kind: FieldKind = 'starlight',
     throw error
   })
   pendingField = request
-  void Promise.all([fieldCode, kind === 'zen' ? music.prepareWinter() : music.prepareField()]).then(
+  void Promise.all([fieldCode, music.prepareField()]).then(
     ([scenes]) => {
       if (pendingField !== request) return
       closeLoading()
       if (tape && location.hash.startsWith('#starlight='))
         history.replaceState(null, '', location.href.split('#')[0])
-      startField(from, scenes[kind], tape)
+      fieldFrom = mode === 'album' ? 'album' : 'title'
+      outing = scenes
+      landscapeSeed = Math.floor(Math.random() * 0x100000000)
+      nextSection = 0
+      if (tape) startField({ kind: 'starlight', solo, tape })
+      else glide(solo)
     },
     (error) => {
       if (pendingField !== request) return
@@ -367,50 +352,56 @@ function enterField(from: keyof typeof fieldExit, kind: FieldKind = 'starlight',
       retry.hidden = false
       retry.onclick = () => {
         closeLoading()
-        enterField(from, kind, tape)
+        enterField(solo, tape)
       }
     }
   )
 }
 
-function startField(from: keyof typeof fieldExit, create: FieldModule[FieldKind], tape?: GhostTape) {
-  fieldFrom = from
+function glide(solo: boolean) {
+  startField({ kind: 'zen', solo, seed: landscapeSeed, section: nextSection })
+}
+function startField(leg: Leg) {
   cut(
     () => {
+      disposeField()
       clearInput()
-      field = world.clearing(create, (e, r, pan, weight) => music.meadow(e, r, pan, weight), tape)
-      fieldPreview = 3
+      field = world.clearing(outing.snowfield, (e, r, pan, weight) => music.meadow(e, r, pan, weight), leg)
+      const zen = field.kind === 'zen'
       if (field.kind === 'starlight') {
-        field.photos.paper.setAttribute('aria-label', '星光长坡四格双人明信片')
+        field.photos.paper.setAttribute('aria-label', '一起滑雪四格明信片')
         el('four-prints').replaceChildren(field.photos.paper)
         const ghost = field.model.replay
+        letterPreview = ghost ? 3 : 0
         if (ghost) app.dataset.fromTrail = ghost.tape.orange ? '35' : '36'
+        el('camp-invite').textContent = ghost ? '两趟雪迹，留在同一张相片里。' : '小满：还早呢，再滑一会儿？'
+        el('coop-again').textContent = ghost ? '重滑这趟' : '再滑一会儿'
       }
-      const zen = field.kind === 'zen'
       app.toggleAttribute('data-winter', zen)
-      el('field-photo').setAttribute('aria-label', zen ? '保存今日雪景' : '保存雪原合影')
-      el('solo-select').setAttribute('aria-pressed', String(zen))
-      el('split-select').setAttribute('aria-pressed', String(!zen))
-      for (const pad of document.querySelectorAll<HTMLElement>('.field-pad')) {
-        const who = pad.id === 'pad-blue' && app.dataset.fromTrail !== '36' ? '阿川' : '小满'
-        const action = pad.querySelector<HTMLButtonElement>('.field-throw')!
-        action.textContent = zen ? '挥杖' : '雪球'
-        action.setAttribute('aria-label', who + (zen ? '挥杖' : '扔雪球'))
-        pad.querySelector('.field-tuck')!.setAttribute('aria-label', who + '俯身')
-      }
+      const who = app.dataset.fromTrail === '36' ? '小满' : '阿川'
+      el('pad-blue')
+        .querySelector('.field-throw')!
+        .setAttribute('aria-label', who + '扔雪球')
+      el('pad-blue')
+        .querySelector('.field-tuck')!
+        .setAttribute('aria-label', who + '俯身')
       showMode('race', 'meadow')
       music.stopSpeech()
-      music.enterField(from !== 'race', zen)
-      drawField(0)
+      music.enterField(zen)
+      drawField()
     },
     'sunset',
-    0.6
+    0.78
   )
 }
 
 function disposeField() {
   if (!field) return
   app.removeAttribute('data-winter')
+  app.removeAttribute('data-quiet')
+  app.removeAttribute('data-lift')
+  awakeUntil = letterPreview = 0
+  ;(el('souvenir') as HTMLDetailsElement).open = false
   delete app.dataset.fromTrail
   // The finish panel also controls tool visibility outside its own parent.
   // Leaving directly from the print must restore the settings on the cover.
@@ -425,23 +416,28 @@ function leaveField(home = false) {
   if (!field || paused || transition) return
   cut(
     () => {
-      const zen = field!.kind === 'zen'
       disposeField()
       if (home || fieldFrom === 'title') title()
-      else if (fieldFrom === 'album') showAlbum()
-      else {
-        if (zen) music.play(run.last ? 'return' : 'slope', run.index)
-        else leftMeadow = true
-        showMode('race', run.mirror ? 'challenge' : run.last ? 'memories' : 'sport')
-        updateHUD()
-        world.draw(run, 0, false)
-      }
+      else showAlbum()
     },
     'sunset',
     0.6
   )
 }
 
+function toggleView() {
+  if (field?.kind !== 'zen' || field.model.riding || paused || transition || buffering) return
+  fieldPads.reset()
+  field.model.toggleView()
+  wakeView()
+  winterView.blur()
+}
+
+function wakeView() {
+  if (field?.kind !== 'zen') return
+  awakeUntil = field.run.time + 2.5
+  app.removeAttribute('data-quiet')
+}
 function takePhoto() {
   if (!field || paused || transition) return
   field.draw(play.width / play.height, reduced)
@@ -450,8 +446,8 @@ function takePhoto() {
     const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
       .map((v) => String(v).padStart(2, '0'))
       .join('.')
-    printCard(play, date + ' · 无尽冬夜')
-  } else printCard(play, '星光长坡 · 今天不比赛')
+    printCard(play, date + ' · ' + field.nearby)
+  } else printCard(play, '一起滑雪 · ' + field.nearby)
   if (!reduced) el('field-photo').animate([{ opacity: 0.3 }, { opacity: 1 }], 350)
 }
 
@@ -467,19 +463,29 @@ function placeBeacon(
   node.style.top = b.y * 100 + '%'
   node.style.transform = 'translate(-50%,-50%) rotate(' + b.angle + 'rad)'
 }
-function chooseSide(solo: boolean) {
-  if (!field || (field.kind === 'starlight' && (field.finished || field.model.replay))) return
+function canChangePartner(active: NonNullable<typeof field>) {
+  return active.kind === 'zen' ? !active.model.riding : !active.finished && !active.model.replay
+}
+function changePartner() {
+  if (!field || !canChangePartner(field)) return
   clearInput()
-  if (field.model.soloAssist !== solo) field.toggleSoloAssist()
-  fieldPreview = 0
+  field.toggleSoloAssist()
+  wakeView()
   if (paused) dialog(false)
   ;(document.activeElement as HTMLElement)?.blur()
 }
 function rerunField() {
-  if (!field || field.kind === 'zen') return
+  if (!field || transition) return
   clearInput()
-  field.restart()
-  fieldPreview = 0
+  if (field.kind === 'zen') {
+    nextSection = 0
+    glide(field.model.soloAssist)
+  } else {
+    field.restart()
+    letterPreview = 0
+    coopFinish.hidden = true
+    ;(el('souvenir') as HTMLDetailsElement).open = false
+  }
 }
 function setupTrail(tape: GhostTape | undefined, reply: boolean) {
   const group = el('send-trail')
@@ -495,7 +501,7 @@ function setupTrail(tape: GhostTape | undefined, reply: boolean) {
   const name = tape.orange ? '35' : '36'
   file.textContent = reply ? '回寄我的雪迹' : '寄出这趟雪迹'
   file.onclick = () => {
-    download('data:text/plain;charset=utf-8,' + code, '星光长坡·' + name + '号.snow')
+    download('data:text/plain;charset=utf-8,' + code, '一起滑雪·' + name + '号.snow')
     status.textContent = '请朋友在封面设置里打开这份雪迹。'
   }
   link.hidden = !/^https?:$/.test(location.protocol)
@@ -513,66 +519,82 @@ function setupTrail(tape: GhostTape | undefined, reply: boolean) {
   }
 }
 
-function drawField(dt: number) {
+function drawField() {
   const active = field!
   active.draw(play.width / play.height, reduced)
-  const solo = active.kind === 'zen' ? active.model.soloAssist : active.model.fullView,
-    t = active.run.time
+  const solo = onePlayer(active)
+  const t = active.run.time
   const winter = active.kind === 'zen'
   const done = !winter && active.photos.ready
-  const choosing = fieldPreview > 0
   coopHud.hidden = false
   coopHud.classList.toggle('merged', (!winter && active.finished) || solo)
-  coopHud.classList.toggle('rescuing', !winter && active.model.rescued)
+  coopHud.classList.toggle('shared-view', !winter && active.model.mergedView)
   coopHud.classList.toggle('finishing', !winter && active.finished)
   const replay = !winter && active.model.replay
-  modeBar.hidden = !choosing || !!replay
   message('hint', '')
   message('callout', '')
   grip.hidden = flurry.hidden = tuck.hidden = true
-  exit.hidden = done
-  const label = fieldExit[fieldFrom]
-  if (exit.textContent !== label) exit.textContent = label
-  const banner =
-    replay && (choosing || t < 2.3)
+  const banner = winter
+    ? active.model.banner
+    : replay && (letterPreview || t < 2.3)
       ? replay.tape.orange
         ? '你穿蓝衣 36 号，接住回信'
         : '你穿橙衣 35 号，跟上朋友'
-      : winter || choosing || active.model.rescued
+      : active.model.rescued
         ? ''
         : active.banner
   if (valleyBanner.textContent !== banner) valleyBanner.textContent = banner
   valleyBanner.style.opacity = banner ? '1' : '0'
-  if (done && coopFinish.hidden) setupTrail(active.model.postcardTape, !!replay)
-  coopFinish.hidden = !done
-  const intro = choosing || t < (winter ? 1.6 : 3.4)
-  const blue = touch ? '左边横拖转向　松开俯身跳' : 'A / D 转向　空格俯身　Q 扔雪球'
-  const orange = touch ? '右边横拖转向　松开俯身跳' : '← → 转向　↑ 俯身　/ 扔雪球'
+  if (done && coopFinish.hidden) {
+    setupTrail(active.model.postcardTape, !!replay)
+    coopFinish.hidden = false
+    el('coop-again').focus({ preventScroll: true })
+  }
+  const intro = !shownControls && !replay && t < 3.6
+  if (t >= 3.6 && !replay) shownControls = true
+  const blue = touch ? '左边横拖转向' : 'A / D 转向　空格俯身　Q 雪球'
+  const orange = touch ? '右边横拖转向' : '← → 转向　↑ 俯身　/ 雪球'
   if (winter) {
+    const { viewing, stopped, riding } = active.model
+    if (winterView.getAttribute('aria-pressed') !== String(viewing)) {
+      const label = viewing ? '继续滑' : '观景'
+      viewIcon.setAttribute('href', viewing ? '#play' : '#vista')
+      winterView.setAttribute('aria-pressed', String(viewing))
+      winterView.setAttribute('aria-label', label)
+      winterView.title = label + '（V）'
+    }
+    if (!stopped) awakeUntil = t + 2.5
+    app.toggleAttribute('data-quiet', stopped && t >= awakeUntil)
     message(
       'hint-blue',
-      intro
-        ? touch
-          ? '横拖转向　松开俯身跳'
-          : solo
-            ? 'A / D 转向　空格俯身　Q 挥杖　C 留影'
-            : 'A / D 转向　空格俯身　Q 挥杖'
-        : ''
+      viewing && !stopped
+        ? '到平缓处，一起停下'
+        : intro && !viewing && !riding
+          ? solo
+            ? touch
+              ? '横拖转向'
+              : 'A / D 转向　Q 雪球　V 观景'
+            : blue
+          : ''
     )
-    message(
-      'hint-orange',
-      intro && !solo ? (touch ? '横拖转向　松开俯身跳' : '← → 转向　↑ 俯身　/ 挥杖') : ''
-    )
+    message('hint-orange', intro && !solo && !viewing && !riding ? orange : '')
     beaconBlue.hidden = beaconOrange.hidden = true
     return
   }
-  const trouble = (state: string) =>
-    state === 'snowball' ? '左右摇，撞开雪球' : state === 'snowman' ? '俯身冲出来！' : ''
+  const trouble = (f: typeof active.model.player, mate: typeof f) => {
+    if (f.state === 'snowball') return '左右摇，撞开雪球'
+    if (f.state === 'snowman') return '俯身冲出来！'
+    if (mate.state === 'snowball') return '侧撞救他，背后推他！'
+    if (t - f.hitAt < 1.4 && f.thrownAt < f.hitAt)
+      return touch ? '扔雪球还手！' : f === active.model.player ? '按 Q 还手！' : '按 / 还手！'
+    return ''
+  }
   message(
     'hint-blue',
-    intro ? (touch && solo ? '横拖转向　松开俯身跳' : blue) : trouble(active.model.player.state)
+    trouble(active.model.player, active.model.companion) ||
+      (intro ? (touch && solo ? '横拖转向　松开俯身跳' : blue) : '')
   )
-  message('hint-orange', intro ? orange : trouble(active.model.xiao.state))
+  message('hint-orange', trouble(active.model.xiao, active.model.chuan) || (intro ? orange : ''))
   placeBeacon(beaconBlue, active.beacons.blue, false, solo)
   placeBeacon(beaconOrange, active.beacons.orange, true, false)
 }
@@ -581,13 +603,12 @@ function begin(index: number, retries = 0, prepared?: Run) {
     recorder = new Recorder()
     film = new Film(play.width < play.height)
   }
-  if (index === 4) leftMeadow = false
   run = prepared ?? new Run(index, retries, memories)
   if (retries) recorder.rewind(run.finalBend)
   tuckDown = tuckUp = false
   retryTime = 0
   if (index === 0 && !retries && !run.mirror) memories.childhood = undefined
-  dialogue = new RaceDialogue(memories.childhood)
+  dialogue = new RaceDialogue(run.remember ? memories.childhood : undefined)
   spoken.clear()
   showMode('race', run.mirror ? 'challenge' : run.chase ? 'chase' : run.last ? 'memories' : 'sport')
   if (!run.mirror) slides.prepare(chapters[index])
@@ -626,7 +647,7 @@ function glimpseFrame() {
 
 function scene(page: Page) {
   showMode('story', page)
-  flurry.hidden = exit.hidden = true
+  flurry.hidden = true
   photo = page
   photoTime = 0
   launchAge = -1
@@ -843,7 +864,7 @@ function message(id: string, text: string) {
 }
 function updateHUD() {
   const t = run.time
-  const lamps = run.last && memories.waited && run.blue.s > 99 && run.blue.s < 147
+  const lamps = run.last && run.remember && memories.waited && run.blue.s > 99 && run.blue.s < 147
   const line = run.mirror
     ? undefined
     : lamps
@@ -907,29 +928,23 @@ function updateHUD() {
     if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
   }
   if (!run.mirror && !run.chase && !run.retry) {
-    const move = memories.signature
+    const move = run.rememberedMove
     const echoed = run.last && run.blue.s >= 659 && run.blue.s < 705 && Math.abs(run.gap) < 8
     if (!call && !run.prank.manual && move && (t - run.learnedAt < 1.42 || echoed)) {
       const name = { carve: '压弯', jump: '弹射', draft: '跟滑' }[move]
       hint = run.last ? '小满用上了你的' + name + '！' : '小满记住了你的' + name
     }
-    if (run.index === 2 && run.stumble > 0.1 && !call && !run.waited) hint = '松开俯身，等等他'
+    if (run.canWait) hint = '松开俯身，等等他'
     if (!call && !hint) hint = (run.prank.manual ? '' : run.relay.hint) || run.prank.hint(run)
   }
   if (run.chase && run.chasePhase === 'grabbing' && run.grabTime > 0.38 && run.grabTime < 2.2)
     hint = touch ? '横拖雪板，试着刹住' : '按住方向键，试着刹住'
   flurry.disabled = false
   flurry.hidden = !run.prank.available(run)
-  exit.hidden = leftMeadow || !run.snowfieldExit
-  if (!exit.hidden) {
-    if (!call && run.blue.x < -4.2) hint = '穿过彩旗时松开俯身，去雪原玩'
-    const label = touch ? '去雪原玩 ↖' : '去雪原玩 · G'
-    if (exit.textContent !== label) exit.textContent = label
-  }
   message('callout', call)
-  message('hint', call || run.cutin ? '' : hint)
+  message('hint', (call && !run.canWait) || run.cutin ? '' : hint)
   el('callout').classList.toggle('blue', line?.blue ?? false)
-  el('callout').classList.toggle('above', run.index === 0 && run.time - run.canopyAt < 2.1)
+  el('callout').classList.toggle('above', run.canWait || (run.index === 0 && run.time - run.canopyAt < 2.1))
   tuck.hidden = !touch || run.done || (run.chase && run.chasePhase !== 'approach')
   tuck.classList.toggle('held', keyHeld())
   grip.hidden = !grab
@@ -951,7 +966,7 @@ function updateHUD() {
   }
 }
 function event(e: Change) {
-  if (e === 'spray' && run.index === 0 && !run.prank.manual && !run.mirror)
+  if (e === 'spray' && run.index === 0 && !run.prank.manual && run.remember)
     memories.childhood = run.prank.result
   music.action(e, run)
   if (e === 'grabbing') music.reach()
@@ -973,15 +988,32 @@ function event(e: Change) {
 }
 function raceTick(dt: number) {
   if (field) {
+    if (field.kind === 'starlight' && field.photos.ready) return
     const input = fieldPads.read(onePlayer(field))
-    if (activeInput(input.blue) || activeInput(input.orange)) fieldPreview = 0
-    if (fieldPreview > 0) {
-      // The local pair needs time to choose. An invitation and a winter
-      // glide can start by themselves, as they already have a partner.
-      if (field.kind === 'starlight' && !field.model.replay) return
-      fieldPreview = Math.max(0, fieldPreview - dt)
-    } else if (field.kind === 'zen' || !field.photos.ready) field.tick(dt, input)
-    if (field.kind === 'zen' || !field.photos.ready || coopFinish.hidden) drawField(dt)
+    if (letterPreview && !activeInput(input.blue) && !activeInput(input.orange)) {
+      letterPreview = Math.max(0, letterPreview - dt)
+    } else {
+      letterPreview = 0
+      field.tick(dt, input)
+    }
+    drawField()
+    if (field.kind === 'zen') {
+      const { model } = field
+      if (model.boarding) {
+        nextSection = field.nextSection
+        cut(
+          () => {
+            clearInput()
+            model.liftTime = 0
+            app.setAttribute('data-lift', '')
+            music.play('lift')
+            drawField()
+          },
+          'sunset',
+          0.72
+        )
+      } else if (model.disembark) startField({ kind: 'starlight', solo: model.soloAssist })
+    }
     return
   }
   if (run.retry) {
@@ -1005,16 +1037,6 @@ function raceTick(dt: number) {
     prank: playSnow
   }
   playSnow = false
-  if (
-    !leftMeadow &&
-    run.snowfieldExit &&
-    input.released &&
-    run.blue.x < -4.9 &&
-    [472, 514].some((gate) => Math.abs(gate - run.blue.s) < 10)
-  ) {
-    enterField('race')
-    return
-  }
   let left =
     dt *
     (1 - 0.48 * run.lampPause) *
@@ -1087,21 +1109,29 @@ function dialog(open: boolean) {
   el('veil').hidden = !open
   el('tools').inert = el('hud').inert = open
   music.pause(open)
+  const adjust = el('adjust') as HTMLDetailsElement
+  if (open) adjust.insertBefore(el('options'), el('outings'))
+  else settings.append(el('options'))
   if (open) {
-    const outings = el('outings') as HTMLDetailsElement
-    outings.open = false
+    adjust.open = false
     el('sheet').scrollTop = 0
     el('info').textContent = field ? field.nearby : run.mirror ? run.stage.name + ' · 35 号' : run.stage.name
-    el('restart').hidden = !!field
-    el('pause-winter').hidden = !!field || run.chase || run.retry || !!run.cutin
-    el('toggle-solo').hidden =
-      !field || (field.kind === 'starlight' && (field.finished || !!field.model.replay))
-    if (field) el('toggle-solo').textContent = field.model.soloAssist ? '切换双人分屏' : '切换单人伴滑'
+    const switchable = !!field && canChangePartner(field)
+    el('toggle-solo').hidden = el('partner-help').hidden = !switchable
+    el('pair-help').hidden = !field
+    el('story-help').hidden = !!field
+    if (field) {
+      el('toggle-solo').textContent = field.model.soloAssist ? '换成和朋友滑' : '换成和小满滑'
+      el('walk-help').hidden = field.kind !== 'zen'
+      el('descent-help').hidden = field.kind !== 'starlight'
+      el('controls-alone').hidden = !onePlayer(field)
+      el('controls-blue').hidden = el('controls-orange').hidden = onePlayer(field)
+    }
     el('resume').focus({ preventScroll: true })
   }
 }
 function togglePause() {
-  if (mode === 'race' && !transition && !buffering) dialog(!paused)
+  if (mode === 'race' && !transition && !buffering && coopFinish.hidden) dialog(!paused)
 }
 function refreshFullscreen(error = '') {
   // Browser controls and Esc can change this independently of the switch.
@@ -1157,7 +1187,7 @@ function resize() {
   particles.height = innerHeight
   if (world) {
     world.resize()
-    if (field) drawField(0)
+    if (field) drawField()
     else if (mode === 'race') world.draw(run, 0, keys.has('KeyR'))
     if (mode === 'story' && photo === 'funeral') funeralFrame()
     if (app.dataset.shot === 'glimpse') glimpseFrame()
@@ -1231,9 +1261,9 @@ function boot() {
   app.toggleAttribute('data-touch', touch)
   startButton.onclick = start
   el('field-photo').onclick = takePhoto
+  winterView.onclick = toggleView
   el('post-back').onclick = () => cut(title, 'dim', 0.42)
-  el('post-plain').onclick = () => enterField('album')
-  exit.onclick = () => (field ? leaveField() : enterField('race'))
+  el('post-plain').onclick = choosePartner
   flurry.onpointerdown = (e) => {
     if (e.button === 0 && !transition && !paused && !buffering && !flurry.disabled) {
       e.preventDefault()
@@ -1244,18 +1274,20 @@ function boot() {
     if (!e.detail && !transition && !paused && !buffering) playSnow = true
   }
   audioSwitch.onchange = sound
-  el('coop-again').onclick = rerunField
+  el('coop-again').onclick = () => {
+    if (field?.kind !== 'starlight' || transition) return
+    if (field.model.replay) rerunField()
+    else glide(field.model.soloAssist)
+  }
   el('coop-snap').onclick = () => {
     if (field?.kind === 'starlight') field.save()
   }
   el('coop-home').onclick = () => leaveField(true)
-  el('starlight').onclick = () => enterField('title')
-  el('winter').onclick = el('winter-now').onclick = () => enterWinter('title')
-  el('pause-winter').onclick = () => enterWinter('race')
-  el('post-winter').onclick = () => enterWinter('album')
-  el('split-select').onclick = () => chooseSide(false)
-  el('solo-select').onclick = () => chooseSide(true)
-  el('toggle-solo').onclick = () => chooseSide(!field!.model.soloAssist)
+  el('starlight').onclick = choosePartner
+  el('partner-back').onclick = () => partner.close()
+  el('split-select').onclick = () => enterField(false)
+  el('solo-select').onclick = () => enterField(true)
+  el('toggle-solo').onclick = changePartner
   remember.onchange = () => {
     memories.skipHabits = !remember.checked
   }
@@ -1273,7 +1305,8 @@ function boot() {
   el('restart').onclick = () => {
     music.stopSpeech()
     dialog(false)
-    if (run.recording) playAsFriend(run.recording)
+    if (field) rerunField()
+    else if (run.recording) playAsFriend(run.recording)
     else enter(run.index, true)
   }
   el('menu').onclick = () => {
@@ -1336,16 +1369,12 @@ function boot() {
     field?.resetControls()
   }
   play.onpointerdown = (e) => {
-    if (
-      mode !== 'race' ||
-      paused ||
-      (transition && !(field && fieldPreview)) ||
-      buffering ||
-      drag ||
-      e.button !== 0
-    )
-      return
+    if (mode !== 'race' || paused || transition || buffering || drag || e.button !== 0) return
     if (field) {
+      if (field.kind === 'zen' && field.model.stopped) {
+        wakeView()
+        return
+      }
       fieldPads.down(e, onePlayer(field))
       return
     }
@@ -1370,8 +1399,13 @@ function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const k = e.code
+    if (partner.open) return
     if (pendingField) {
       if (k === 'Escape' || (k === 'KeyG' && !e.repeat)) closeLoading()
+      return
+    }
+    if (!coopFinish.hidden && !paused) {
+      if (k === 'KeyG') leaveField()
       return
     }
     if (mode === 'album' && k !== 'KeyM' && k !== 'KeyF') {
@@ -1390,14 +1424,12 @@ function boot() {
       if (!e.repeat) void fullscreen()
       return
     }
-    if (paused || buffering || (transition && (field ? !fieldPreview : mode === 'race' && run?.last))) return
+    if (paused || buffering || (transition && (field || (mode === 'race' && run?.last)))) return
     if (mode === 'race' && !e.repeat && !transition) {
       if (!field && k === 'KeyQ') playSnow = true
       if (k === 'KeyC') takePhoto()
-      if (k === 'KeyG') {
-        if (field) leaveField()
-        else if (!leftMeadow && run.snowfieldExit) enterField('race')
-      }
+      if (k === 'KeyV') toggleView()
+      if (k === 'KeyG' && field) leaveField()
     }
     if (k === 'KeyM') {
       if (!e.repeat) sound()
@@ -1415,20 +1447,12 @@ function boot() {
     if (e.repeat || keys.has(k)) return
     if (field && mode === 'race') {
       if (k === 'Tab') {
-        chooseSide(!field.model.soloAssist)
+        changePartner()
         return
       }
       if (k === 'KeyR') {
         rerunField()
         return
-      }
-      if (field.kind === 'starlight' && !field.model.replay && k.startsWith('Digit') && k.length === 6) {
-        const slot = Number(k[5])
-        if (slot >= 1 && slot <= 5) {
-          fieldPreview = 0
-          field.jumpToAct(slot - 1)
-          return
-        }
       }
       fieldPads.key(k, true, onePlayer(field), field.run.time)
       return
@@ -1451,12 +1475,12 @@ function boot() {
     if (held && !keyHeld()) tuckUp = true
   })
   window.addEventListener('blur', () => {
-    if (mode === 'race' && !transition && !paused && !buffering) dialog(true)
+    if (mode === 'race' && !transition && !paused && !buffering && coopFinish.hidden) dialog(true)
     else clearInput()
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (mode === 'race' && !transition && !paused && !buffering) dialog(true)
+      if (mode === 'race' && !transition && !paused && !buffering && coopFinish.hidden) dialog(true)
       else music.pause(true)
     } else if (!paused) music.pause(false)
   })

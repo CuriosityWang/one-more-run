@@ -5,18 +5,20 @@ import { landscape } from './valley'
 import { skier } from './skier'
 import { pairFraming } from './framing'
 import { disposeViews, shadowDisk } from './fieldView'
-import { skiTrail, buildPartnerRibbon } from './starlightEffects'
+import { skiTrail, buildPartnerRibbon, snowballs } from './starlightEffects'
 import type { FieldSkier } from './fieldSkier'
 import type { DualInput, MeadowAction } from './meadowPlay'
 import { ZenPlay, sector, season, zenNames } from './zenCourse'
+import { chairlift } from './chairlift'
+import { liftStation } from './liftStation'
 import { zenScenery } from './zenScenery'
 
 function spindrift(scene: T.Scene) {
   const rnd = random(361)
   const g = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(320 * 3), 3)
-  const sizes = new T.BufferAttribute(new Float32Array(320), 1)
-  const seeds = Array.from({ length: 320 }, () => [rnd(), rnd(), rnd() - 0.5])
+  const pos = new T.BufferAttribute(new Float32Array(640 * 3), 3)
+  const sizes = new T.BufferAttribute(new Float32Array(640), 1)
+  const seeds = Array.from({ length: 640 }, () => [rnd(), rnd(), rnd() - 0.5])
   g.setAttribute('position', pos)
   g.setAttribute('radius', sizes)
   const p = new T.Points(
@@ -43,7 +45,7 @@ function spindrift(scene: T.Scene) {
     let j = 0
     p.material.uniforms.gold.value = smooth(m.run.flow.level, 1, 3) * 0.67
     for (const f of m.pair) {
-      if (f.airborne) continue
+      if (f.airborne || f.rest) continue
       const n = low ? 48 : 156
       const amount = 0.54 + Math.abs(f.pose.lean) * 0.71 + f.pose.landing * 1.43
       for (let i = 0; i < n; i++) {
@@ -61,18 +63,43 @@ function spindrift(scene: T.Scene) {
         sizes.setX(j++, (0.042 + 0.071 * b * amount) * (1 - age))
       }
     }
+    for (const ball of m.pelts) {
+      if (!ball.hit) continue
+      const u = (m.run.time - ball.burstAt) / 0.55
+      for (let i = 0; i < (low ? 9 : 38); i++) {
+        const [a, b, c] = seeds[i]
+        const r = a * (0.36 + 2.55 * u)
+        pos.setXYZ(
+          j,
+          ball.x + Math.cos(b * 6.28) * r,
+          ball.y + c * r - u * u,
+          ball.z + Math.sin(b * 6.28) * r
+        )
+        sizes.setX(j++, (0.12 + 0.23 * a) * (1 - u))
+      }
+    }
     g.setDrawRange(0, j)
     sizes.needsUpdate = pos.needsUpdate = true
   }
 }
 
-export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Texture, action: MeadowAction) {
-  const model = new ZenPlay(action, Math.floor(Math.random() * 0x100000000))
+export function zenMode(
+  renderer: T.WebGLRenderer,
+  sky: T.Texture,
+  trees: T.Texture,
+  action: MeadowAction,
+  seed: number,
+  section: number
+) {
+  const model = new ZenPlay(action, seed, section)
   const { course: c, run, chuan: a, xiao: b } = model
   const scene = new T.Scene()
   const world = landscape(sky)
   scene.add(world.stage)
-  const props = zenScenery(scene, enamel(), trees, model)
+  const mat = enamel()
+  const props = zenScenery(scene, mat, trees, model)
+  const drawPelts = snowballs(scene, mat)
+  const station = liftStation(scene, mat, model)
   const clothes = enamel(true)
   const blue = skier(true, clothes),
     orange = skier(false, clothes)
@@ -89,6 +116,7 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
   let frameTime = 0
   let energy = 0
   let full = model.soloAssist
+  let lift: ReturnType<typeof chairlift> | undefined
   let vista = -1
   const label = renderer.domElement.getAttribute('aria-label')!
   function tick(dt: number, input: DualInput) {
@@ -111,12 +139,26 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
         ? p.pitch
         : Math.atan((c.height(f.s + 0.45) - c.height(f.s - 0.45)) / 0.9)
     const side = other.offset > f.offset ? 1 : -1
-    const look =
+    const look = Math.max(
+      own ? 0 : model.glance,
       (0.12 + 0.57 * smooth(Math.sin(0.59 * t + (own ? 0 : 0.71)), 0.37, 0.95)) *
-      (1 - smooth(Math.abs(f.s - other.s), 3, 8))
+        (1 - smooth(Math.abs(f.s - other.s), 3, 8))
+    )
     actor.root.position.set(f.x, f.y + 0.02, f.z)
     actor.root.rotation.set(pitch, -f.heading - 0.18 * side * air, -p.lean * 0.106, 'YXZ')
-    actor.pose(run, t + (own ? 0 : 0.58), -side * look, air, 0, 0, 0, undefined, own, f)
+    actor.pose(
+      run,
+      t + (own ? 0 : 0.58),
+      -side * look,
+      air,
+      0,
+      0,
+      0,
+      undefined,
+      own,
+      f,
+      own ? 0 : Math.max(f.point, model.peakGesture)
+    )
   }
   function aim(f: FieldSkier, aspect: number, low: boolean) {
     const s = full ? model.progressS : f.s
@@ -129,19 +171,21 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     const ref = full ? Math.max(a.y, b.y) : f.y
     const slope = c.heading(s)
     const close = full ? smooth(Math.abs(a.s - b.s), 1, 6) : 0
-    const distance = (full ? 7.55 : 6.55) + 2.5 * close + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9
+    const vista = full && !low ? model.panorama * (1 - over) : 0
+    const distance =
+      (full ? 7.55 : 6.55) + 2.5 * close + over * 3.9 + Math.max(0, 0.97 - aspect) * 3.9 + 5.6 * vista
     const behind = s - distance
     const cx = mid - distance * slope + over * (ice ? 2.2 : low ? 3.6 : 6.5)
     const eye = Math.max(
       floor(behind, cx) - model.originY + 1.61,
-      ref + 3.1 + distance * 0.072 + over * (ice ? 5.4 : 4.4)
+      ref + 3.1 + 0.83 * vista + distance * 0.072 + over * (ice ? 5.4 : 4.4)
     )
     cam.position.set(cx, eye, model.origin - behind)
     const down = full ? (a.y + b.y) * 0.5 : f.y
     // Keep the horizon and both silhouettes in frame as the ground falls away.
     gaze.set(
       mix(mid + slope * 10, c.center(s + 10) + offset, 0.68),
-      down + 0.04 - (ice ? 8.1 : 5.48) * over + (low ? 0 : 1.1 * model.meteorShower),
+      down + 0.04 + 0.78 * vista - (ice ? 8.1 : 5.48) * over + (low ? 0 : 1.1 * model.meteorShower),
       model.origin - s - 10 + 8.2 * over
     )
     if (ice && d > 0 && d < 126) {
@@ -156,6 +200,16 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
       const aim = eye - Math.tan(pitch) * (cam.position.z - gaze.z)
       gaze.y = mix(gaze.y, aim, smooth(d, 6, 27) * smooth(height, 0, 4))
     }
+    const gate = model.station - s
+    const aimStation = smooth(gate, 8, 40) * (1 - smooth(gate, 90, 150))
+    const mountain = smooth(s, 165, 217) * (1 - smooth(s, 264, 373))
+    gaze.x = mix(gaze.x, mid + 1.56, mountain * 0.75)
+    gaze.x = mix(
+      gaze.x,
+      mid + (10 * (c.center(model.station) + c.width(model.station) - 3 - mid)) / Math.max(15, gate),
+      aimStation * 0.6
+    )
+    gaze.y += (low ? 0.55 : 1.26) * mountain
     cam.aspect = aspect
     cam.fov = 56 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : energy * 3.4 + 3.2 * f.pose.tuck + 3.6 * over)
     cam.lookAt(gaze)
@@ -167,10 +221,32 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     props.focus(cam, mid, model.origin - s)
   }
   function draw(_aspect: number, low: boolean) {
+    if (model.riding) {
+      lift ??= chairlift(sky, trees, mat, model, blue, orange)
+      renderer.domElement.setAttribute(
+        'aria-label',
+        model.atSummit ? '一起滑雪 · 雪山之巅' : '一起滑雪 · 上山缆车'
+      )
+      const { width, height } = renderer.domElement
+      if (post.target.width !== width || post.target.height !== height) post.resize(width, height)
+      const light = lift.aim(cam, width / height, low)
+      const u = post.u
+      u.speed.value = u.gliding.value = u.night.value = 0
+      u.sunset.value = light.dusk
+      u.memory.value = 0.21
+      u.glow.value = 0.28
+      u.fog.value = light.fog
+      renderer.setRenderTarget(post.target)
+      renderer.render(lift.scene, cam)
+      renderer.setRenderTarget(null)
+      renderer.setViewport(0, 0, width, height)
+      renderer.render(post.scene, post.camera)
+      return
+    }
     const next = season(sector(model.progressS))
     if (vista !== next) {
       vista = next
-      renderer.domElement.setAttribute('aria-label', '无尽冬夜 · ' + zenNames[vista])
+      renderer.domElement.setAttribute('aria-label', '一起滑雪 · ' + zenNames[vista])
     }
     if (full !== model.soloAssist) {
       full = model.soloAssist
@@ -182,6 +258,8 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     shadows[1](b)
     ribbon(model, 0, -99)
     dust(model, low)
+    drawPelts(model.pelts)
+    station(low ? 0 : run.time)
     energy = damp(energy, run.flow.level / 3, 2.3, frameTime)
     const sun = props.update(low)
     world.light.value = 0.39 * sun.day + 0.065 * sun.dusk
@@ -220,7 +298,8 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     renderer.domElement.setAttribute('aria-label', label)
     props.dispose()
     post.target.dispose()
-    disposeViews(scene, post.scene)
+    if (lift) disposeViews(scene, post.scene, lift.scene)
+    else disposeViews(scene, post.scene)
   }
   return {
     kind: 'zen' as const,
@@ -229,8 +308,15 @@ export function zenMode(renderer: T.WebGLRenderer, sky: T.Texture, trees: T.Text
     draw,
     tick,
     dispose,
+    get nextSection() {
+      return sector(model.progressS) + 1
+    },
     get nearby() {
-      return model.nearby
+      return model.atSummit
+        ? '雪山之巅'
+        : model.riding
+          ? '上山缆车'
+          : zenNames[season(sector(model.progressS))]
     },
     resetControls: () => model.resetControls(),
     toggleSoloAssist: () => model.toggleSoloAssist()
