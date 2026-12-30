@@ -1725,7 +1725,8 @@ h2 {
   opacity: 0;
   visibility: hidden;
 }
-#app[data-lift] :is(#winter-view, .field-pad, .pane-hint, #split-line) {
+#app:not([data-dawn]) #set-off,
+#app:is([data-dawn], [data-lift]) :is(#winter-view, .field-pad) {
   display: none;
 }
 @media (max-aspect-ratio: 1/1) {
@@ -1972,6 +1973,41 @@ h2 {
   color: #fff6dd;
   font-size: clamp(15px, 1.6vw, 28px);
   transition: opacity 0.35s;
+}
+#set-off {
+  position: absolute;
+  pointer-events: auto;
+  bottom: max(5%, env(safe-area-inset-bottom));
+  right: max(var(--pad), env(safe-area-inset-right));
+  min-height: 44px;
+  padding: 0.55em 1.25em;
+  border-radius: 2em;
+  background: #102d45ad;
+  color: var(--cream);
+  border: 1px solid #fffb;
+  font-size: clamp(14px, 1.2vw, 19px);
+  letter-spacing: 0.13em;
+}
+#set-off svg {
+  width: 1.35em;
+  height: 0.94em;
+}
+#set-off:hover {
+  background: var(--deep);
+}
+#app[data-dawn] #valley-banner {
+  top: auto;
+  bottom: 6.5%;
+}
+@media (max-aspect-ratio: 6/5) {
+  #set-off {
+    right: 50%;
+    translate: 50%;
+    bottom: max(3%, env(safe-area-inset-bottom));
+  }
+  #app[data-dawn] #valley-banner {
+    bottom: calc(max(3%, env(safe-area-inset-bottom)) + 60px);
+  }
 }
 .pane-hint {
   font-size: clamp(13px, 1vw, 18px);

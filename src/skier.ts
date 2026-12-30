@@ -547,7 +547,6 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     const toward = -signal.side * (0.94 + 1.36 * behind - 0.3 * airborne)
     skis.rotation.set(0.46 * grab, sweep - grabSide * 0.36 * grab, grabSide * 0.49 * grab, 'YXZ')
     skis.position.set(grabSide * 0.06 * grab, 0.116 * grab, -0.13 * grab)
-    if (field?.rest) skis.rotation.y = 0.21 * Math.sin(t * 0.74)
     if (topple) skis.rotation.x += 0.24 * topple
     skis.visible = !mourning
     borrowed.visible = mourning
@@ -574,10 +573,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
     head.scale.set(hairSize, hairSize, hairSize)
     grey.visible = old > 0.38
     cap.visible = !mourning
-    breath.visible = master || age === 74
+    breath.visible = master || age === 74 || !!field?.rest
     if (breath.visible) {
-      const air = ((t + 0.14) % 2.16) / 1.44
-      breath.material.opacity = 0.8 * smooth(air, 0, 0.23) * (1 - smooth(air, 0.41, 1))
+      const air = field?.rest ? ((t + 0.14) % 3.2) / 1.82 : ((t + 0.14) % 2.16) / 1.44
+      breath.material.opacity = (field?.rest ? 0.42 : 0.8) * smooth(air, 0, 0.23) * (1 - smooth(air, 0.41, 1))
       breath.position.set(
         (blue ? 1 : -1) * (0.12 + 0.93 * air),
         -0.15 + 0.41 * air,
@@ -825,7 +824,10 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
       // Carry the preceding landing push into a wider reach on the second crest.
       const wave = linked * (1 - grab)
       arm.rotation.z += s * (1.01 * airborne + 0.09 * kid + wave * (s === grabSide ? 0.94 : 0.27))
-      arm.rotation.x += (1 - glide) * 0.18 * Math.sin(t * 16 + s) + airborne * 0.48 - wave * 0.52
+      arm.rotation.x +=
+        (1 - glide) * (field?.rest ? 0.035 * Math.sin(t * 1.7 + s) : 0.18 * Math.sin(t * 16 + s)) +
+        airborne * 0.48 -
+        wave * 0.52
       // Recover the balance with one pole planted, the opposite arm out.
       if (stumble) {
         arm.rotation.z += (s > 0 ? 1.27 : -0.37) * stumble
@@ -977,10 +979,11 @@ export function skier(blue: boolean, mat: T.ShaderMaterial) {
         const amount = Math.abs(point)
         const hand = axis.copy(stick.position).normalize()
         const target = folded
-          .set(0.48 * s, 0.04, -0.25)
+          .set(0.48 * s, mix(0.31, 0.04, glide), -0.25)
           .applyQuaternion(local.copy(upper.quaternion).invert())
         arm.quaternion.slerp(reach.setFromUnitVectors(hand, target.normalize()), amount)
-        posePole(arm, stick, s, amount, h + 0.53 + 0.14 * Math.sin(t * 6), 0.97, -0.72)
+        const tip = h + mix(1.7, 0.53 + 0.14 * Math.sin(t * 6), glide)
+        posePole(arm, stick, s, amount, tip, mix(0.51, 0.97, glide), mix(-0.91, -0.72, glide))
       }
       if (field && field.reaching * s > 0) {
         const amount = Math.abs(field.reaching)

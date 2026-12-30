@@ -7,6 +7,8 @@ import { Run } from './race.ts'
 export const sectionLength = 600
 export const stationMetres = 520
 export const summitTime = 12
+export const firstSun = 2.5
+export const fullSun = 10.5
 export const rideDuration = summitTime + 2.4
 const invitation = [
   '小满：看见那座山了吗？',
@@ -43,6 +45,10 @@ function pick(seed: number, lap: number) {
 export const winterRail = { beyondLip: 24, deck: 4.4 }
 const grade = 0.151
 export const lakeGrade = 0.014
+// A thin sheet of ice in the first clearing shares the glacial lake's
+// grade, so the same reflection plane works for the two skiers.
+export const inletEnd = 32
+const inletPlane = (s: number) => 0.59 - lakeGrade * s
 const tau = Math.PI * 2
 const winterSlope = (s: number) => -grade * s + 0.59 * Math.cos(s * 0.022)
 export const iceFall = { drop: 24, depth: 12, flight: 2.55, end: 430 }
@@ -52,6 +58,8 @@ const lakePlane = (s: number, lip: number) =>
 // The day turns before a boundary, and only the landscape changes. The
 // random contribution and its first two derivatives vanish at both ends.
 export function lightAt(s: number, kind: number) {
+  // Behind the first clearing there is no preceding winter night.
+  if (s < 56) return +(kind === 0)
   const i = sector(s + 56)
   const u = ease(s, i * sectionLength - 56, i * sectionLength + 56)
   if (season(i) === kind) return u
@@ -116,15 +124,18 @@ export class ZenCourse {
     return this.center(s + 0.5) - this.center(s - 0.5)
   }
   polishAt(s: number) {
+    if (s < inletEnd) return 1 - smooth(s, 19, inletEnd)
     const i = sector(s)
     if (season(i) !== 2) return 0
     const lip = this.shape(i).iceLip
     return smooth(s, lip - 10, lip + 2) * (1 - smooth(s - i * sectionLength, iceFall.end - 12, iceFall.end))
   }
   mirrorHeight(s: number) {
+    if (s <= inletEnd) return inletPlane(s)
     return lakePlane(s, this.shape(sector(s)).iceLip)
   }
   height(s: number) {
+    if (s <= inletEnd) return inletPlane(s)
     const i = sector(s),
       d = s - i * sectionLength,
       kind = season(i),
@@ -156,7 +167,8 @@ export class ZenCourse {
     if (kind === 0) {
       for (const jump of p.hops) ripple += 1.25 * ease(d, jump - 24, jump) * (1 - ease(d, jump, jump + 26))
     } else ripple = envelope * 0.52 * Math.sin(d * (0.023 + 0.009 * p.variation) + p.phase)
-    return base + envelope * p.hill * Math.cos(d * 0.033 + p.phase) + ripple
+    const y = base + envelope * p.hill * Math.cos(d * 0.033 + p.phase) + ripple
+    return s < 103 ? mix(inletPlane(s), y, ease(s, inletEnd, 103)) : y
   }
   width(s: number) {
     return 13 + 11 * lightAt(s, 2) + 4 * lightAt(s, 3)
@@ -170,14 +182,17 @@ export class ZenCourse {
       p.variation === 2
         ? mix(Math.abs(x - lane), Math.min(Math.abs(x - lane), Math.abs(x + lane)), wave)
         : Math.abs(x - lane)
-    return (
+    const cover =
       lightAt(s, 2) * (1 - smooth(Math.abs(x) - wave * (p.variation - 1) * 2 * Math.sin(s * 0.025), 15, 21)) +
       lightAt(s, 0) * (1 - smooth(distance, 1.9, 4.2)) * smooth(Math.sin(0.024 * s), -0.85, -0.15)
-    )
+    if (s >= inletEnd) return cover
+    const shore = Math.abs(x + 0.74 * Math.sin(s * 0.38))
+    const frozen = (1 - smooth(shore, 5.1, 10.3)) * (1 - smooth(s, 13, inletEnd))
+    return Math.max(frozen, cover)
   }
   surface(s: number, x: number) {
     const off = Math.max(0, Math.abs(x) - this.width(s))
-    const bank = smooth(off, 0, 12) * 2.9 + smooth(off, 7, 36) * 3.22
+    const bank = (smooth(off, 0, 12) * 2.9 + smooth(off, 7, 36) * 3.22) * mix(0.39, 1, smooth(s, 25, 90))
     const abyss = lightAt(s, 1) * smooth(Math.abs(x), 12, 57) * 32
     return this.height(s) + bank - abyss
   }
@@ -216,6 +231,44 @@ export class ZenPlay {
   private remainder = 0
   private carve = 0
   private sign = 0
+  // At the foot of the mountain the light keeps moving, the skis do not.
+  // Waiting never advances the course clock or consumes any of the ski tutorial.
+  atFoot = false
+  waited = 0
+  get morningTime() {
+    return this.waited + this.run.time
+  }
+  get daylight() {
+    return smooth(this.morningTime, 22, 38)
+  }
+  get firstView() {
+    return this.station === stationMetres ? 1 - smooth(this.run.time, 0, 1.85) : 0
+  }
+  get vistaName() {
+    if (this.atSummit) return '雪山之巅'
+    if (this.riding) return '上山缆车'
+    if (this.atFoot) {
+      if (this.waited < firstSun) return '雪山之下'
+      if (this.daylight === 1) return '清晨雪山'
+      return '日照金山'
+    }
+    return zenNames[season(sector(this.progressS))]
+  }
+  get quietView() {
+    return this.atFoot ? this.waited < fullSun : this.stopped
+  }
+  watchDawn() {
+    this.atFoot = true
+    this.ribbonStrength = 0
+    for (const f of this.pair) {
+      f.pose.speed = 0
+      f.rest = true
+    }
+  }
+  depart() {
+    this.atFoot = false
+    this.chuan.rest = this.xiao.rest = false
+  }
   viewing = false
   liftTime = -1
   get riding() {
@@ -240,16 +293,24 @@ export class ZenPlay {
       f.steeredS >= gate - 130
     return entered(this.chuan) || (!this.soloAssist && entered(this.xiao))
   }
+  // Hear the invitation once. People setting off immediately will hear it
+  // at the original clearing instead, with Xiaoman pointing above the trees.
+  private get invitationPhase() {
+    return this.waited >= fullSun ? (this.morningTime - fullSun - 0.8) / 2.65 : (this.progressS - 222) / 39
+  }
   get peakGesture() {
-    const s = this.progressS
-    return this.soloAssist && !this.viewing && this.run.time - this.waveAt > 1.5
-      ? smooth(s, 222, 229) * (1 - smooth(s, 250, 261))
-      : 0
+    const phase = this.invitationPhase
+    if (!this.soloAssist || this.viewing || this.run.time - this.waveAt <= 1.5) return 0
+    // The summit is between us on the ice and to our right in the trees.
+    // Keep the same hand if we push off halfway through the gesture.
+    const hand = this.waited >= fullSun ? -1 : 1
+    return hand * smooth(phase, 0, 0.18) * (1 - smooth(phase, 0.72, 1))
   }
   get banner() {
     if (this.viewing || this.riding) return ''
     const s = this.progressS
-    if (s >= 222 && s < 378) return invitation[Math.floor((s - 222) / 39)]
+    const line = Math.floor(this.invitationPhase)
+    if (line >= 0 && line < invitation.length) return invitation[line]
     const ahead = this.station - s
     if (ahead > 130 || ahead < 3) return ''
     return s < sectionLength ? '向右滑进缆车站　→' : '缆车站　→'
@@ -334,6 +395,10 @@ export class ZenPlay {
     this.carve = this.chuan.charge = this.xiao.charge = 0
   }
   tick(dt: number, input: DualInput) {
+    if (this.atFoot) {
+      this.waited += dt
+      return
+    }
     if (this.riding) {
       this.liftTime += dt
       return

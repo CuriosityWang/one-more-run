@@ -2,6 +2,12 @@
 
 [V3.0 老朋友](#v30-老朋友)的十二张关键帧记录在文末。
 
+## 一起滑雪 · 日照金山
+
+[雪峰原画的游戏纹理](../src/art/sunrise.webp) 由 ImageGen 生成。横向三比一的雪山全景，主峰居中，长雪脊向左延伸，右侧为一列陡峭的岩塔。迎光面用冷白色表现雪层，深蓝色冰沟和板岩保留暗部细节。天空透明，无云、人物和建筑。山脚与缆车使用同一张原画，由游戏实时绘制晨光和流云。
+
+本地原稿保存在 `originals/sunrise.png`，运行 `cwebp -m 6 -q 89 -alpha_q 12 -sharp_yuv originals/sunrise.png -o src/art/sunrise.webp` 可重新编码。
+
 ## V2.1 及此前版本
 
 以下包含结局。每幅画都由内置 ImageGen 生成，原始 PNG 保存在本目录，离线版使用 `src/art` 下的 WebP。以下先列本轮调整的十四幅，再列和 V2 一致的十一幅。

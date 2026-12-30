@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, random } from './course'
+import { clamp, random, smooth } from './course'
 import { cable, chairPose, deck, inlet, snowline, span } from './liftPath'
 import { Paint, noise, type XYZ } from './paint'
 import { chalet, gondola, landscape } from './valley'
@@ -8,6 +8,7 @@ import { peak } from './liftStation'
 import type { skier } from './skier'
 import { Run } from './race'
 import { summitTime, type ZenPlay } from './zenCourse'
+import { sunrise } from './sunrise'
 
 const iron = 0x354858,
   vermilion = 0xcc361f,
@@ -24,7 +25,7 @@ export function liftTerrain() {
   return ground
 }
 
-function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture) {
+function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture, painting: T.Texture) {
   const rnd = random(350036)
   const ground = liftTerrain()
   const snow = new T.ShaderMaterial({
@@ -77,11 +78,11 @@ function valley(scene: T.Scene, mat: T.Material, atlas: T.Texture) {
   const grove = buildForest(scene, trees, atlas)
   grove.upload()
   for (const [x, z, h, width] of [
-    [87, -293, 152, 221],
-    [-108, -277, 127, 201],
+    [130, -293, 116, 149],
+    [-154, -277, 104, 149],
     [-135, 213, 110, 207]
   ]) {
-    const crest = peak()
+    const crest = peak(painting)
     crest.position.set(x, 6, z)
     crest.material.uniforms.opacity.value = z > 0 ? 0.62 : 0.9
     crest.scale.set(width, h, 90)
@@ -170,11 +171,13 @@ export function chairlift(
   mat: T.Material,
   m: ZenPlay,
   blue: ReturnType<typeof skier>,
-  orange: ReturnType<typeof skier>
+  orange: ReturnType<typeof skier>,
+  painting: T.Texture
 ) {
   const scene = new T.Scene()
   const world = landscape(sky)
-  const grove = valley(scene, mat, trees)
+  const grove = valley(scene, mat, trees, painting)
+  const ridge = sunrise(scene, painting)
   const pass = cables(scene, mat)
   const seat = chair(mat)
   scene.add(world.stage, seat, blue.root, orange.root)
@@ -189,6 +192,7 @@ export function chairlift(
       const time = low ? 0 : t
       const { s, h, glance, height, eye, aimY } = chairPose(t / summitTime, aspect, low)
       const end = m.atSummit
+      const up = end ? 0 : low ? +(t / summitTime >= 0.69) : smooth(t, 7.6, 9.9)
       pass(s)
       seat.visible = !end
       seat.position.set(0, h, -s)
@@ -218,7 +222,7 @@ export function chairlift(
         cam.fov = 57
       } else {
         cam.position.set(eye.x, eye.y, eye.z)
-        focus.set(0, aimY, -s)
+        focus.set(0, aimY + up * 0.2 * Math.hypot(eye.x, eye.z + s), -s)
         cam.fov = low ? 51 : 47 + 6 * height
       }
       cam.aspect = aspect
@@ -226,9 +230,13 @@ export function chairlift(
       cam.updateProjectionMatrix()
       world.sky.position.copy(cam.position)
       world.light.value = 0.12
+      // The reverse shot looks down into the old valley. Turning up
+      // the cable brings the original crest back, now above the shoulder.
+      ridge.light(m.morningTime + t, m.daylight, up, low)
+      ridge.place(cam, 0.029 + 0.108 * (1 - smooth(aspect, 0.46, 1.3)), 0.412, 0.7 + 0.063 * (s / span))
       grove.focus(focus.x, focus.z)
       const u = clamp(0.5 + 0.5 * (t - summitTime), 0, 1)
-      return { fog: Math.sin(u * Math.PI) ** 6, dusk: 0.24 + 0.38 * height + 0.09 * dusk }
+      return { fog: Math.sin(u * Math.PI) ** 6, dusk: 0.102 + 0.38 * height * (1 - up) + 0.09 * dusk }
     }
   }
 }

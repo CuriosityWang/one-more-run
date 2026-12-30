@@ -10,6 +10,7 @@ import {
   archSpacing,
   lakeGrade,
   iceFall,
+  inletEnd,
   lightAt,
   range,
   sector,
@@ -80,6 +81,7 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
         grains+=path.w*vec3(.02,.08,.05)*(.46+.52*sin(p.x*.1+p.y*.037));
         // Thin blue ice in the birches opens into polished mirror ice.
         float icy=path.z;
+        float reflectedSun=0.;
         if(icy>.006){
           vec2 reflected=vec2(atan(ray.x,-ray.z),abs(ray.y));
           float frost=brush(p*vec2(.65,4.)+cloud);
@@ -96,19 +98,37 @@ function powder(scene: T.Scene, m: ZenPlay, reflection: T.Texture) {
           glass+=night*vec3(1.,1.,.88)*scattered*smoothstep(.72,.99,h);
           float band=exp(-abs(abs(ray.y)-.28-.14*sin(reflected.x*4.+.51))*8.);
           glass+=night*band*vec3(.29,.21,.39)*brush(p*.65);
-          if(polish>0. && path.y>=lakeStart){
+          if(polish>0. && path.y<${inletEnd}.){
+            vec2 uv=screen.xy/screen.z*.5+.5;
+            uv+=vec2(.002*(frost-.5),.004*flake+.006*furrow+.012*(frost-.5));
+            vec4 peak=texture2D(mirror,uv);
+            float fleck=brush(p*vec2(1.34,17.3))-.5;
+            float polishLine=brush(p*vec2(.5,6.5)+frost*.27);
+            float vein=abs(brush(p*vec2(.55,.95))-.42+.15*fleck);
+            vec3 iceColor=vec3(.42,.61,.808)+.06*furrow+.15*fleck+.06*polishLine;
+            float mist=smoothstep(.36,.87,cloud*.6+.46*polishLine+.18*fleck);
+            float crack=.075*(1.-smoothstep(0.,.017,vein));
+            vec3 echo=peak.rgb*vec3(.945,.93,1.)+vec3(.031,.076,.126);
+            float inlet=polish*(1.-smoothstep(14.,${inletEnd}.,path.y));
+            vec3 ice=mix(iceColor,echo,.76-.41*mist)+crack+.041*fleck;
+            glass=mix(glass,ice,inlet);
+            // Cold shadows tint the foreground. Keep the warm reflections
+            // in the ice tied to the hue of the sky rather than the piste.
+            reflectedSun=.71*inlet*icy*smoothstep(.07,.57,peak.r-peak.b)*(1.-peak.a);
+          }else if(polish>0. && path.y>=lakeStart){
             vec2 uv=screen.xy/screen.z*.5+.5;
             uv+=vec2(.005*(frost-.5),.011*flake+.006*furrow);
             vec4 twin=texture2D(mirror,uv);
             glass=mix(glass,twin.rgb*vec3(.74,.92,1.)+vec3(.025,.048,.095),polish*twin.a*(.82-.12*frost));
           }
-          glass=mix(glass,grains,.18*frost+.11*smoothstep(.24,.54,abs(path.x)*.01));
+          float softBank=.67*(1.-smoothstep(24.,56.,path.y))*(1.-polish*(1.-smoothstep(14.,${inletEnd}.,path.y)));
+          glass=mix(glass,grains,softBank+.18*frost+.11*smoothstep(.24,.54,abs(path.x)*.01));
           grains=mix(grains,glass,icy*.93);
         }
         grains+=vec3(.19,.063,-.105)*spill;
         float far=smoothstep(71.,308.,r);
         vec3 mist=mix(vec3(.88,.925,.982),vec3(1.,.87,.69),dusk);
-        gl_FragColor=vec4(mix(grains,mist,far),1.);
+        gl_FragColor=vec4(mix(grains,mist,far),1.-reflectedSun);
       }`
   })
   const mesh = new T.Mesh(g, paint)
@@ -353,12 +373,13 @@ function fallingSnow(scene: T.Scene) {
     points.position.set(m.chuan.x, m.chuan.y, -m.progressS + m.origin)
     material.uniforms.clock.value = t
     material.uniforms.drift.value = low ? 0 : m.drift
-    material.uniforms.weight.value = (low ? 0.18 : 0.62) * (0.38 + 0.62 * lightAt(m.progressS, 3) + 0.6 * m.breeze)
+    material.uniforms.weight.value =
+      (m.atFoot ? 0.055 : low ? 0.18 : 0.62) * (0.38 + 0.62 * lightAt(m.progressS, 3) + 0.6 * m.breeze)
   }
 }
 
 export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m: ZenPlay) {
-  // Only the two skiers and the deer are mirrored, never the whole valley.
+  // Only the two skiers, the far peak and the deer are mirrored.
   // Both eyes reuse one small target, consumed before the next view is drawn.
   const subjects = new T.Group()
   subjects.matrixAutoUpdate = false
@@ -395,7 +416,7 @@ export function zenScenery(scene: T.Scene, mat: T.Material, trees: T.Texture, m:
       subjects.matrixWorldNeedsUpdate = true
     },
     update(low: boolean) {
-      const t = low ? 0 : m.run.time
+      const t = low ? 0 : m.morningTime
       const s = m.progressS
       const day = lightAt(s, 0),
         dusk = lightAt(s, 1),

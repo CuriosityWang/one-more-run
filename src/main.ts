@@ -332,7 +332,11 @@ function enterField(solo: boolean, tape?: GhostTape) {
     throw error
   })
   pendingField = request
-  void Promise.all([fieldCode, music.prepareField()]).then(
+  const ready = fieldCode.then(async (scenes) => {
+    if (!tape) await scenes.prepareSummit()
+    return scenes
+  })
+  void Promise.all([ready, music.prepareField()]).then(
     ([scenes]) => {
       if (pendingField !== request) return
       closeLoading()
@@ -387,7 +391,7 @@ function startField(leg: Leg) {
         .setAttribute('aria-label', who + '俯身')
       showMode('race', 'meadow')
       music.stopSpeech()
-      music.enterField(zen)
+      music.enterField(leg.kind === 'starlight' ? 'return' : leg.section === 0 ? 'dawn' : 'zen')
       drawField()
     },
     'sunset',
@@ -400,6 +404,7 @@ function disposeField() {
   app.removeAttribute('data-winter')
   app.removeAttribute('data-quiet')
   app.removeAttribute('data-lift')
+  app.removeAttribute('data-dawn')
   awakeUntil = letterPreview = 0
   ;(el('souvenir') as HTMLDetailsElement).open = false
   delete app.dataset.fromTrail
@@ -425,8 +430,16 @@ function leaveField(home = false) {
   )
 }
 
+function depart() {
+  if (field?.kind !== 'zen' || !field.model.atFoot || paused || transition) return
+  field.model.depart()
+  wakeView()
+  music.play('zen')
+}
+
 function toggleView() {
   if (field?.kind !== 'zen' || field.model.riding || paused || transition || buffering) return
+  if (field.model.atFoot) return depart()
   fieldPads.reset()
   field.model.toggleView()
   wakeView()
@@ -435,7 +448,7 @@ function toggleView() {
 
 function wakeView() {
   if (field?.kind !== 'zen') return
-  awakeUntil = field.run.time + 2.5
+  awakeUntil = field.model.morningTime + 2.5
   app.removeAttribute('data-quiet')
 }
 function takePhoto() {
@@ -528,7 +541,10 @@ function drawField() {
   const done = !winter && active.photos.ready
   coopHud.hidden = false
   coopHud.classList.toggle('merged', (!winter && active.finished) || solo)
-  coopHud.classList.toggle('shared-view', !winter && active.model.mergedView)
+  coopHud.classList.toggle(
+    'shared-view',
+    winter ? active.model.atFoot || active.model.riding : active.model.mergedView
+  )
   coopHud.classList.toggle('finishing', !winter && active.finished)
   const replay = !winter && active.model.replay
   message('hint', '')
@@ -555,7 +571,8 @@ function drawField() {
   const blue = touch ? '左边横拖转向' : 'A / D 转向　空格俯身　Q 雪球'
   const orange = touch ? '右边横拖转向' : '← → 转向　↑ 俯身　/ 雪球'
   if (winter) {
-    const { viewing, stopped, riding } = active.model
+    const { viewing, stopped, riding, atFoot, morningTime } = active.model
+    app.toggleAttribute('data-dawn', atFoot)
     if (winterView.getAttribute('aria-pressed') !== String(viewing)) {
       const label = viewing ? '继续滑' : '观景'
       viewIcon.setAttribute('href', viewing ? '#play' : '#vista')
@@ -563,13 +580,13 @@ function drawField() {
       winterView.setAttribute('aria-label', label)
       winterView.title = label + '（V）'
     }
-    if (!stopped) awakeUntil = t + 2.5
-    app.toggleAttribute('data-quiet', stopped && t >= awakeUntil)
+    if (!stopped) awakeUntil = morningTime + 2.5
+    app.toggleAttribute('data-quiet', active.model.quietView && morningTime >= awakeUntil)
     message(
       'hint-blue',
       viewing && !stopped
         ? '到平缓处，一起停下'
-        : intro && !viewing && !riding
+        : intro && !atFoot && !viewing && !riding
           ? solo
             ? touch
               ? '横拖转向'
@@ -577,7 +594,7 @@ function drawField() {
             : blue
           : ''
     )
-    message('hint-orange', intro && !solo && !viewing && !riding ? orange : '')
+    message('hint-orange', intro && !atFoot && !solo && !viewing && !riding ? orange : '')
     beaconBlue.hidden = beaconOrange.hidden = true
     return
   }
@@ -990,6 +1007,15 @@ function raceTick(dt: number) {
   if (field) {
     if (field.kind === 'starlight' && field.photos.ready) return
     const input = fieldPads.read(onePlayer(field))
+    if (
+      field.kind === 'zen' &&
+      field.model.atFoot &&
+      (activeInput(input.blue) || activeInput(input.orange))
+    ) {
+      depart()
+      // A short press to set off must not also launch a snowball.
+      return
+    }
     if (letterPreview && !activeInput(input.blue) && !activeInput(input.orange)) {
       letterPreview = Math.max(0, letterPreview - dt)
     } else {
@@ -1262,6 +1288,7 @@ function boot() {
   startButton.onclick = start
   el('field-photo').onclick = takePhoto
   winterView.onclick = toggleView
+  el('set-off').onclick = depart
   el('post-back').onclick = () => cut(title, 'dim', 0.42)
   el('post-plain').onclick = choosePartner
   flurry.onpointerdown = (e) => {
@@ -1382,6 +1409,7 @@ function boot() {
     drag = { id: e.pointerId, lastX: e.clientX, target: run.blue.x }
   }
   play.onpointermove = (e) => {
+    if (field?.kind === 'zen' && field.model.atFoot && e.pointerType === 'mouse') wakeView()
     if (field) return fieldPads.move(e)
     if (drag?.id !== e.pointerId) return
     // Discard excess drag at the snowbank so reversing a finger immediately
@@ -1446,6 +1474,10 @@ function boot() {
       e.preventDefault()
     if (e.repeat || keys.has(k)) return
     if (field && mode === 'race') {
+      if (field.kind === 'zen' && field.model.atFoot && (k === 'Enter' || k === 'Space')) {
+        depart()
+        return
+      }
       if (k === 'Tab') {
         changePartner()
         return
@@ -1454,6 +1486,12 @@ function boot() {
         rerunField()
         return
       }
+      if (
+        field.kind === 'zen' &&
+        field.model.atFoot &&
+        ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].includes(k)
+      )
+        depart()
       fieldPads.key(k, true, onePlayer(field), field.run.time)
       return
     }

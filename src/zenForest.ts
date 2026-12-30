@@ -1,4 +1,4 @@
-import { random } from './course.ts'
+import { random, smooth } from './course.ts'
 import {
   lanternAt,
   lightAt,
@@ -52,31 +52,37 @@ export function winterForest(course: ZenCourse) {
         continue
       }
 
-      const rng = random(course.seed + Math.imul(step, 31051))
+      // Open the banks beside the inlet, then taper into the birches.
+      const clearing = s < 80
+      const gap = 1 - smooth(s, 70, 124)
+      const rng = random((clearing ? 1989 : course.seed) + Math.imul(step, 31051))
       const off = course.width(s)
       for (const side of [-1, 1]) {
         if (side > 0 && Math.abs((s % sectionLength) - stationMetres) < 40) {
           trees[n].size = trees[n + 1].size = 0
           continue
         }
-        if (rng() < dawn * 0.73) {
-          const x = side * (off + 1.29 + 4 * rng())
+        if (!clearing && rng() < dawn * 0.73) {
+          const x = side * (off + 1.29 + 4 * rng() + 18 * gap)
           row.birches.push({
             x: course.center(s) + x,
             y: course.surface(s, x),
             yaw: 2 * Math.PI * rng(),
             tilt: rng() * 0.11 - 0.055,
-            size: 0.76 + 0.51 * rng()
+            size: (0.76 + 0.51 * rng()) * (1 - 0.72 * gap)
           })
         }
         for (let layer = 0; layer < 2; layer++) {
           const u = s + rng() * 4.8
-          const x = side * (off + 4.7 + 12 * layer + 8.2 * rng() + dawn * 5)
+          const bank = clearing ? 2.3 + rng() * 5.6 + 6.1 * layer : 4.7 + 12 * layer + 8.2 * rng() + dawn * 5
+          const x = side * (off + bank)
           const tree = trees[n++]
           tree.x = course.center(u) + x
           tree.z = -u
           tree.y = course.surface(u, x)
-          tree.size = (9.7 + 10 * rng()) * (1 - cloud * 0.57)
+          tree.size = clearing
+            ? (3.6 + 5.25 * rng()) * (layer ? 1 : 0.8)
+            : (9.7 + 10 * rng()) * (1 - cloud * 0.57) * (1 - gap * 0.67)
         }
       }
     }

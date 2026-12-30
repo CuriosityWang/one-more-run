@@ -9,6 +9,7 @@ import { funeral } from './funeral'
 type Cue =
   | 'cover'
   | 'zen'
+  | 'dawn'
   | 'lift'
   | 'slope'
   | 'win'
@@ -494,7 +495,7 @@ export class Score {
       this.beat = next === 'slope' ? age * 12 : 0
     }
     const white = next === 'white'
-    const rest = white || next === 'vision' || next === 'stunned'
+    const rest = white || next === 'dawn' || next === 'vision' || next === 'stunned'
     const wind =
       next === 'snow'
         ? 0.045
@@ -508,7 +509,11 @@ export class Score {
                 ? 0.012
                 : 0.034
     const lift = next === 'lift'
-    this.song.gain.setTargetAtTime(rest || lift ? 0 : next === 'victory' ? 0.97 : 1.22, t, lift ? 0.95 : white ? 0.012 : 0.06)
+    this.song.gain.setTargetAtTime(
+      rest || lift ? 0 : next === 'victory' ? 0.97 : 1.22,
+      t,
+      lift ? 0.95 : white ? 0.012 : 0.06
+    )
     if (next === 'return') this.next = t + 0.75
     this.ensemble.gain.setTargetAtTime(next === 'return' ? 0.57 : 1, t, 0.08)
     this.snowContact.gain.setValueAtTime(1, t)
@@ -700,9 +705,9 @@ export class Score {
   }
   // Music and the two continuous wind/edge layers are shared with the
   // race. Only cut short, locally scheduled effects when leaving the park.
-  enterField(winter: boolean) {
+  enterField(cue: 'dawn' | 'zen' | 'return') {
     this.fieldSources = new Set()
-    this.play(winter ? 'zen' : 'return')
+    this.play(cue)
   }
   private trackEffect(source: AudioScheduledSourceNode) {
     const sources = this.fieldSources
@@ -1208,6 +1213,13 @@ export class Score {
     if (!this.live || this.paused) return
     const t = this.ac!.currentTime,
       age = t - this.started
+    if (this.cue === 'dawn') {
+      // Leave the clearing quiet until the first push on the skis.
+      const wind = Math.sin(age * 0.58) + 0.48 * Math.sin(age * 1.07)
+      this.air.gain.setTargetAtTime(0.066 + 0.021 * wind, t, 0.62)
+      this.rumble.frequency.setTargetAtTime(242 + 66 * wind, t, 0.75)
+      return
+    }
     if (this.cue === 'lift') {
       this.air.gain.setTargetAtTime(0.112 + 0.037 * Math.sin(age * 1.14), t, 0.43)
       this.rumble.frequency.setTargetAtTime(350 + 125 * Math.sin(age * 0.78), t, 0.65)

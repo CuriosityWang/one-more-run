@@ -8,10 +8,11 @@ import { disposeViews, shadowDisk } from './fieldView'
 import { skiTrail, buildPartnerRibbon, snowballs } from './starlightEffects'
 import type { FieldSkier } from './fieldSkier'
 import type { DualInput, MeadowAction } from './meadowPlay'
-import { ZenPlay, sector, season, zenNames } from './zenCourse'
+import { ZenPlay, sector, season } from './zenCourse'
 import { chairlift } from './chairlift'
 import { liftStation } from './liftStation'
 import { zenScenery } from './zenScenery'
+import { sunrise } from './sunrise'
 
 function spindrift(scene: T.Scene) {
   const rnd = random(361)
@@ -89,23 +90,28 @@ export function zenMode(
   trees: T.Texture,
   action: MeadowAction,
   seed: number,
-  section: number
+  section: number,
+  summit: HTMLImageElement
 ) {
   const model = new ZenPlay(action, seed, section)
   const { course: c, run, chuan: a, xiao: b } = model
   const scene = new T.Scene()
   const world = landscape(sky)
+  const painting = new T.Texture(summit)
+  painting.needsUpdate = true
+  if (section === 0) model.watchDawn()
   scene.add(world.stage)
   const mat = enamel()
   const props = zenScenery(scene, mat, trees, model)
+  const dawn = sunrise(props.subjects, painting)
   const drawPelts = snowballs(scene, mat)
-  const station = liftStation(scene, mat, model)
+  const station = liftStation(scene, mat, model, painting)
   const clothes = enamel(true)
   const blue = skier(true, clothes),
     orange = skier(false, clothes)
   props.subjects.add(blue.root, orange.root)
   const cam = new T.PerspectiveCamera(56, 1, 0.23, 1000)
-  const post = vignette()
+  const post = vignette(true)
   const ribbon = buildPartnerRibbon(scene)
   const dust = spindrift(scene)
   const trails = [skiTrail(scene, 0x4b8697), skiTrail(scene, 0xd9753f)]
@@ -117,13 +123,14 @@ export function zenMode(
   let energy = 0
   let full = model.soloAssist
   let lift: ReturnType<typeof chairlift> | undefined
-  let vista = -1
+  let vista = ''
   const label = renderer.domElement.getAttribute('aria-label')!
   function tick(dt: number, input: DualInput) {
     const y = model.originY,
       origin = model.origin
     frameTime = dt
     model.tick(dt, input)
+    if (model.atFoot) return
     for (let j = 0; j < 2; j++) {
       if (origin !== model.origin) trails[j].shift(y - model.originY, model.origin - origin)
       trails[j].push(model.pair[j])
@@ -131,7 +138,7 @@ export function zenMode(
   }
   function pose(f: FieldSkier, other: FieldSkier, actor: typeof blue, own: boolean) {
     const p = f.pose,
-      t = run.time
+      t = model.morningTime
     const air = f.airborne ? Math.sin(Math.PI * clamp(p.airTime / p.airDuration, 0, 1)) : 0
     const pitch = f.overIce
       ? 0.56 * p.pitch * smooth(p.airDuration - p.airTime, 0, 0.29)
@@ -145,11 +152,18 @@ export function zenMode(
         (1 - smooth(Math.abs(f.s - other.s), 3, 8))
     )
     actor.root.position.set(f.x, f.y + 0.02, f.z)
-    actor.root.rotation.set(pitch, -f.heading - 0.18 * side * air, -p.lean * 0.106, 'YXZ')
+    const first = model.firstView
+    const exchange = smooth(t, 13.4, 14.1) * (1 - smooth(t, 15.2, 16.1))
+    actor.root.rotation.set(
+      pitch,
+      -f.heading - 0.18 * side * air - 0.087 * side * first,
+      -p.lean * 0.106,
+      'YXZ'
+    )
     actor.pose(
       run,
       t + (own ? 0 : 0.58),
-      -side * look,
+      -side * mix(look, exchange * 0.91, first),
       air,
       0,
       0,
@@ -157,8 +171,9 @@ export function zenMode(
       undefined,
       own,
       f,
-      own ? 0 : Math.max(f.point, model.peakGesture)
+      own ? 0 : model.peakGesture || f.point
     )
+    actor.head.rotation.x += first * 0.41
   }
   function aim(f: FieldSkier, aspect: number, low: boolean) {
     const s = full ? model.progressS : f.s
@@ -212,21 +227,41 @@ export function zenMode(
     gaze.y += (low ? 0.55 : 1.26) * mountain
     cam.aspect = aspect
     cam.fov = 56 + 6 * clamp(1.23 - aspect, 0, 1) + (low ? 0 : energy * 3.4 + 3.2 * f.pose.tuck + 3.6 * over)
+    const opening = model.firstView
+    if (opening > 0) {
+      const pull = low ? 1 : smooth(model.morningTime, 0, 11)
+      const back = (13.75 + 4.95 * pull) * Math.max(1, 0.57 / aspect)
+      const lens = 47 + 3 * pull + 5 * clamp(1 - aspect, 0, 1)
+      const ground = Math.max(floor(s - back, mid) - model.originY - down, 0)
+      const rim = Math.max(ground + 1.1, back * (0.209 + 0.013 * pull))
+      const eyeX = mid - 0.46 + 0.33 * pull
+      cam.position.x = mix(cam.position.x, eyeX, opening)
+      cam.position.y = mix(cam.position.y, down + rim, opening)
+      cam.position.z = mix(cam.position.z, model.origin - s + back, opening)
+      gaze.x = mix(gaze.x, mid + 0.2, opening)
+      gaze.y = mix(gaze.y, down + rim + 1.04, opening)
+      gaze.z = mix(gaze.z, model.origin - s - 6, opening)
+      cam.fov = mix(cam.fov, lens, opening)
+    }
     cam.lookAt(gaze)
     if (!low) cam.rotateZ(-0.032 * f.pose.lean)
     if (full) fit(cam, blue, orange, frameTime, 1)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     world.sky.position.copy(cam.position)
+    const approach = smooth(s, 248, 525)
+    const size = mix(0.465 + 0.16 * approach, 0.53, opening)
+    const angle = 0.021 + 0.15 * smooth(s, 8, 396) + 0.19 * approach
+    dawn.place(cam, angle - mid / 1700, mix(0.221 + 0.087 * approach, 0.348, opening), size)
     props.focus(cam, mid, model.origin - s)
   }
   function draw(_aspect: number, low: boolean) {
+    if (vista !== model.vistaName) {
+      vista = model.vistaName
+      renderer.domElement.setAttribute('aria-label', '一起滑雪 · ' + vista)
+    }
     if (model.riding) {
-      lift ??= chairlift(sky, trees, mat, model, blue, orange)
-      renderer.domElement.setAttribute(
-        'aria-label',
-        model.atSummit ? '一起滑雪 · 雪山之巅' : '一起滑雪 · 上山缆车'
-      )
+      lift ??= chairlift(sky, trees, mat, model, blue, orange, painting)
       const { width, height } = renderer.domElement
       if (post.target.width !== width || post.target.height !== height) post.resize(width, height)
       const light = lift.aim(cam, width / height, low)
@@ -243,13 +278,9 @@ export function zenMode(
       renderer.render(post.scene, post.camera)
       return
     }
-    const next = season(sector(model.progressS))
-    if (vista !== next) {
-      vista = next
-      renderer.domElement.setAttribute('aria-label', '一起滑雪 · ' + zenNames[vista])
-    }
-    if (full !== model.soloAssist) {
-      full = model.soloAssist
+    const together = model.atFoot || model.soloAssist
+    if (full !== together) {
+      full = together
       fit = pairFraming()
     }
     pose(a, b, blue, true)
@@ -262,13 +293,17 @@ export function zenMode(
     station(low ? 0 : run.time)
     energy = damp(energy, run.flow.level / 3, 2.3, frameTime)
     const sun = props.update(low)
+    const weight = 1 - smooth(model.progressS, 493, 606)
+    const shade = weight * (1 - model.daylight)
+    world.sky.visible = weight < 1
+    dawn.light(model.morningTime, model.daylight, weight, low)
     world.light.value = 0.39 * sun.day + 0.065 * sun.dusk
     const u = post.u
-    u.night.value = 0.76 * sun.lake + 0.59 * sun.veil
-    u.sunset.value = 0.87 * sun.dusk + 0.14 * sun.day + 0.08 * sun.veil
-    u.memory.value = 0.14 + 0.21 * sun.dusk
+    u.night.value = mix(0.76 * sun.lake + 0.59 * sun.veil, 1 - 0.31 * smooth(model.morningTime, 0, 11), shade)
+    u.sunset.value = (0.87 * sun.dusk + 0.14 * sun.day + 0.08 * sun.veil) * (1 - weight)
+    u.memory.value = (0.14 + 0.21 * sun.dusk) * (1 - weight)
     u.glow.value = 0.23 + 0.36 * energy + 0.35 * sun.dusk
-    u.fog.value = 0.099 * sun.day
+    u.fog.value = 0.099 * sun.day * (1 - weight)
     u.gliding.value = energy * 3
     u.rush.value = 0
     const { width: w, height: h } = renderer.domElement
@@ -294,9 +329,10 @@ export function zenMode(
     renderer.setViewport(0, 0, w, h)
   }
   function dispose() {
-    vista = -1
+    vista = ''
     renderer.domElement.setAttribute('aria-label', label)
     props.dispose()
+    painting.dispose()
     post.target.dispose()
     if (lift) disposeViews(scene, post.scene, lift.scene)
     else disposeViews(scene, post.scene)
@@ -312,11 +348,7 @@ export function zenMode(
       return sector(model.progressS) + 1
     },
     get nearby() {
-      return model.atSummit
-        ? '雪山之巅'
-        : model.riding
-          ? '上山缆车'
-          : zenNames[season(sector(model.progressS))]
+      return model.vistaName
     },
     resetControls: () => model.resetControls(),
     toggleSoloAssist: () => model.toggleSoloAssist()
