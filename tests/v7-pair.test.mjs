@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DownhillHints } from '../src/downhillHints.ts'
 import { MeadowPlay } from '../src/meadowPlay.ts'
 import { StarlightPostcard } from '../src/starlightPostcard.ts'
 import { decodeTape, encodeTape } from '../src/memories.ts'
@@ -10,7 +11,7 @@ const milestones = ['roofAt', 'herdAt', 'relayAt', 'auroraAt', 'finaleAt']
 
 // Full downhill. Use only key-equivalent steering, tuck and release.
 // Neither position nor a gate/award flag is injected into the simulation.
-function ride({ solo = false, reverse = false, straight, skip, tape, rate = 60 } = {}) {
+function ride({ solo = false, reverse = false, straight, skip, tape, rate = 60, observe } = {}) {
   const m = new MeadowPlay(() => {}, tape)
   if (solo) m.toggleSoloAssist()
   const photos = Object.create(StarlightPostcard.prototype)
@@ -51,6 +52,7 @@ function ride({ solo = false, reverse = false, straight, skip, tape, rate = 60 }
     p2 = pilot(m.companion)
   while (!photos.taken[3] && m.run.time < 135) {
     m.tick(1 / rate, { blue: straight ?? p1(), orange: solo || tape ? idle : (straight ?? p2()) })
+    observe?.(m)
     const slot = photos.next(m)
     if (slot >= 0) {
       photos.taken[slot] = true
@@ -113,7 +115,7 @@ test('E　按雪迹位置接力，录制未表达松键的来信只保留普通�
   assert.ok(reply.d.finaleAt < 0)
 })
 
-test('D　雪球命中时才有回敬提示和命中记录，提前切向可以避开', () => {
+test('D　雪球只记录实际命中，提前切向可以避开', () => {
   for (const dodge of [true, false]) {
     const m = new MeadowPlay(() => {})
     for (let i = 0; i < 65; i++)
@@ -122,4 +124,51 @@ test('D　雪球命中时才有回敬提示和命中记录，提前切向可以�
     assert.equal(m.xiao.hitAt > 0, !dodge)
     assert.equal(m.chuan.hitAt, -100)
   }
+})
+
+test('下坡只提前教五次，每次两秒，只记住合作成功的项目', (t) => {
+  const saved = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) }
+  })
+  t.after(() => delete globalThis.localStorage)
+
+  const hints = new DownhillHints()
+  const lessons = [
+    '俯身往外拉，变金松手',
+    '蓝左橙右，穿门后会合',
+    '一人穿门，一人走金线',
+    '蓝左橙右，轮流穿环',
+    '并肩俯身，出洞松手'
+  ]
+  function collect(options) {
+    hints.reset()
+    const lines = []
+    let started = 0
+    const { m } = ride({
+      ...options,
+      observe(model) {
+        const previous = hints.text
+        hints.tick(model)
+        if (previous === hints.text) return
+        if (previous) assert.ok(Math.abs(model.run.time - started - 2) < 1e-8, previous)
+        if (hints.text) {
+          started = model.run.time
+          lines.push(hints.text)
+        }
+      }
+    })
+    assert.equal(hints.text, '')
+    return { lines, tape: m.postcardTape }
+  }
+  const straight = collect({ straight: idle, rate: 30 })
+  assert.deepEqual(straight.lines, lessons)
+  assert.equal(saved.size, 0)
+  // The friend's recording has no release input for the final jump.
+  assert.deepEqual(collect({ tape: straight.tape, straight: idle }).lines, lessons.slice(0, 4))
+  assert.deepEqual(collect({ skip: 4 }).lines, lessons)
+  assert.deepEqual(collect({ solo: true, rate: 120 }).lines, [lessons[3]])
+  assert.deepEqual(collect({}).lines, [])
+  assert.deepEqual(new Set(saved.get('one-more-run/downhill-guides').split(',')), new Set(milestones))
 })

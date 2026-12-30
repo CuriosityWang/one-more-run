@@ -67,7 +67,9 @@
 
 ### 这一趟，试着分工
 
-看风景可以一路直滑。想给明信片换几张合影，试试这样配合。
+看风景可以一路直滑。第一次下坡，每处配合开始前，画面下方会提示两秒。成功配合过的项目，在同一浏览器里重滑时会跳过提示。碰到雪球或雪人时，先看自己这边的脱困提示。
+
+想给明信片换几张合影，试试这样配合。
 
 | 地标 | 怎么配合 |
 | --- | --- |
@@ -157,7 +159,7 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
-- [独立美术复查](QA-art-review.md) 记录车站和山体的对照图、210 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
+- [独立美术复查](QA-art-review.md) 记录山体、车站和下坡的对照图、558 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
 - [山脚日出验收](QA-sunrise.md) 记录光线时序、出发和拍照、缆车至篝火的检查结果。
 - [V7.0 产品需求](PRD-v7.0.md) 与 [验收记录](QA-v7.0.md) 说明竞速走线、五幕合作、老友互动和冬夜观景。
 - [V6.2 实施规格与交付记录](PRD-v6.2.md) 记录五座断崖、冬夜冰瀑和新旧雪迹的复测结果。

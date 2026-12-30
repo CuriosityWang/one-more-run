@@ -298,7 +298,6 @@ export interface StarGate {
   boostStart: number
   boostEnd: number
   boostSide: 1 | -1
-  label: string
 }
 
 export const starGates: StarGate[] = [
@@ -310,8 +309,7 @@ export const starGates: StarGate[] = [
     side: 1,
     boostStart: 687,
     boostEnd: 766,
-    boostSide: -1,
-    label: '小满，接着！'
+    boostSide: -1
   },
   {
     id: 1,
@@ -321,8 +319,7 @@ export const starGates: StarGate[] = [
     side: -1,
     boostStart: 687,
     boostEnd: 766,
-    boostSide: 1,
-    label: '阿川，接着！'
+    boostSide: 1
   },
   {
     id: 2,
@@ -332,8 +329,7 @@ export const starGates: StarGate[] = [
     side: 1,
     boostStart: 1080,
     boostEnd: 1210,
-    boostSide: -1,
-    label: '快看，火车！'
+    boostSide: -1
   },
   {
     id: 3,
@@ -343,8 +339,7 @@ export const starGates: StarGate[] = [
     side: -1,
     boostStart: 1080,
     boostEnd: 1210,
-    boostSide: 1,
-    label: '轮到你飞了！'
+    boostSide: 1
   }
 ]
 

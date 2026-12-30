@@ -45,9 +45,11 @@
   const prev=document.querySelector('#prev')
   const next=document.querySelector('#next')
   const [left,right]=document.querySelectorAll('figure')
-  const routes={morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏'}
+  const routes={morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏',duet:'同机双人',land:'横屏伴滑',small:'小屏双人'}
   const steps={dawn:'山脚',trail:'雪道',lift:'缆车',down:'下坡'}
   const topics=[
+    ['morning-down-255','屋顶教学'],['duet-down-610','星门'],['phone-down-1005','列车分工'],
+    ['split-down-1394','穿环引导'],['duet-down-1599','极光亮起'],['morning-down-1946','击掌留影'],
     ['fast-trail-362','主峰与近山'],['morning-trail-50','远处白块'],['fast-trail-490','回转轮'],
     ['split-trail-505','指引与站牌'],['morning-trail-505','木屋窗台'],['pass-trail-570','越站转场'],
     ['morning-trail-85','林间谷口'],['fast-lift-11.4','上山光线'],['pass-trail-984','山脚衔接'],
@@ -76,7 +78,11 @@
   function render(){
     const id=location.hash.slice(1)
     const i=entries.indexOf(id)
-    if (i<0) {location.replace('#'+(data.frames['fast-trail-362']?'fast-trail-362':entries[0]));return}
+    if(i<0){
+      const start=['duet-down-1599','fast-trail-362'].find(key=>data.frames[key])
+      location.replace('#'+(start||entries[0]))
+      return
+    }
     const f=data.frames[id]
     frame.value=id
     prev.disabled=i===0

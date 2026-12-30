@@ -14,6 +14,9 @@ const routes = {
   fast: { w: 1440, h: 810, wait: 1, seed: 35, fast: true },
   phone: { w: 390, h: 844, wait: 36, seed: 1234, touch: true },
   split: { w: 844, h: 390, wait: 0.6, seed: 36, split: true, touch: true, low: true },
+  land: { w: 844, h: 390, wait: 1, seed: 35, touch: true },
+  small: { w: 568, h: 320, wait: 1, seed: 35, split: true, touch: true },
+  duet: { w: 1152, h: 686, wait: 11.6, seed: 35, split: true },
   pass: { w: 980, h: 640, wait: 1, seed: 35, pass: true }
 }
 if (previous) assert.match(previous, /^[a-zA-Z0-9_-]+$/)
@@ -140,6 +143,8 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
                 text: document.getElementById('valley-banner').textContent
               }
           }
+          if (phase === 'down' && field?.kind === 'starlight' && !transition && field.model.progressS >= 180)
+            drive(field.model)
           advance()
         }
         throw Error('未抵达 ' + phase + ' ' + at)
@@ -182,7 +187,71 @@ async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low })
     await page.keyboard.up(right)
     for (const s of [460, 468, 479, 490, 497, 505]) await seek('trail', s)
     for (const t of [0.5, 2.6, 5, 7, 8.5, 9.5, 10.6, 11.4, 12.6, 14]) await seek('lift', t)
-    for (const s of [15, 75, 115, 180]) await seek('down', s)
+    await page.evaluate(downhillPilot)
+    for (const s of [
+      15, 75, 115, 180, 205, 230, 255, 335, 361, 485, 521, 593, 610, 655, 683, 714, 852, 981, 1005, 1052,
+      1075, 1098, 1266, 1377, 1394, 1412, 1440, 1465, 1528, 1599, 1640, 1835, 1852, 1870, 1918, 1946, 1987,
+      2085
+    ])
+      await seek('down', s)
+    const earned = await page.evaluate(() => {
+      const d = reviewState().field.model.director
+      return [d.roofAt, d.herdAt, d.relayAt, d.auroraAt, d.finaleAt].map((t) => t >= 0)
+    })
+    assert(earned.every(Boolean), key + ' 未触发全部五幕配合 ' + earned)
   }
   await page.close()
+}
+
+// Use the same controls as a player to collect the five postcard moments.
+// In solo mode the actual assistant steers the other skier.
+function downhillPilot() {
+  const held = new Set()
+  function key(code, on) {
+    if (held.has(code) === on) return
+    if (on) held.add(code)
+    else held.delete(code)
+    window.dispatchEvent(
+      new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true })
+    )
+  }
+  let ready
+  window.drive = (m) => {
+    const s = m.progressS
+    const [a, b] = m.pair
+    const target = (f, x) => {
+      const delta = x - f.offset - f.vx * (f.ice > 0.37 ? 0.285 : 0.12)
+      return Math.abs(delta) > 0.6 ? Math.sign(delta) : 0
+    }
+    let steerA = 0,
+      steerB = 0,
+      shoot = false
+    if (s > 246 && s < 289 && !m.director.throws) {
+      if (m.tension) ready ??= m.run.time
+      shoot = ready === undefined || m.run.time < ready + 0.18
+      if (ready === undefined) steerA = -1
+    }
+    if (s > 305 && s < 400) steerB = target(b, 6)
+    let lane
+    if (s > 490 && s < 606 && !m.soloAssist) lane = 4
+    if (s >= 606 && s < 677) lane = 10
+    if (s >= 677 && s < 793) lane = 2.35
+    if (s > 1004 && s < 1242) lane = 9.4
+    if (s >= 1338 && s < 1391) lane = 3
+    if (s >= 1400 && s < 1799) lane = 7.7
+    if (s >= 1808 && s < 1916) lane = 1.25
+    if (lane) {
+      steerA = target(a, -lane)
+      steerB = target(b, lane)
+    }
+    const tuck = s >= 1823 && s < 1919
+    key('Space', shoot || tuck)
+    key('KeyA', steerA < 0)
+    key('KeyD', steerA > 0)
+    if (!m.soloAssist) {
+      key('ArrowUp', tuck)
+      key('ArrowLeft', steerB < 0)
+      key('ArrowRight', steerB > 0)
+    }
+  }
 }

@@ -7,6 +7,7 @@ import { pairFraming } from './framing'
 import { landscape } from './valley'
 import type { GhostTape } from './memories'
 import { MeadowPlay, type DualInput, type MeadowAction } from './meadowPlay'
+import { DownhillHints } from './downhillHints'
 import { StarlightPostcard, savePicture } from './starlightPostcard'
 import { movingProps } from './starlightSet'
 import { owlPass } from './snowyOwls'
@@ -45,6 +46,7 @@ export function meadow(
   const model = new MeadowPlay(action, tape)
   const { run } = model
   const photos = new StarlightPostcard()
+  const hints = new DownhillHints()
   const scene = new T.Scene()
   const viewBlue = new T.PerspectiveCamera(58, 1, 0.31, 1000)
   const viewOrange = new T.PerspectiveCamera(58, 1, 0.31, 1000)
@@ -359,6 +361,7 @@ export function meadow(
   function tick(dt: number, input: DualInput) {
     frameDt = dt
     model.tick(dt, input)
+    hints.tick(model)
     trailA.push(model.chuan)
     trailB.push(model.xiao)
   }
@@ -366,6 +369,7 @@ export function meadow(
   function restart() {
     fit = pairFraming()
     photos.reset()
+    hints.reset()
     model.restart()
     trailA.reset()
     trailB.reset()
@@ -548,7 +552,7 @@ export function meadow(
       return model.finished
     },
     get banner() {
-      return model.run.time < model.bannerUntil ? model.banner : model.invitation
+      return hints.text
     },
     get litCount() {
       return model.litCount

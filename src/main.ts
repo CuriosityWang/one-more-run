@@ -550,15 +550,15 @@ function drawField() {
   message('hint', '')
   message('callout', '')
   grip.hidden = flurry.hidden = tuck.hidden = true
+  const identity = replay && (letterPreview || t < 2.3)
   const banner = winter
     ? active.model.banner
-    : replay && (letterPreview || t < 2.3)
+    : identity
       ? replay.tape.orange
         ? '你穿蓝衣 36 号，接住回信'
         : '你穿橙衣 35 号，跟上朋友'
-      : active.model.rescued
-        ? ''
-        : active.banner
+      : active.banner
+  valleyBanner.classList.toggle('lesson', !winter && !identity)
   if (valleyBanner.textContent !== banner) valleyBanner.textContent = banner
   valleyBanner.style.opacity = banner ? '1' : '0'
   if (done && coopFinish.hidden) {
@@ -602,8 +602,6 @@ function drawField() {
     if (f.state === 'snowball') return '左右摇，撞开雪球'
     if (f.state === 'snowman') return '俯身冲出来！'
     if (mate.state === 'snowball') return '侧撞救他，背后推他！'
-    if (t - f.hitAt < 1.4 && f.thrownAt < f.hitAt)
-      return touch ? '扔雪球还手！' : f === active.model.player ? '按 Q 还手！' : '按 / 还手！'
     return ''
   }
   message(

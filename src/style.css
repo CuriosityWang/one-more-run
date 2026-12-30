@@ -1974,6 +1974,70 @@ h2 {
   font-size: clamp(15px, 1.6vw, 28px);
   transition: opacity 0.35s;
 }
+/* Let the mountain and the next gate stay clear. Leave the old framing
+   for dialogue, cable directions and the identity on an incoming trail. */
+#valley-banner.lesson {
+  top: auto;
+  bottom: max(5%, env(safe-area-inset-bottom));
+  font-size: clamp(12px, 1.2vw, 21px);
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  padding: 0.36em 1.85em;
+  color: var(--cream);
+  background: linear-gradient(90deg, transparent, #102d45b8 15%, #102d45c7 50%, #102d45b8 85%, transparent);
+  text-shadow: 0 1px 3px #112b46;
+  transition: opacity 0.18s;
+}
+#valley-banner.lesson:empty {
+  transition: none;
+}
+#app[data-touch] #valley-banner.lesson {
+  bottom: calc(max(4%, env(safe-area-inset-bottom)) + 72px);
+}
+@media (min-width: 540px) and (orientation: landscape) {
+  #app[data-touch] #coop-hud.merged #valley-banner.lesson {
+    bottom: calc(max(4%, env(safe-area-inset-bottom)) + 14px);
+  }
+}
+/* Reserve the same space throughout the descent, including between lessons.
+   Both skiers share the centre line. Rescue instructions stay in each half. */
+#app[data-touch]:not([data-winter]) #coop-hud:not(.merged) .field-pad {
+  bottom: max(4%, calc(env(safe-area-inset-bottom) + 38px));
+}
+#app[data-touch] #coop-hud:not(.merged) #valley-banner.lesson {
+  bottom: calc(env(safe-area-inset-bottom) + 5px);
+  padding-block: 0.16em;
+}
+#app[data-touch]:not([data-winter]) #coop-hud:not(.merged) .pane-hint {
+  bottom: calc(env(safe-area-inset-bottom) + 5px);
+  font-size: clamp(12px, 1vw, 15px);
+  line-height: 1.45;
+  max-width: 48%;
+  padding: 0.25em 0.65em;
+  white-space: nowrap;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #app[data-touch]:not([data-winter]) #coop-hud:not(.merged) .field-pad {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 0 max(1.5vw, env(safe-area-inset-left), env(safe-area-inset-right));
+    bottom: max(4%, env(safe-area-inset-bottom));
+  }
+  #app[data-touch]:not([data-winter]) #coop-hud:not(.merged) .field-pad.blue {
+    align-items: flex-start;
+  }
+  #app:not([data-winter]) #coop-hud:not(.merged) .field-throw {
+    margin-inline: 3px;
+    width: 44px;
+    height: 44px;
+  }
+  #app:not([data-winter]) #coop-hud:not(.merged) .field-tuck {
+    width: 50px;
+    height: 50px;
+    font-size: 14px;
+  }
+}
 #set-off {
   position: absolute;
   pointer-events: auto;
