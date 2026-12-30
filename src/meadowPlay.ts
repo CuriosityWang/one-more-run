@@ -1038,7 +1038,13 @@ export class MeadowPlay {
       const gold = pad ? 5.5 : gate || f.boost > 0 ? 4.8 : 0
       const impulse = t < f.impulseUntil ? f.impulse : 0
       const burst = t - d.burstAt <= 1.8 ? 7.2 : 0
-      const ridge = smooth(f.s, 8, 64) * (1 - smooth(f.s, 92, 161))
+      // Carry the steep start across the cloud gap. Give the last pair
+      // of pitches a second surge, then let the skis run out to the fire.
+      const ridge = smooth(f.s, 8, 60) * (1 - smooth(f.s, 98, 218))
+      const valley = smooth(f.s, 504, 565) * (1 - smooth(f.s, 1130, 1220))
+      const plunge =
+        smooth(f.s, 1374, 1520) * (1 - 0.5 * smooth(f.s, 1600, 1900)) * (1 - smooth(f.s, 1922, 2020))
+      const runout = smooth(f.s, 1998, 2080)
       const approach = Math.max(
         smooth(f.s, 392, 420) * (1 - smooth(f.s, 432, 479)),
         smooth(f.s, 1213, 1243) * (1 - smooth(f.s, 1252, 1302))
@@ -1047,7 +1053,9 @@ export class MeadowPlay {
         t - f.stompAt < 2
           ? f.stompPower * (1 - smooth(t - f.stompAt, 0, 2))
           : 2.1 * smooth(a.stomp, 0.31, 1.21)
-      const base = 19.9 + 5.5 * a.tuck + paired + 1.7 * f.ice + stomp + ridge * (6.2 - 3.2 * a.tuck)
+      const base =
+        19.9 + (5.5 - 5.2 * runout) * a.tuck + paired + 1.7 * f.ice + stomp +
+        ridge * (11.8 - 1.5 * a.tuck) - 3.6 * valley + plunge * mix(1.65, 6, a.tuck)
       // Keep the slower skier in control: the tow adds speed, never position.
       const letThrough = mate.towing || mate.wrapped ? 3.5 * smooth(-behind, 12, 34) : 0
       // A recording cannot slow down for the guest. Leave the first

@@ -206,13 +206,15 @@ export function lakeIceAt(s: number, offset: number) {
   return along * across
 }
 
-// Spread the remaining vertical budget over the ordinary slopes. The
-// first steep pitch gives back its extra descent on the level lake.
+// Keep the lake, rail crossing and all five take-offs on their original
+// local grades. The extra relief is lost on the pitches between them.
 const faceDrop = starlightCliffs.reduce((sum, c) => sum + c.drop + 3.2, 0)
 const snowLength = starlightCliffs.reduce((sum, c) => sum - c.span, finishLine)
 const grade = (445 - faceDrop - 0.16 * 92 - 12.8 + 27.5) / snowLength
 export function baseHeight(s: number) {
   let y = 480 - grade * s - 0.16 * clamp(s, 0, 92) - 12.8 * smooth(s, 18, 54) + 27.5 * smooth(s, 504, 828)
+  y += 18 * (1 - smooth(s, 0, 84)) + 19 * (1 - smooth(s, 174, 252)) + 23 * (1 - smooth(s, 317, 410))
+  y += 28 * (1 - smooth(s, 1374, 1518)) + 32 * (1 - smooth(s, 1536, 1748))
   for (const c of starlightCliffs) {
     const d = s - c.s
     if (d < -18) break

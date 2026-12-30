@@ -1,8 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Matrix4, Scene, Vector3 } from 'three'
+import { Matrix4, Raycaster, Scene, Vector3 } from 'three'
 import { MeadowPlay } from '../src/meadowPlay.ts'
-import { baseHeight, finishLine, skyHeight, skyways, towerS, trackCenter } from '../src/starlightCourse.ts'
+import { alpineRange } from '../src/alpineRange.ts'
+import {
+  baseHeight,
+  courseLength,
+  finishLine,
+  railExit,
+  railPose,
+  skyHeight,
+  skyways,
+  towerS,
+  trackCenter,
+  trackHalf,
+  trainCrossing
+} from '../src/starlightCourse.ts'
 import { snowyOwls, owlPass } from '../src/snowyOwls.ts'
 import { festivalLanterns } from '../src/lanterns.ts'
 
@@ -15,6 +28,39 @@ function onSlope(s, gap) {
   m.place(m.xiao, s, gap)
   return m
 }
+
+test('雪峰留出雪道和上层灯环，列车越过峡谷进入隧道前不穿山', () => {
+  const range = alpineRange({ value: 0 })
+  const points = range.geometry.getAttribute('position')
+  for (let i = 0; i < points.count; i++) {
+    const s = -points.getZ(i)
+    if (s < 0 || s > courseLength) continue
+    assert.ok(Math.abs(points.getX(i) - trackCenter(s)) > trackHalf(s) + 5, `雪道 ${s} m`)
+  }
+  const exit = railPose(railExit)
+  for (const dz of [-2, 0, 2]) {
+    const from = new Vector3(trainCrossing.x, exit.y + 3.5, -exit.s + dz)
+    const deck = new Raycaster(from, new Vector3(-1, 0, 0), 0, from.x - exit.x)
+    assert.equal(deck.intersectObject(range).length, 0)
+  }
+})
+
+test('竖屏跟拍两侧有近壁，灯廊正前方能看到远峰和峰顶上方的极光', () => {
+  const range = alpineRange({ value: 1 })
+  for (const s of [8, 710, 1150, 1450, 1597, 1660, 1710, 1790]) {
+    const eye = new Vector3(trackCenter(s), baseHeight(s) + 6, -s + 9)
+    const hit = (x, y) => {
+      const ray = new Raycaster(eye, new Vector3(x, y, -1).normalize())
+      return ray.intersectObject(range)[0]?.distance
+    }
+    // At 722 × 881 with a 64° lens these rays fall inside both screen edges.
+    assert.ok(hit(-0.4, -0.045) < 500 && hit(0.4, -0.045) < 500, `两侧山壁 ${s} m`)
+    if (s >= 1597) {
+      assert.ok(hit(0, 0.013) > 900, `远峰 ${s} m`)
+      assert.equal(hit(0, 0.16), undefined, `极光 ${s} m`)
+    }
+  }
+})
 
 test('钟响后两只雪鸮先后起飞，越过雪顶再俯冲，滑翔后从两侧飞离', () => {
   const m = onSlope(814, 2)

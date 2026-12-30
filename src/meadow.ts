@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, mix, smooth } from './course'
+import { clamp, damp, mix, smooth } from './course'
 import { enamel, vignette } from './paint'
 import { skier } from './skier'
 import { shadowDisk, disposeViews } from './fieldView'
@@ -24,6 +24,9 @@ import {
 
 type Rider = ReturnType<typeof skier>
 type Pose = MeadowPlay['chuan']
+
+// Ease the downhill view and the wind streaks out together on the way to the fire.
+const downhillWeight = (s: number) => 1 - smooth(s, 1700, 2070)
 
 export interface PartnerBeacon {
   visible: boolean
@@ -180,14 +183,19 @@ export function meadow(
     const spread = Math.abs(partner.offset - me.offset)
     const room = model.fullView ? Math.max(0, -along) + spread * 0.27 : spread * 0.48 + narrow * 3
     const rescue = me.state === 'rescue'
-    const dist = 6.3 + narrow * 1.5 + 1.9 * skyway + duet * room + (rescue ? 6 : 0)
+    // Start above the skis so the rider can read the fall line. Settle
+    // back to shoulder height as the snow flattens into the fire plaza.
+    const descent = downhillWeight(me.s)
+    const speed = low ? 0 : smooth(r.speed, 22, 37) * descent
+    const dist = 6.3 + narrow * 1.5 + 1.9 * skyway + duet * room + (rescue ? 6 : 0) + 0.45 * descent
     const leadX = trackSlopeX(me.s) * 2.2
     cam.aspect = aspect
     const middle = duet * (model.fullView ? 0.48 : 0.34 * smooth(aspect, 0.33, 0.85))
     const dx = (partner.x - me.x) * middle
-    const base = me.y + 3.18 + skyway * 2.6 + Math.max(0, dist - 8) * 0.14
+    const base = me.y + 3.18 + 3.05 * descent + 0.45 * speed + skyway * 2.6 + Math.max(0, dist - 8) * 0.14
     cam.position.set(me.x - leadX * 0.63 + dx, base, me.z + dist)
-    look.set(me.x * 0.55 + aheadX * 0.45, me.y * 0.5 + aheadY * 0.5 + 1.15, me.z - 15)
+    const aimY = me.y + (aheadY - me.y) * (0.5 - 0.16 * descent) + 1.15 - 1.7 * descent
+    look.set(me.x * 0.55 + aheadX * 0.45, aimY, me.z - 15)
     cam.position.y = Math.max(cam.position.y, groundY(-cam.position.z, cam.position.x) + 1.4)
     look.x += dx
     look.y += skyway * 2.2
@@ -210,19 +218,19 @@ export function meadow(
     const weight = Math.max(cliffWeight(me), shared * cliffWeight(partner))
     if (weight > 0) {
       const f = me.cliff ? me : partner
-      const phase = f.cliff ? smooth(f.s, f.cliff.s, f.cliff.s + f.cliff.span) : 0
+      const phase = f.cliff ? smooth(f.pose.airTime, 0, f.pose.airDuration) : 0
       const arc = Math.sin(Math.PI * phase)
       const focusX = me.x + dx
       const focusY = mix(me.y, partner.y, 0.5 * shared)
       const front = mix(me.s, partner.s, 0.5 * shared)
       const back = 6.3 + 1.5 * narrow + 4.2 + Math.abs(along) * shared * 0.48
       const cross = (f.cliff?.kind === 'rail' ? 2.7 : f.cliff?.kind === 'cable' ? 1.9 : -1.2) * arc
-      const eye = mix(me.y, Math.max(me.y, partner.y), shared) + 3.18 + 2.4 + arc * 1.4
+      const eye = mix(me.y, Math.max(me.y, partner.y), shared) + 5.58 + descent * 1.25 + arc * 1.65
       cam.position.lerp(proj.set(focusX - leadX * 0.61 + cross, eye, -front + back), weight)
-      look.lerp(proj.set(focusX + leadX * 0.5, focusY + 0.7 - 4.5 * arc, -front - 7 + 5.8 * arc), weight)
+      look.lerp(proj.set(focusX + leadX * 0.5, focusY + 0.7 - 0.7 * descent - 4.5 * arc, -front - 7 + 5.8 * arc), weight)
     }
     if (aspect < 0.65 && !model.fullView) look.x = me.x + leadX * 0.68
-    const jolt = 1 - smooth(run.time - me.stompAt, 0, 0.26)
+    const jolt = descent * (1 - smooth(run.time - me.stompAt, 0, 0.26))
     if (!low) cam.position.y -= jolt * (0.36 + 0.085 * Math.sin(57 * run.time))
     cam.lookAt(look)
     // Ease back along the lens axis, including through the landing blend.
@@ -233,7 +241,10 @@ export function meadow(
     }
     if (!low) cam.rotateZ(-0.042 * r.lean)
     const burst = 1 - smooth(run.time - model.director.burstAt, 0.72, 1.8)
-    cam.fov = 60 + 8 * narrow + (low ? 2 : 5.5 * r.tuck + 2.5 * r.stomp + 5 * burst + 6.5 * weight)
+    // A stomp changes speed in one physics step. Let the lens catch up over a few frames.
+    const wide = 5.5 * r.tuck * descent + 3.4 * speed + 2.5 * r.stomp * descent + 5 * burst + 5 * weight
+    const lens = 60 + 8 * narrow
+    cam.fov = low ? lens + 2 : damp(cam.fov, lens + wide, 10, frameDt)
     if (model.fullView) {
       const weight = 1 - smooth(Math.abs(along), 14, 22)
       if (!me.wrapped && !partner.wrapped) fit(cam, a, b, frameDt, weight)
@@ -250,10 +261,11 @@ export function meadow(
 
   function wind(post: ReturnType<typeof vignette>, rider: Pose) {
     const air = cliffWeight(rider)
-    post.u.speed.value = lowMotion
-      ? 0
-      : Math.max(rider.pose.tuck * 0.38 + (rider.boost > 0 ? 0.32 : 0), air * 0.48, rider.pose.stomp * 0.42)
-    post.u.rush.value = lowMotion ? 0 : Math.max(air * 0.79, rider.pose.stomp * 0.44)
+    const strength = lowMotion ? 0 : downhillWeight(rider.s)
+    const pace = smooth(rider.pose.speed, 21, 37)
+    post.u.speed.value =
+      strength * Math.max(0.82 * pace, rider.boost > 0 ? 0.52 : 0, air * 0.48, rider.pose.stomp * 0.42)
+    post.u.rush.value = strength * Math.max(0.65 * pace, air * 0.79, rider.pose.stomp * 0.44)
     post.u.gliding.value = 3
     post.u.flow.value.set(0.5, 0.52)
     post.u.travel.value = rider.s

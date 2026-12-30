@@ -221,7 +221,7 @@ function post(p: Paint, y: number, size: number, lit: boolean) {
   p.oval([0, upper + 0.397 * size, 0], [0.088 * size, 0.133 * size, 0.088 * size], gold, undefined, 7)
 }
 function lampFixture(kind: LampKind) {
-  const height = kind === 'crystal' ? 2.1 : kind === 'aurora' ? 4.45 : kind === 'plaza' ? 4.62 : 3.11
+  const height = kind === 'crystal' ? 2.1 : kind === 'aurora' ? 0.74 : kind === 'plaza' ? 4.62 : 3.11
   const make = (lit: boolean) => {
     const p = new Paint()
     if (kind === 'crystal') {
@@ -231,8 +231,10 @@ function lampFixture(kind: LampKind) {
         lit ? 0x9ef4ff : 0x5c84a8
       )
     } else if (kind === 'aurora') {
-      p.pole([0, 0, 0], [0, 4.1, 0], 0.12, wood, 0.08, 7)
-      p.add(new T.OctahedronGeometry(0.54, 0).translate(0, height, 0), lit ? 0x7bffd6 : dimCap)
+      // The ribbon passes across the piste. Keep its markers below the skiers' hands.
+      p.pole([0, -0.2, 0], [0, 0.48, 0], 0.23, wood, 0.15, 7)
+      p.pole([0, 0.34, 0], [0, 0.45, 0], 0.23, gold, 0.24, 7)
+      p.add(new T.OctahedronGeometry(0.41, 0).translate(0, height, 0), lit ? 0x7bffd6 : dimCap)
     } else post(p, height, kind === 'plaza' ? 1 : 0.78, lit)
     return p.geometry()
   }

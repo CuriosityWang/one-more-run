@@ -5,6 +5,7 @@ import { starlightSet } from './starlightSet'
 import { campfire } from './campfire'
 import { paperLights } from './lanterns'
 import { cliffViews } from './cliffViews'
+import { alpineRange } from './alpineRange'
 import { canyonRail } from './canyonRail'
 import type { MeadowPlay } from './meadowPlay'
 import {
@@ -649,11 +650,19 @@ export function buildStarlightWorld(scene: T.Scene, mat: T.Material, treeAtlas: 
   const fire = campfire(scene)
   const tickFloor = buildSlopeFloor(scene, fire.light)
   const skyDome = buildSkyDome(scene)
+  scene.add(alpineRange(skyDome.material.uniforms.night))
   const tickDeer = buildDeerHerd(scene, mat)
   const tickTrain = canyonRail(scene, mat)
   const tickSet = starlightSet(scene, mat)
   const vistas = cliffViews(scene, mat)
   const { lampCoords: overheadLamps, pendants } = buildLanternCorridor(scene, mat)
+  for (const tree of layout.trees) {
+    const s = -tree.z
+    const high = 1 - smooth(s, iceCave.start, aurora.end + 65)
+    const side = Math.sign(tree.x - trackCenter(s))
+    const clearing = smooth(side * Math.sin(s * 0.044) + 0.4 * Math.cos(s * 0.13), -0.55, 0.85)
+    tree.size *= 1 - high * (0.19 + clearing * 0.58)
+  }
   const grove = buildForest(scene, layout.trees, treeAtlas)
   grove.upload()
 

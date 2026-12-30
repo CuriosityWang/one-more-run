@@ -36,8 +36,8 @@ function place(m, s, speed, offset = 2) {
 }
 
 test('起点、落差、助滑坡和五处着陆通道由同一套地形决定', () => {
-  assert.equal(baseHeight(0), 480)
-  assert.ok(Math.abs(baseHeight(0) - baseHeight(2100) - 445) < 0.01)
+  assert.equal(baseHeight(0), 600)
+  assert.ok(Math.abs(baseHeight(0) - baseHeight(2100) - 565) < 0.01)
   assert.ok(baseHeight(35) - baseHeight(36) > 0.81)
   assert.deepEqual(
     starlightCliffs.map((c) => [c.s, c.drop, c.span]),
@@ -54,6 +54,28 @@ test('起点、落差、助滑坡和五处着陆通道由同一套地形决定',
   assert.equal(lamps.length, 52)
   assert.ok(lamps.every((lamp) => !inFlightLane(lamp.s)))
   assert.ok(buildSceneryLayout().trees.every((tree) => !inFlightLane(-tree.z)))
+})
+
+test('雪巅和极光灯廊都有陡降，俯身穿过灯廊后在山脚逐步减速', () => {
+  assert.ok(baseHeight(8) - baseHeight(84) > 50)
+  assert.ok(baseHeight(1374) - baseHeight(1748) > 110)
+  const tuck = { steer: 0, tuck: true }
+  for (const hz of rates) {
+    const m = new MeadowPlay(() => {})
+    const at = (s) => {
+      while (m.progressS < s && m.run.time < 100) m.tick(1 / hz, { blue: tuck, orange: tuck })
+      assert.ok(m.progressS >= s)
+      return m.chuan.pose.speed
+    }
+    const first = at(90)
+    const lake = at(620)
+    const lights = at(1600)
+    const cave = at(1900)
+    const carpet = at(2040)
+    const fire = at(2095)
+    assert.ok(first > 35 && lights > 31 && lights > lake + 6)
+    assert.ok(lights > cave && cave > carpet && carpet > fire && fire < 23)
+  }
 })
 
 test('五连崖六档帧率，慢滑、俯身、提前松手都只有一段世界坐标抛物线，安全飞过索道和烟囱', () => {
