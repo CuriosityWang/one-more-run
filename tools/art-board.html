@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一起滑雪 · 画面复查</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:auto;max-width:2000px;background:#111e2a;color:#f0f4f6;font:15px/1.5 system-ui,sans-serif;padding:clamp(12px,2vw,40px)}
+  h1 {margin:0;font-size:22px;letter-spacing:.05em}
+  header,nav,footer {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header {justify-content:space-between}
+  nav {margin:1rem auto;border-block:1px solid #344c5e;padding:14px 0}
+  button,select {font:inherit;background:#203749;border:1px solid #4b6577;border-radius:8px;color:inherit;padding:.55em .85em;cursor:pointer}
+  button:disabled {opacity:.36;cursor:default}
+  button:hover:not(:disabled), select:focus-visible, button:focus-visible {color:#ffd38c;border-color:currentColor}
+  button[aria-pressed=true] {background:#ffd38c;color:#142336;border-color:#ffd38c}
+  main {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(490px,100%),1fr));gap:18px}
+  figure {margin:0;min-width:0}
+  figcaption {font-size:15px;margin:0 0 9px;display:flex;justify-content:space-between;gap:12px}
+  figure:last-child strong {color:#ffcf85}
+  img {width:100%;height:auto;max-height:68vh;object-fit:contain;border-radius:5px;display:block}
+  output {margin-left:auto;font-variant-numeric:tabular-nums}
+  span,footer {color:#adc1d0;font-size:14px}
+  footer {justify-content:space-between;margin:1.25rem 0}
+  aside {display:flex;flex-wrap:wrap;gap:7px}
+  aside button {font-size:14px}
+  [hidden] {display:none}
+</style>
+<header><h1>一起滑雪　画面复查</h1><span id="revision"></span></header>
+<nav>
+  <select id="frame" aria-label="检查画面"></select>
+  <button id="prev">← 上一帧</button><button id="next">下一帧 →</button>
+  <output></output>
+</nav>
+<main>
+  <figure><figcaption><strong></strong><span></span></figcaption><a target="_blank"><img alt="修改前"></a></figure>
+  <figure><figcaption><strong></strong><span></span></figcaption><a target="_blank"><img alt="本轮"></a></figure>
+</main>
+<footer><span id="pose"></span><span>左右键换帧，点图查看原图。可复制当前地址定位这一帧。</span></footer>
+<aside aria-label="重点复查位置"></aside>
+<script>
+  const data = /*FRAMES*/
+  const entries=Object.keys(data.frames)
+  const frame=document.querySelector('#frame')
+  const prev=document.querySelector('#prev')
+  const next=document.querySelector('#next')
+  const [left,right]=document.querySelectorAll('figure')
+  const routes={morning:'等日出',fast:'提前出发',pass:'直行越站',phone:'竖屏',split:'双人分屏'}
+  const steps={dawn:'山脚',trail:'雪道',lift:'缆车',down:'下坡'}
+  const topics=[
+    ['fast-trail-362','主峰与近山'],['morning-trail-50','远处白块'],['fast-trail-490','回转轮'],
+    ['split-trail-505','指引与站牌'],['morning-trail-505','木屋窗台'],['pass-trail-570','越站转场'],
+    ['morning-trail-85','林间谷口'],['fast-lift-11.4','上山光线'],['pass-trail-984','山脚衔接'],
+    ['pass-trail-820','远雾显影'],['pass-trail-740','鞍部与次峰']
+  ]
+  document.querySelector('#revision').textContent=data.round+' · '+data.revision
+  left.hidden=!data.previous
+  for(const id of entries){
+    const [route,scene,mark]=id.split('-')
+    frame.add(new Option(routes[route]+' · '+steps[scene]+' '+mark+(['trail','down'].includes(scene)?' 米':' 秒'), id))
+  }
+  for(const [id,label] of topics){
+    if(!data.frames[id])continue
+    const btn=document.createElement('button')
+    btn.textContent=label
+    btn.value=id
+    btn.onclick=()=>location.hash=id
+    document.querySelector('aside').append(btn)
+  }
+  function photo(figure,path,label,f){
+    figure.querySelector('a').href=path
+    figure.querySelector('img').src=path
+    figure.querySelector('strong').textContent=label
+    figure.querySelector('span').textContent=f.text
+  }
+  function render(){
+    const id=location.hash.slice(1)
+    const i=entries.indexOf(id)
+    if (i<0) {location.replace('#'+(data.frames['fast-trail-362']?'fast-trail-362':entries[0]));return}
+    const f=data.frames[id]
+    frame.value=id
+    prev.disabled=i===0
+    next.disabled=i===entries.length-1
+    document.querySelector('output').textContent=(i+1)+' / '+entries.length
+    if(data.previous)photo(left,'../'+data.previous+'/'+id+'.jpg','对照 · '+data.previous, data.base[id])
+    photo(right,id+'.jpg','本轮 · '+data.round,f)
+    const c=f.configuration
+    document.querySelector('#pose').textContent=id+'　'+c.w+' × '+c.h+'　种子 '+c.seed+'　滑行 '+f.time+' 秒'
+    for(const b of document.querySelectorAll('aside button'))b.setAttribute('aria-pressed',String(b.value===id))
+  }
+  frame.onchange=()=>location.hash=frame.value
+  prev.onclick=()=>location.hash=entries[frame.selectedIndex-1]
+  next.onclick=()=>location.hash=entries[frame.selectedIndex+1]
+  window.onkeydown=e=>{
+    if(e.target===frame)return
+    if(e.key==='ArrowLeft')prev.click()
+    if(e.key==='ArrowRight')next.click()
+  }
+  window.onhashchange=render
+  render()
+</script>
+</html>

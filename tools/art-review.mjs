@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+// Capture the actual game from its cover using just input, a fixed landscape
+// seed and a controlled frame clock. Never place the camera or the skiers.
+const [round = new Date().toISOString().replace(/[^0-9]/g, ''), previous, ...only] = process.argv.slice(2)
+const root = 'preview/art-review'
+const routes = {
+  morning: { w: 1280, h: 720, wait: 16, seed: 1989 },
+  fast: { w: 1440, h: 810, wait: 1, seed: 35, fast: true },
+  phone: { w: 390, h: 844, wait: 36, seed: 1234, touch: true },
+  split: { w: 844, h: 390, wait: 0.6, seed: 36, split: true, touch: true, low: true },
+  pass: { w: 980, h: 640, wait: 1, seed: 35, pass: true }
+}
+if (previous) assert.match(previous, /^[a-zA-Z0-9_-]+$/)
+assert.match(round, /^[a-zA-Z0-9_-]+$/)
+const names = only.length ? only : Object.keys(routes)
+for (const key of names) assert(Object.hasOwn(routes, key), '未知路线 ' + key)
+const dir = join(root, round)
+const compare = previous && previous !== '-'
+const baseline = compare ? JSON.parse(await readFile(join(root, previous, 'frames.json'), 'utf8')) : {}
+const frames = {}
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+const revision =
+  git('rev-parse', '--short', 'HEAD') +
+  (git('status', '--porcelain', '--', 'src', 'index.html') ? ' + 本地改动' : '')
+await mkdir(root, { recursive: true })
+await mkdir(dir)
+
+const server = await createServer({
+  configFile: false,
+  server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+  plugins: [
+    {
+      name: 'art-review',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/src/main.ts')) return
+        const seed = 'landscapeSeed = Math.floor(Math.random() * 0x100000000)'
+        assert(code.includes(seed), '请核对雪原种子的入口')
+        return (
+          code.replace(seed, 'landscapeSeed = window.reviewSeed') +
+          '\nwindow.reviewState = () => ({field,transition,buffering,paused})\n'
+        )
+      }
+    }
+  ]
+})
+await server.listen()
+let browser
+try {
+  browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] })
+  for (const key of names) {
+    await capture(key, routes[key])
+    console.log(key, '已累计采集', Object.keys(frames).length, '帧')
+  }
+  await writeFile(join(dir, 'frames.json'), JSON.stringify(frames, null, 2) + '\n')
+  const board = await readFile(new URL('./art-board.html', import.meta.url), 'utf8')
+  const data = JSON.stringify({
+    revision,
+    round,
+    previous: compare ? previous : null,
+    frames,
+    base: baseline
+  })
+  await writeFile(
+    join(dir, 'index.html'),
+    board.replace('/*FRAMES*/', () => data.replaceAll('<', '\\u003c'))
+  )
+  console.log(join(dir, 'index.html'))
+} finally {
+  await browser?.close()
+  await server.close()
+}
+
+async function capture(key, { w, h, wait, seed, fast, split, touch, pass, low }) {
+  const page = await browser.newPage({
+    viewport: { width: w, height: h },
+    isMobile: !!touch,
+    hasTouch: !!touch,
+    reducedMotion: low ? 'reduce' : 'no-preference'
+  })
+  const issues = []
+  page.on('pageerror', (e) => issues.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' || (m.type() === 'warning' && m.text().includes('WebGL'))) issues.push(m.text())
+  })
+  await page.addInitScript((seed) => {
+    window.reviewSeed = seed
+    let time = 0,
+      queue = []
+    const start = new WeakMap()
+    window.requestAnimationFrame = (fn) => queue.push(fn)
+    window.advance = (count = 1) => {
+      for (let i = 0; i < count; i++) {
+        const current = queue
+        queue = []
+        time += 50
+        for (const f of current) f(time)
+        // CSS fades must follow the same clock even on slow GPUs.
+        for (const a of document.getAnimations()) {
+          if (!start.has(a)) {
+            start.set(a, time)
+            a.pause()
+          }
+          a.currentTime = time - start.get(a)
+        }
+      }
+    }
+  }, seed)
+  await page.goto(server.resolvedUrls.local[0])
+  await page.waitForSelector('#app.loaded')
+  await page.evaluate(() => advance(2))
+  await page.waitForTimeout(500)
+  await page.click('#starlight')
+  await page.click(split ? '#split-select' : '#solo-select')
+  await page.waitForFunction(() => !reviewState().buffering, null, { polling: 40 })
+
+  async function seek(phase, at, save = true) {
+    const id = key + '-' + phase + '-' + at
+    const state = await page.evaluate(
+      ({ phase, at }) => {
+        for (let j = 0; j < 2600; j++) {
+          const { field, transition, paused } = reviewState()
+          if (paused) throw Error('意外暂停')
+          if (field && !transition) {
+            const m = field.model
+            const scene =
+              field.kind === 'starlight' ? 'down' : m.atFoot ? 'dawn' : m.riding ? 'lift' : 'trail'
+            const value = scene === 'dawn' ? m.waited : scene === 'lift' ? m.liftTime : m.progressS
+            if (phase === scene && value + 0.00001 >= at)
+              return {
+                scene,
+                value: +value.toFixed(2),
+                time: +field.run.time.toFixed(2),
+                text: document.getElementById('valley-banner').textContent
+              }
+          }
+          advance()
+        }
+        throw Error('未抵达 ' + phase + ' ' + at)
+      },
+      { phase, at }
+    )
+    if (!save) return
+    const configuration = routes[key]
+    if (compare) {
+      assert(baseline[id], '对照轮缺少 ' + id + '，请用相同的取景清单重采')
+      assert.deepEqual(baseline[id].configuration, configuration, id + ' 对照机位不同')
+    }
+    const tolerance = phase === 'dawn' || phase === 'lift' ? 0.051 : 2.1
+    assert(state.value - at < tolerance, id + ' 错过了检查点')
+    if (compare) assert(Math.abs(state.value - baseline[id].value) < tolerance, id + ' 两次画面未对齐')
+
+    await page.screenshot({ path: join(dir, id + '.jpg'), quality: 94, type: 'jpeg' })
+    frames[id] = { configuration, ...state }
+    assert.deepEqual(issues, [])
+  }
+  for (const t of [0.5, 5, 10, 12.5, 35]) if (t < wait) await seek('dawn', t)
+  await seek('dawn', wait, false)
+  await page.keyboard.press('Space')
+  if (fast) await page.keyboard.down('w')
+  for (const s of [30, 47, 50, 85, 144, 150, 198, 242, 275, 300, 334, 362, 388, 414, 436])
+    await seek('trail', s)
+  if (fast) await page.keyboard.up('w')
+  if (pass) {
+    for (const s of [
+      465, 490, 510, 520, 527, 545, 555, 570, 590, 603, 625, 650, 668, 680, 705, 720, 740, 750, 765, 780, 800,
+      820, 835, 850, 865, 895, 945, 984, 1040, 1080, 1110, 1125, 1160, 1240, 1480, 1690, 1710, 1820, 2040,
+      2170, 2300, 2380, 2460
+    ])
+      await seek('trail', s)
+  } else {
+    await seek('trail', 440, false)
+    const right = split ? 'ArrowRight' : 'd'
+    await page.keyboard.down(right)
+    await page.evaluate(() => advance(18))
+    await page.keyboard.up(right)
+    for (const s of [460, 468, 479, 490, 497, 505]) await seek('trail', s)
+    for (const t of [0.5, 2.6, 5, 7, 8.5, 9.5, 10.6, 11.4, 12.6, 14]) await seek('lift', t)
+    for (const s of [15, 75, 115, 180]) await seek('down', s)
+  }
+  await page.close()
+}

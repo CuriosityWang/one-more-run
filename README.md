@@ -157,6 +157,7 @@ npm run dev
 - `npx vite preview --outDir dist/web` 通过 HTTP 预览在线版。GitHub Pages 和 EdgeOne 都只发布 `dist/web/`。
 - `npm run export:platform` 生成平台用的静态文件和 `dist/one-more-run-platform.zip`。
 - 在 macOS 上运行 `zip -Xqj preview/one-more-run.zip dist/index.html` 更新离线压缩包。
+- [独立美术复查](QA-art-review.md) 记录车站和山体的对照图、210 个取景点及复查步骤。运行 `npm run qa:art` 可生成一轮本地画面。
 - [山脚日出验收](QA-sunrise.md) 记录光线时序、出发和拍照、缆车至篝火的检查结果。
 - [V7.0 产品需求](PRD-v7.0.md) 与 [验收记录](QA-v7.0.md) 说明竞速走线、五幕合作、老友互动和冬夜观景。
 - [V6.2 实施规格与交付记录](PRD-v6.2.md) 记录五座断崖、冬夜冰瀑和新旧雪迹的复测结果。
@@ -178,7 +179,7 @@ npm run dev
 | [starlightTape.ts](src/starlightTape.ts) | 下坡的 10 Hz 雪迹、角色换位与跨时空合拍 |
 | [sunrise.ts](src/sunrise.ts) | 同一座主峰从破晓、日照金山到蓝天雪山的光线变化，山脚与缆车的两种视角 |
 | [zenCourse.ts](src/zenCourse.ts)、[zenMode.ts](src/zenMode.ts)、[zenScenery.ts](src/zenScenery.ts) | 雪原地形、陪滑、缆车入站与冰湖反射 |
-| [liftStation.ts](src/liftStation.ts)、[liftPath.ts](src/liftPath.ts)、[chairlift.ts](src/chairlift.ts) | 山前缆车站、上山轨迹、谷底与山巅取景 |
+| [stationRidge.ts](src/stationRidge.ts)、[liftStation.ts](src/liftStation.ts)、[liftPath.ts](src/liftPath.ts)、[chairlift.ts](src/chairlift.ts) | 山肩和雾层、上下站与回转轮、上山轨迹、谷底与山巅取景 |
 | [snowball.ts](src/snowball.ts) | 雪原与下坡共用的雪球轨迹和命中判定 |
 | [memories.ts](src/memories.ts)、[album.ts](src/album.ts) | 本地照片、雪迹采样与重放、好友邀请文件和链接 |
 | [relay.ts](src/relay.ts)、[relayScene.ts](src/relayScene.ts)、[wake.ts](src/wake.ts) | 双人尾流、交替领滑、飞跃列车与双色风痕 |
