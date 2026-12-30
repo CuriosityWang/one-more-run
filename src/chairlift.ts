@@ -232,7 +232,7 @@ export function chairlift(
       world.light.value = 0.12
       // The reverse shot looks down into the old valley. Turning up
       // the cable brings the original crest back, now above the shoulder.
-      ridge.light(m.morningTime + t, m.daylight, up, low)
+      ridge.light(m.morningTime, m.daylight, up, low)
       ridge.place(cam, 0.029 + 0.108 * (1 - smooth(aspect, 0.46, 1.3)), 0.412, 0.7 + 0.063 * (s / span))
       grove.focus(focus.x, focus.z)
       const u = clamp(0.5 + 0.5 * (t - summitTime), 0, 1)

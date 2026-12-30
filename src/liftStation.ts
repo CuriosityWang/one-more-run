@@ -1,15 +1,28 @@
 import * as T from 'three'
 import { random, smooth } from './course'
-import { Paint, noise, type XYZ } from './paint'
+import {
+  cabinScale,
+  circuit,
+  deck,
+  gondolaAt,
+  liftYaw,
+  shoulder,
+  span,
+  terminalX,
+  terminalZ,
+  wheelRadius,
+  wireHeight
+} from './liftPath'
+import { stationRidge } from './stationRidge'
+import { enamel, Paint, noise, type XYZ } from './paint'
 import { chalet, gondola } from './valley'
-import { sectionLength, stationMetres, type ZenPlay } from './zenCourse'
+import type { ZenPlay } from './zenCourse'
 
 const red = 0xd6341c,
   cream = 0xfff9d8,
   steel = 0x34465b
 
-// Broken ridgelines, one shaded and one sunlit face per spur. The summit
-// seen above the flags uses the same silhouette as the one beside the lift.
+// Remote spurs behind the chair, outside the skiable valley.
 export function peak(painting: T.Texture) {
   const rng = random(68)
   const g = new T.PlaneGeometry(1, 1, 106, 28)
@@ -96,14 +109,124 @@ function sign() {
   ink.stroke()
   return new T.Mesh(
     new T.PlaneGeometry(10, 2.27),
-    new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas) })
+    new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true })
   )
 }
 
-export function liftStation(scene: T.Scene, mat: T.Material, m: ZenPlay, painting: T.Texture) {
+function liftMachinery(house: T.BufferGeometry, fade: { value: number }) {
+  const line = new T.Group()
+  const rig = new Paint()
+  const contrast = new T.ShaderMaterial({
+    transparent: true,
+    vertexColors: true,
+    uniforms: { fade },
+    vertexShader: `varying vec3 hue; varying float haze;
+      void main(){
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        float shade=dot(normalize(mat3(modelMatrix)*normal),normalize(vec3(-.85,.44,.4)));
+        hue=color*mix(vec3(.64,.73,.88),vec3(1.1,1.,.93),smoothstep(-.5,.4,shade));
+        haze=smoothstep(100.,360.,length(v.xyz))*.39;
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader: `uniform float fade;varying vec3 hue;varying float haze;
+      void main(){gl_FragColor=vec4(mix(hue,vec3(.68,.75,.83),haze),fade);}`
+  })
+  const car = gondola()
+  const cabins = Array.from({ length: 4 }, () => {
+    const cabin = new T.Mesh(car, contrast)
+    cabin.scale.setScalar(cabinScale)
+    return cabin
+  })
+  const wire = (s: number, x: number): XYZ => [x, wireHeight(s), -s]
+  for (const lane of [0, 2 * wheelRadius]) {
+    for (let i = 0; i < span; i += 2) {
+      const width = 0.068 + 0.133 * smooth(i, 0, 62)
+      rig.pole(wire(i, lane), wire(i + 2, lane), width, 0x233544)
+    }
+  }
+  // Thin rims with open spokes keep the skyline visible above the sign.
+  const wheel = new Paint()
+  for (const [height, radius, colour] of [
+    [0, 0.17, steel],
+    [0.24, 0.159, red],
+    [0.38, 0.056, cream]
+  ]) {
+    wheel.add(
+      new T.TorusGeometry(wheelRadius, radius, 7, 40).rotateX(Math.PI / 2).translate(0, height, 0),
+      colour
+    )
+  }
+  wheel.pole([0, -0.42, 0], [0, 0.44, 0], 0.88, red, 0.77, 20)
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5
+    wheel.pole([0, 0.13, 0], [wheelRadius * Math.cos(a), 0.13, wheelRadius * Math.sin(a)], 0.095, steel)
+  }
+  const wheelGeometry = wheel.geometry()
+  const pulleys: T.Mesh[] = []
+
+  for (const u of [0, span]) {
+    const y = wireHeight(u)
+    const base = u ? deck - 0.1 : 9.28
+    rig.pole([wheelRadius, base, -u], [wheelRadius, y, -u], 0.61, steel, 0.44, 12)
+    rig.pole([wheelRadius, base, -u], [wheelRadius, base + 0.54, -u], 1.27, steel, 0.95, 12)
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI * 0.5
+      rig.pole(
+        [wheelRadius + 1.67 * Math.cos(angle), base, -u + 1.67 * Math.sin(angle)],
+        [wheelRadius, y - 0.87, -u],
+        0.16,
+        steel
+      )
+    }
+    const rotor = new T.Mesh(wheelGeometry, contrast)
+    rotor.position.set(wheelRadius, y, -u)
+    pulleys.push(rotor)
+  }
+  const mid = span / 2
+  const h = wireHeight(mid)
+  rig.pole(
+    [wheelRadius, shoulder(wheelRadius, mid) - 2, -mid],
+    [wheelRadius, h + 0.31, -mid],
+    0.66,
+    steel,
+    0.47
+  )
+  rig.box([wheelRadius, h + 0.28, -mid], [11, 0.64, 0.85], red)
+  rig.box([wheelRadius, h + 0.72, -mid], [11.2, 0.26, 0.96], 0xfffaf2)
+  for (const x of [0, 2 * wheelRadius])
+    rig.pole([wheelRadius, h - 2.6, -mid], [x, h + 0.17, -mid], 0.17, steel)
+  const top = new T.Mesh(house, contrast)
+  top.position.set(16.4, deck + 0.41, -span - 8.4)
+  top.rotation.y = 0.21
+  top.scale.setScalar(1.48)
+  const structure = rig.draw(contrast)
+  line.add(structure, top, ...pulleys, ...cabins)
+  for (const component of line.children) component.renderOrder = -8.5
+  function move(time: number) {
+    const travel = time * 7.54
+    for (const rotor of pulleys) rotor.rotation.y = -travel / wheelRadius
+    for (let i = 0; i < cabins.length; i++) {
+      const car = cabins[i]
+      const { x, y, s, yaw } = gondolaAt(16 + travel + (i * circuit) / cabins.length)
+      car.position.set(x, y, -s)
+      car.rotation.y = yaw
+    }
+  }
+  return { line, move }
+}
+
+export function liftStation(
+  scene: T.Scene,
+  mat: T.Material,
+  m: ZenPlay,
+  painting: T.Texture,
+  trees: T.Texture
+) {
   const lodge = new T.Group()
-  const hut = new T.Mesh(chalet(true), mat)
-  hut.position.set(5.6, 0.3, 0)
+  const lodgePaint = enamel()
+  lodgePaint.transparent = true
+  const hut = new T.Mesh(chalet(true), lodgePaint)
+  hut.position.set(5.6, 0.72, 0)
   hut.rotation.y = -0.28
   hut.scale.setScalar(1.46)
   const frame = new Paint()
@@ -118,27 +241,16 @@ export function liftStation(scene: T.Scene, mat: T.Material, m: ZenPlay, paintin
   for (let j = 0; j < 11; j++) frame.oval([-9.2 + j, 8.38, 4.1], [0.145, 0.19, 0.14], 0xffbc41)
   const board = sign()
   board.position.set(-4.4, 7.03, 4.4)
-  const at = (u: number, lane: number): XYZ => [
-    -4.8 + 100 * u + lane,
-    9.34 + 86 * u - 4.5 * Math.sin(u * Math.PI),
-    -198 * u
-  ]
-  const car = gondola()
-  const cabins = [0, 1, 2, 3].map(() => new T.Mesh(car, mat))
-  for (const lane of [-3, 3]) {
-    for (let i = 0; i < 20; i++) frame.pole(at(i / 20, lane), at((i + 1) / 20, lane), 0.095, steel)
-  }
-  const summit = peak(painting)
-  summit.scale.set(194, 127, 149)
-  summit.position.set(107, -19, -221)
-  const top = hut.clone()
-  top.position.set(95, 88, -198)
-  top.scale.setScalar(1.65)
-  frame.box([95, 86, -201], [19, 4, 18], 0x687b91)
-  frame.box([95, 88, -201], [20, 1.1, 18.4], 0xfffaff)
-  for (const x of [92, 98]) frame.pole([x, 86, -198], [x, 95.45, -198], 0.41, steel)
-  lodge.add(top)
-  lodge.add(hut, frame.draw(mat), board, ...cabins, summit)
+  const ridge = stationRidge(painting, trees)
+  const { line, move } = liftMachinery(hut.geometry, lodgePaint.uniforms.visibility)
+  const flank = ridge.group
+  flank.position.set(terminalX, 0, terminalZ)
+  flank.rotation.y = liftYaw
+  flank.add(line)
+  const platform = new T.Group()
+  platform.add(hut, frame.draw(lodgePaint), board)
+  for (const component of platform.children) component.renderOrder = -8.4
+  lodge.add(platform, flank)
   scene.add(lodge)
   const pennant = new Paint()
   pennant.pole([0, -0.36, 0], [0, 3.82, 0], 0.063, steel)
@@ -155,22 +267,16 @@ export function liftStation(scene: T.Scene, mat: T.Material, m: ZenPlay, paintin
       d = gate - m.progressS
     const x = c.center(gate) + c.width(gate) + 1.45
     lodge.position.set(x, c.height(gate) - m.originY, m.origin - gate)
-    // Fade the mountain itself into the existing panorama between stations.
-    summit.material.uniforms.opacity.value =
-      0.94 * smooth(d, stationMetres - sectionLength + 1, 0) * (1 - smooth(d, 303, 472))
-    summit.visible = summit.material.uniforms.opacity.value > 0
-    lodge.visible = summit.visible || (d < 290 && d > -64)
-    if (lodge.visible) {
-      for (let j = 0; j < cabins.length; j++) {
-        const lane = j % 2 ? 3 : -3
-        const progress = ((j < 2 ? 0.12 : 0.62) + time * 0.058) % 1
-        const u = lane < 0 ? progress : 1 - progress
-        const p = at(u, lane)
-        cabins[j].position.set(p[0], p[1] - 3.5, p[2])
-        cabins[j].scale.setScalar(1.25 * smooth(u, 0, 0.05))
-        cabins[j].rotation.y = -0.54
-      }
-    }
+    ridge.fog.value = -0.35 + 1.35 * smooth(d, 492, 281) * smooth(d, -79, -34)
+    ridge.fade.value = smooth(d, 358, 209) * smooth(d, -49, -19)
+    ridge.day.value = m.daylight
+    ridge.gold.value = smooth(m.morningTime, 7, 14) * (1 - m.daylight)
+    // The whole cable line appears only once the hillside can carry it.
+    lodge.visible = ridge.fog.value > -0.35
+    const opacity = smooth(d, 260, 164) * smooth(d, -54, -29)
+    lodgePaint.uniforms.visibility.value = board.material.opacity = opacity
+    line.visible = platform.visible = opacity > 0
+    if (line.visible) move(time)
     flags.visible = d < 230 && d > -50
     if (!flags.visible) return
     for (let j = 0; j < flags.count; j++) {

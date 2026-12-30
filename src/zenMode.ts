@@ -105,7 +105,7 @@ export function zenMode(
   const props = zenScenery(scene, mat, trees, model)
   const dawn = sunrise(props.subjects, painting)
   const drawPelts = snowballs(scene, mat)
-  const station = liftStation(scene, mat, model, painting)
+  const station = liftStation(scene, mat, model, painting, trees)
   const clothes = enamel(true)
   const blue = skier(true, clothes),
     orange = skier(false, clothes)
@@ -251,7 +251,9 @@ export function zenMode(
     world.sky.position.copy(cam.position)
     const approach = smooth(s, 248, 525)
     const size = mix(0.465 + 0.16 * approach, 0.53, opening)
-    const angle = 0.021 + 0.15 * smooth(s, 8, 396) + 0.19 * approach
+    // The piste curls past the shoulder after the turn-off. Carry the
+    // peak out to the right before exposing the next valley.
+    const angle = 0.021 + 0.15 * smooth(s, 8, 396) + 0.19 * approach + 1.67 * smooth(s, 460, 715)
     dawn.place(cam, angle - mid / 1700, mix(0.221 + 0.087 * approach, 0.348, opening), size)
     props.focus(cam, mid, model.origin - s)
   }
@@ -295,8 +297,8 @@ export function zenMode(
     const sun = props.update(low)
     const weight = 1 - smooth(model.progressS, 493, 606)
     const shade = weight * (1 - model.daylight)
-    world.sky.visible = weight < 1
-    dawn.light(model.morningTime, model.daylight, weight, low)
+    world.sky.visible = model.progressS > 380
+    dawn.light(model.morningTime, model.daylight, 1 - smooth(model.progressS, 660, 730), low)
     world.light.value = 0.39 * sun.day + 0.065 * sun.dusk
     const u = post.u
     u.night.value = mix(0.76 * sun.lake + 0.59 * sun.veil, 1 - 0.31 * smooth(model.morningTime, 0, 11), shade)

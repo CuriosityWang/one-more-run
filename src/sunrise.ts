@@ -119,12 +119,16 @@ export function sunrise(scene: T.Object3D, painting: T.Texture) {
       float wisp=vapour(vec2(p.x*4.1-time*.036,p.y*35.+.53*sin(p.x*16.)));
       float band=1.-smoothstep(.018,.125,abs(p.y-.016-.036*sin(6.*p.x)));
       c=mix(c,mix(vec3(.557,.665,.78),vec3(.995,.929,.88),morning),band*smoothstep(.38,.78,wisp)*.68);
-      float land = .05*abs(p.x)+.028*sin(p.x*8.-.6)+.066*vapour(vec2(p.x*11.,2.))-.108;
-      float near = .068*abs(p.x)+.038*sin(p.x*8.+1.9)+.057*vapour(vec2(p.x*24.,8.))-.167;
-      c=mix(c,mix(vec3(.089,.177,.29),vec3(.269,.4,.584),day),1.-smoothstep(land-.002,land+.001,p.y));
-      c=mix(c,mix(vec3(.057,.106,.20),vec3(.174,.313,.436),day),1.-smoothstep(near-.003,near+.001,p.y));
-      c=mix(c,haze,.61*(1.-smoothstep(-.157,-.05,p.y)));
-      gl_FragColor=vec4(c,visible);
+      // Let the painted foothills recede into the same mist as the piste.
+      float cloudBase=p.y+.039*(wisp-.5);
+      float distanceFog=1.-smoothstep(-.139,.062,cloudBase);
+      vec3 valley=mix(vec3(.449,.581,.758),vec3(.905,.926,.974),day);
+      c=mix(c,valley,distanceFog);
+      // Hand off across a strip of open sky at the trailing edge. Opaque
+      // rock stays in front of the next skyline as we pass the lift.
+      float turn=smoothstep(.3,.68,centre);
+      float border=smoothstep(-1.10,-.68,p.x);
+      gl_FragColor=vec4(c,visible*mix(1.,border,turn));
     }`
     })
   )

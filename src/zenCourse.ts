@@ -194,7 +194,11 @@ export class ZenCourse {
     const off = Math.max(0, Math.abs(x) - this.width(s))
     const bank = (smooth(off, 0, 12) * 2.9 + smooth(off, 7, 36) * 3.22) * mix(0.39, 1, smooth(s, 25, 90))
     const abyss = lightAt(s, 1) * smooth(Math.abs(x), 12, 57) * 32
-    return this.height(s) + bank - abyss
+    // Give the lodge a level apron outside the skiable half-width.
+    const at = sector(s) * sectionLength + stationMetres
+    const terrace = x > 0 ? smooth(off, 0, 2) * smooth(off, 24, 14) * smooth(Math.abs(s - at), 21, 7) : 0
+    const height = this.height(s) + bank - abyss
+    return terrace ? mix(height, this.height(at), terrace) : height
   }
   get cacheSize() {
     return this.cache.filter(Boolean).length
@@ -236,7 +240,7 @@ export class ZenPlay {
   atFoot = false
   waited = 0
   get morningTime() {
-    return this.waited + this.run.time
+    return this.waited + this.run.time + Math.max(0, this.liftTime)
   }
   get daylight() {
     return smooth(this.morningTime, 22, 38)
@@ -312,7 +316,7 @@ export class ZenPlay {
     const line = Math.floor(this.invitationPhase)
     if (line >= 0 && line < invitation.length) return invitation[line]
     const ahead = this.station - s
-    if (ahead > 130 || ahead < 3) return ''
+    if (ahead > 130 || ahead < 42) return ''
     return s < sectionLength ? '向右滑进缆车站　→' : '缆车站　→'
   }
   private braking = false

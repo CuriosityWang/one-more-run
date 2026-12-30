@@ -563,9 +563,10 @@ function buildLanternCorridor(scene: T.Scene, mat: T.Material) {
 }
 
 export function buildForest(
-  scene: T.Scene,
+  scene: T.Object3D,
   trees: { x: number; z: number; y: number; size: number }[],
-  atlas: T.Texture
+  atlas: T.Texture,
+  hillside?: { value: number }
 ) {
   // Draw all three atlas variants in one far-to-near pass. An atlas slice
   // belongs to a tree, not to its changing position in the draw order.
@@ -584,19 +585,19 @@ export function buildForest(
   g.setAttribute('slice', frames)
   const mat = new T.ShaderMaterial({
     transparent: true,
-    uniforms: { atlas: { value: atlas }, eye: { value: new T.Vector3() } },
+    uniforms: { atlas: { value: atlas }, eye: { value: new T.Vector3() }, opacity: hillside ?? { value: 1 } },
     vertexShader: `
       attribute vec4 tree;
       attribute vec3 slice;
-      uniform vec3 eye;
+      uniform vec3 eye; uniform float opacity;
       varying vec2 tex;
       varying vec3 v;
       varying float fade;
       ${treeFade}
       void main(){
-        vec3 root = tree.xyz;
+        vec3 root = (modelMatrix*vec4(tree.xyz,1.)).xyz;
         float size = tree.w;
-        fade = treeOpacity(root);
+        fade = ${hillside ? 'opacity' : 'treeOpacity(root)'};
         if (fade <= 0.) {
           gl_Position = vec4(2.,2.,2.,1.);
           return;
@@ -619,13 +620,14 @@ export function buildForest(
       void main(){
         vec4 col = texture2D(atlas, tex);
         if (col.a <= .20 || fade <= 0.) discard;
-        vec3 rgb = haze(col.rgb * vec3(1., .986, 1.07) * (.87 + .17 * tex.y), v);
+        vec3 tint=col.rgb * vec3(1., .986, 1.07) * (.87 + .17 * tex.y);
+        vec3 rgb = ${hillside ? 'mix(tint*vec3(.77,.84,.89),vec3(.64,.739,.82),smoothstep(108.,435.,distance(v,cameraPosition))*.72)' : 'haze(tint,v)'};
         gl_FragColor = vec4(rgb, fade * smoothstep(.20, .52, col.a));
       }`
   })
   const mesh = new T.Mesh(g, mat)
   mesh.frustumCulled = false
-  mesh.renderOrder = -8 // above the sky, behind snow and lights
+  mesh.renderOrder = hillside ? -8.6 : -8 // above the sky, behind snow and lights
   scene.add(mesh)
   return {
     upload(origin = 0, originY = 0) {

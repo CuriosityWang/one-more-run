@@ -38,3 +38,57 @@ export function chairPose(progress: number, aspect: number, low: boolean) {
   }
   return { s, h, glance, height, eye, aimY: h + 0.29 + 0.41 * forward }
 }
+
+// In the valley view the cable turns around a wheel above each station.
+// -Z follows the line uphill. The axis of the lower wheel sits on the roof.
+export const liftYaw = -0.87
+export const wheelRadius = 4.2
+export const terminalX = -2 * wheelRadius
+export const terminalZ = Math.sin(liftYaw) * wheelRadius
+export const cabinScale = 1.16
+const turn = Math.PI * wheelRadius
+export const circuit = 2 * (span + turn)
+export const wireHeight = (s: number) => cable(s) + 8.75 * (1 - smooth(s, 0, span))
+
+export function gondolaAt(distance: number) {
+  const d = distance % circuit
+  const returning = d >= span + turn
+  const t = returning ? d - span - turn : d
+  const sign = returning ? -1 : 1
+  const u = returning ? 0 : span
+  const angle = Math.max(0, t - span) / wheelRadius
+  const x = wheelRadius * (1 - sign * Math.cos(angle))
+  const s = u + sign * (Math.min(0, t - span) + wheelRadius * Math.sin(angle))
+  const y = wireHeight(clamp(s, 0, span)) - 2.8 * cabinScale
+  return { x, s, y, yaw: -angle + (returning ? Math.PI : 0) }
+}
+
+// A low shoulder under the upper station. Leave a shelf for the cabin and
+// lower the spur towards the trail, keeping the distant horn as the summit.
+export function shoulder(x: number, s: number) {
+  const lateral = terminalX + x * Math.cos(liftYaw) - s * Math.sin(liftYaw)
+  const flank = Math.abs(x - wheelRadius)
+  const rise = deck * clamp(s / span, 0, 1) ** 2.78
+  // Two irregular crests share a saddle. A shorter spur steps down
+  // towards the valley, keeping the mesh edges below the snow surface.
+  const lateralFold = x + 0.13 * (s - 130) + 4.3 * Math.sin(0.053 * s + 0.042 * x)
+  const ribs =
+    2.27 * Math.sin(0.19 * lateralFold - 0.043 * s) +
+    0.83 * Math.sin(0.44 * lateralFold + 0.17 * s) +
+    0.37 * Math.sin(0.87 * x - 0.23 * s)
+  const crest = Math.max(
+    73 - 0.72 * Math.abs(lateralFold - 53) - 0.78 * Math.abs(s - 123),
+    104 - 1.04 * Math.abs(lateralFold - 116) - 0.67 * Math.abs(s - 144),
+    56 - 0.81 * Math.abs(lateralFold - 147) - 0.72 * Math.abs(s - 93),
+    24 - 0.79 * Math.abs(lateralFold - 174) - 0.41 * Math.abs(s - 66)
+  )
+  const outer = x > wheelRadius ? crest : rise + 0.64 * x
+  const ledge = mix(rise, outer + ribs, smooth(flank, 19, 46))
+  const edge =
+    smooth(lateral, 14, 44) *
+    smooth(x, -96, -25) *
+    smooth(s, 244, 158) *
+    smooth(s, -64, 15) *
+    smooth(x, 245, 182)
+  return mix(-124, ledge, edge)
+}
