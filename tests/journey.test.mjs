@@ -1287,8 +1287,9 @@ test('末场四种刷新率五条路线，真实争先、并肩时长和冲线�
       t.diagnostic([hz, drive.name, ...metrics.map((n) => n.toFixed(3))].join(' '))
       assert.ok(closest > 1)
       assert.equal(portraits.length, 3)
+      assert.equal(portraits[0], true, '老年合照不受两人距离限制')
       if (drive === idle) {
-        assert.deepEqual(portraits, [false, false, false])
+        assert.deepEqual(portraits, [true, false, false])
         assert.ok(r.delta < -1)
       } else {
         assert.ok(-0.35 <= r.delta && r.delta <= -0.1, '冲线差 ' + r.delta)
@@ -1309,6 +1310,22 @@ test('末场四种刷新率五条路线，真实争先、并肩时长和冲线�
     assert.ok(lamp[1] > 80 && lamp[1] < 160)
     assert.ok(pass[1] > 188 && pass[1] < 382)
     assert.ok(turn[1] > 650 && turn[1] < 730)
+  }
+})
+
+test('第一张老年合照遮住换装，雪道再次可见时已经是青年', () => {
+  for (const drive of [sprint, idle, () => ({ steer: 1, tuck: true })]) {
+    let speed
+    const { names } = play(4, drive, (run) => {
+      if (run.cutin?.event !== 'cutin_old') return
+      speed ??= run.blue.speed
+      assert.equal(run.cutin.art, 'rejuv_old')
+      assert.equal(run.closeup, true)
+      assert.equal(run.blue.speed, speed)
+      if (run.cutTime < 0.09) assert.deepEqual([run.winter, run.kick], [74, 0])
+      if (run.cutin.duration - run.cutTime <= 0.09) assert.deepEqual([run.winter, run.kick], [24, 1])
+    })
+    assert.equal(count(names, 'cutin_old'), 1)
   }
 })
 
@@ -1610,15 +1627,17 @@ test('赛后从不服到举指，青年阿川先问，大师赛小满喘匀后�
   }
 })
 
-test('过白先认背影和表情，小满问完才等俯身，阿川先出发', () => {
+test('过白后看见背影和怔住的阿川，小满的举指和问句保留到玩家主动俯身', () => {
   assert.equal(chapters[3], 'stunned')
   assert.equal(timing.glimpse, 0.8)
   assert.equal(timing.recognition, 1.1)
   assert.equal(story.stunned.offerAt, timing.glimpse + timing.recognition)
   assert.equal(story.stunned.next, 'again')
-  assert.equal(shotAt('again', 0).text, '再来一次？')
-  assert.equal(shotAt('again', 1.2).art, 'recognition')
-  assert.equal(shotAt('again', 30).text, undefined)
+  const invitation = shotAt('again', 0)
+  assert.equal(invitation.art, 'again')
+  assert.equal(invitation.text, '再来一次？')
+  assert.equal(invitation.voice, 'xm74_again')
+  for (const t of [1.2, 1.9, 30, 120]) assert.equal(shotAt('again', t), invitation)
   assert.ok(!canRespond('stunned', 3) && !canRespond('again', 1.89))
   assert.ok(canRespond('again', 1.9) && canRespond('again', 30))
   assert.ok(!canAnswer('again', 120))

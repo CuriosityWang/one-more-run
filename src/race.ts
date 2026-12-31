@@ -501,9 +501,14 @@ export class Run {
   get closeness() {
     return 1 - smooth(Math.abs(this.gap), 4, 18)
   }
+  // Set the new outfits and the sprint framing behind the portrait. The
+  // skiers only accelerate when the race clock resumes.
+  private get revealingYouth() {
+    return this.cutin?.event === 'cutin_old' && this.cutTime >= this.cutin.duration / 2
+  }
   get winter() {
     if (!this.last) return this.stage.age
-    if (!this.insertIndex) return 74
+    if (!this.insertIndex) return this.revealingYouth ? 24 : 74
     const asBoy = this.cutin?.event === 'cutin_kid' && this.cutTime >= 0.09
     return this.insertIndex === inserts.length || asBoy ? 11 : 24
   }
@@ -517,6 +522,7 @@ export class Run {
     return halfWidth(this.blue.s, this.index) + (this.index === 2 ? 0.52 : 1.18)
   }
   get closeup() {
+    if (this.cutin?.event === 'cutin_old') return true
     return (
       Math.abs(this.gap) < 5 &&
       Math.abs(this.orange.x - this.blue.x) < 5 &&
@@ -528,6 +534,7 @@ export class Run {
     return 1 - smooth(this.obstacleTreeS - this.blue.s, 90, 107)
   }
   get kick() {
+    if (this.revealingYouth) return 1
     return this.sprintAt < 0 ? 0 : 1 - smooth(this.time - this.sprintAt, 0.07, 0.68)
   }
   private slipAt = 0

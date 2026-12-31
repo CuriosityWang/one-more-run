@@ -40,6 +40,8 @@ test('封面不取剧情图，重滑复用进行中的解码，分批备齐各�
     }
     if (page === 'elder') await slides.prepare('chase')
     if (page === 'stunned') {
+      assert.deepEqual(still.slice(-2), ['stunned', 'again'])
+      assert.ok(!still.includes('recognition'))
       assert.deepEqual(cutin, ['strain', 'eyes', 'slip_hand', ...inserts.map((shot) => shot.art)])
       assert.equal(answer.length, 0)
     }

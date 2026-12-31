@@ -863,7 +863,7 @@ function storyTick(dt: number) {
     if (photoTime + 1e-8 >= story.stunned.offerAt) scene(story.stunned.next)
     return
   } else if (photo === 'again') {
-    dialogueFrame(photo)
+    // Hold Xiaoman's invitation until the player answers with a new tuck.
     if (canRespond(photo, photoTime)) {
       message(
         'hint',

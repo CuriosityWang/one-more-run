@@ -9,8 +9,6 @@ export const timing = {
   invitation: 1.08,
   glimpse: 0.8,
   recognition: 1.1,
-  question: 1.2,
-  smile: 0.7,
   answer: 3.4,
   laugh: 1.8,
   white: 0.5,
@@ -31,7 +29,7 @@ export const story = {
   elder: { line: '再来一次？', button: '行啊，明年。', offerAt: 2.36, next: 'funeral' },
   funeral: { line: '', button: '追上去！', offerAt: funeral.prompt, next: 3 },
   stunned: { line: '', button: '', offerAt: timing.glimpse + timing.recognition, next: 'again' },
-  again: { line: '再来一次？', button: '', offerAt: timing.question + timing.smile, next: 4 },
+  again: { line: '再来一次？', button: '', offerAt: 1.9, next: 4 },
   finish_wait: { line: '', button: '再来一次！', offerAt: timing.answer, next: 'finish' },
   finish: { line: '再来一次！', button: '', offerAt: timing.hand, next: 'silence' },
   silence: { line: '……再来一次。', button: '', offerAt: timing.home, next: null }
@@ -53,10 +51,7 @@ export const dialogueShots = {
     { at: 0, art: 'elder_breath' },
     { at: timing.invitation, art: 'elder_medal', text: story.elder.line, voice: 'xm61_elder' }
   ],
-  again: [
-    { at: 0, art: 'again', text: story.again.line, voice: 'xm74_again' },
-    { at: timing.question, art: 'recognition' }
-  ],
+  again: [{ at: 0, art: 'again', text: story.again.line, voice: 'xm74_again' }],
   finish_wait: [
     { at: 0, art: 'finish_turn' },
     { at: 0.9, art: 'finish_realize' },

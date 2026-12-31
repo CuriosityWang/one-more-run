@@ -1219,10 +1219,6 @@ h2 {
     top: 44%;
     object-position: 51% center;
   }
-  #app[data-shot='recognition'] #still img {
-    height: min(77vw, 95%);
-    object-position: 43% center;
-  }
   #app[data-scene='funeral'] #still img[data-art='empty_seat'] {
     height: min(83vw, 93%);
     object-position: 68% center;

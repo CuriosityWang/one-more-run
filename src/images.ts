@@ -8,7 +8,6 @@ import youth_reply from './art/youth_reply.webp'
 import elder_breath from './art/elder_breath.webp'
 import elder_medal from './art/elder_medal.webp'
 import empty_seat from './art/empty_seat.webp'
-import recognition from './art/recognition.webp'
 import finish_turn from './art/finish_turn.webp'
 import finish_realize from './art/finish_realize.webp'
 import silence_before from './art/silence_before.webp'
@@ -58,7 +57,7 @@ const pictures = {
     push_off
   },
   chase: { strain, eyes: resolve, slip_hand },
-  stunned: { stunned, again, recognition, rejuv_old, rejuv_youth, rejuv_kid },
+  stunned: { stunned, again, rejuv_old, rejuv_youth, rejuv_kid },
   finish_wait: { finish_turn, finish_realize, finish_wait, finish, silence_before, silence }
 }
 export type Batch = keyof typeof pictures
