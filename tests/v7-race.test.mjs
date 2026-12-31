@@ -47,6 +47,28 @@ for (const i of [0, 1, 2]) {
   })
 }
 
+test('青年赛护帽动作不打断正在播放的配音字幕', () => {
+  const memories = newMemories()
+  memories.prankSide = 1
+  const run = new Run(1, 0, memories)
+  const dialogue = new RaceDialogue('hit')
+  let overlap = 0
+  race(
+    run,
+    ({ time }) => ({ steer: time >= 2 && time < 2.55 ? 1 : time >= 6.2 && time < 7.05 ? -1 : 0 }),
+    (r) => {
+      const line = dialogue.current(r)
+      if (Math.abs(r.recognition) <= 0.05) return
+      if (line) assert.ok(line.voice, '护帽时不插入无声动作解说')
+      if (line?.voice === 'xm24_move') {
+        assert.equal(line.text, '嘿！偷学我的！')
+        overlap++
+      }
+    }
+  )
+  assert.ok(overlap > 0)
+})
+
 test('B　同一弯内侧蓄力后回正能爆冲，外侧厚雪和直接反打没有金色加速', () => {
   for (const [side, reverse, powered] of [
     [-1, false, true],

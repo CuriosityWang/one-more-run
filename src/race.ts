@@ -456,7 +456,6 @@ export class Run {
     const t = this.time - this.shadowAt
     return smooth(t, 0, 0.24) * (1 - smooth(t, 0.78, 1.52))
   }
-  learnedAt = -10
   get lampPause() {
     const t = this.time - this.lookedAt
     return this.waited && this.index === 2 ? smooth(t, 0.6, 1.3) * (1 - smooth(t, 2.4, 3.4)) : 0
@@ -825,7 +824,6 @@ export class Run {
   private learn(move: RunMemories['signature']) {
     if (!this.remember || this.memories.signature || !this.racing) return
     this.memories.signature = move
-    this.learnedAt = this.time
   }
 
   private technique(dt: number, input: Input, steer: number, emit: Emit) {

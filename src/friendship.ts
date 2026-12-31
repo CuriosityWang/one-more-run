@@ -193,17 +193,8 @@ export class SnowPrank {
     )
   }
 
-  hint(run: Run) {
-    if (this.throwing) {
-      if (this.since < 0.12) return ''
-      if (this.surface === 'water') return '溅了他一身水！'
-      return run.remember && run.memories.prankCount === 1 ? '小满记住了！' : '正中帽子！'
-    }
-    if (this.manual) {
-      if (this.since < 0) return '他要还手，横移躲开！'
-      return this.result === 'dodge' ? '躲开了！' : '被他逮到了！'
-    }
-    return run.index === 0 && this.available(run) && !run.memories.prankCount ? '贴近了，试试扬雪' : ''
+  get hint() {
+    return this.volley === 'return' && this.since < 0 ? '横移躲开' : ''
   }
 
   // A quick left-right-left or its mirror is the same invitation as Q.

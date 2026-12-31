@@ -65,16 +65,11 @@ export class Relay {
       }
     }
 
-    // Give the first prompt room to be read over the bridge landing. Keep
-    // the crest clear so a deliberate release can extend the flight.
+    // Let the changing trails show the handoff between the two prompts.
     this.hint = ''
-    if (s >= 487 && s < 538) this.hint = '贴着雪痕俯身　轮流领滑'
+    if (s >= 487 && s < 538) this.hint = '贴着雪痕俯身'
     else if (this.linked && s >= 714 && s < lip - 8)
-      this.hint = Math.abs(gap) < 7 ? '一起飞！台沿松开俯身' : '靠近小满，一起飞！'
-    else if (!this.linked && s < 708) {
-      if (time - this.blueAt < 2.2) this.hint = '换你领滑，带上小满！'
-      if (time - this.orangeAt < 2.2) this.hint = '跟紧他，再反超！'
-    }
+      this.hint = Math.abs(gap) < 7 ? '台沿松开俯身' : '靠近小满'
 
     // The tail rider gains extra speed to pass. Both then carry their
     // approach speed along the existing ballistic arc over the viaduct.

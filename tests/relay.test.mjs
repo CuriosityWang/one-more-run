@@ -40,6 +40,7 @@ function cross(rate, wait, pop = false) {
         if (e === 'launch') speed = r.blue.speed
         if (e === 'land') landing = r.blue.s
       })
+      if (r.blue.s > 540 && r.blue.s < 714) assert.equal(r.relay.hint, '', '换领后留出滑行画面')
       if (r.blue.s >= lip) assert.equal(r.relay.hint, '')
       left -= dt
     }
@@ -78,6 +79,7 @@ test('只吃一侧尾流、错开雪痕、重滑末弯都不会白送双人飞�
   r.blue.tuck = 1
   const events = []
   for (let i = 0; i < 30; i++) r.relay.tick(r, 1 / 60, (e) => events.push(e))
+  assert.match(r.relay.hint, /雪痕/)
   assert.deepEqual(events, [])
   r.blue.x = 4
   for (let i = 0; i < 30; i++) r.relay.tick(r, 1 / 60, (e) => events.push(e))

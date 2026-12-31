@@ -25,10 +25,8 @@ function slide(index, drive, rate = 90, memories = newMemories()) {
     const line = dialogue.current(run)
     if (line) lines.add(line.text)
     const ready = p.manual && !p.throwing && p.since < 0
-    if (!warning && ready) {
-      warnings.push(-p.since)
-      assert.match(p.hint(run), /横移/)
-    }
+    assert.equal(p.hint, ready ? '横移躲开' : '', '只在小满还手前提示躲避')
+    if (!warning && ready) warnings.push(-p.since)
     warning = ready
   }
   assert.ok(run.done)

@@ -932,34 +932,22 @@ function updateHUD() {
                 : ''
       }
     }
-  } else if (run.racing && !run.retry) {
+  } else if (run.chase) {
+    grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
+    if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
+    else if (run.chasePhase === 'grabbing' && run.grabTime > 0.38 && run.grabTime < 2.2)
+      hint = touch ? '横拖刹车' : '按方向键刹车'
+  } else if (!run.retry) {
     if (run.retries && t < 2.7) {
       if (run.assisted) hint = touch ? '转向辅助已开启　按住「俯身」' : '转向辅助已开启　按住空格加速'
       else if (run.index === 0) hint = '跟着蓝冰，出弯加速'
       else if (run.index === 1) hint = '左边蓝冰，落地往右'
       else hint = '穿过中间的浅水加速'
-    } else if (!call && !run.retries && run.index === 0 && t < 4.9) {
-      if (t < 2.9)
-        hint = touch ? '蓝衣 36 号　横拖转向　按住「俯身」加速' : '蓝衣 36 号　← → 转向　按住空格加速'
-      else hint = '沿蓝冰压弯　雪痕变金后回正加速'
-    }
+    } else if (!run.retries && run.index === 0 && t < 2.9) {
+      hint = touch ? '蓝衣 36 号　横拖转向　按住「俯身」加速' : '蓝衣 36 号　← → 转向　按住空格加速'
+    } else if (run.canWait) hint = '松开俯身，等等他'
+    else hint = run.prank.manual ? run.prank.hint : run.relay.hint
   }
-  if (run.chase) {
-    grab = run.chasePhase === 'grabbing' || run.chasePhase === 'grab_ready'
-    if (t < 3.08) hint = touch ? '按住「俯身」追上去' : '按住空格追上去'
-  }
-  if (!run.mirror && !run.chase && !run.retry) {
-    const move = run.rememberedMove
-    const echoed = run.last && run.blue.s >= 659 && run.blue.s < 705 && Math.abs(run.gap) < 8
-    if (!call && !run.prank.manual && move && (t - run.learnedAt < 1.42 || echoed)) {
-      const name = { carve: '压弯', jump: '弹射', draft: '跟滑' }[move]
-      hint = run.last ? '小满用上了你的' + name + '！' : '小满记住了你的' + name
-    }
-    if (run.canWait) hint = '松开俯身，等等他'
-    if (!call && !hint) hint = (run.prank.manual ? '' : run.relay.hint) || run.prank.hint(run)
-  }
-  if (run.chase && run.chasePhase === 'grabbing' && run.grabTime > 0.38 && run.grabTime < 2.2)
-    hint = touch ? '横拖雪板，试着刹住' : '按住方向键，试着刹住'
   flurry.disabled = false
   flurry.hidden = !run.prank.available(run)
   message('callout', call)

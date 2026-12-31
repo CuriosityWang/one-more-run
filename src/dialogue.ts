@@ -96,10 +96,9 @@ export class RaceDialogue {
     const { time: t, blue: chuan, orange: xiaoman } = run
     if (run.retries || run.done || run.chase || run.cutin) return
 
-    if (Math.abs(run.recognition) > 0.05)
-      return { text: run.last ? '这边！还记得吗？' : '别想再偷袭我！', blue: false, voice: undefined }
-
     if (run.last) {
+      if (Math.abs(run.recognition) > 0.05)
+        return { text: '这边！还记得吗？', blue: false, voice: undefined }
       // Let the actual landing close the exchange before the last carve.
       if (chuan.launchS !== memoryJumps[2].s || !chuan.airDuration) return
       return at(creek, chuan.airTime)
